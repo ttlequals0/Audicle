@@ -125,7 +125,7 @@ async def health_ingestion(request: Request, response: Response) -> dict[str, An
     ) = await asyncio.gather(
         _probe_tts_wrapper(settings.TTS_URL if wrapper_selected else None, 2.0),
         # Firecrawl's liveness is /v0/health/liveness (its /health path 404s);
-        # the scrape API the pipeline uses is /v1/scrape on the same base.
+        # the scrape API the pipeline uses is /v2/scrape on the same base.
         _probe_http(
             settings.FIRECRAWL_URL if settings.EXTRACTION_ENGINE == "firecrawl" else None,
             "/v0/health/liveness",

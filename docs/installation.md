@@ -106,6 +106,6 @@ For local HTTP access, turn off Secure session cookie under System > Security be
 
 ## Extraction out of the box
 
-Extraction works with no extra services: the default `direct` engine fetches the page in-process and parses it with trafilatura. To use a self-hosted [Firecrawl](https://github.com/firecrawl/firecrawl) instead, set `EXTRACTION_ENGINE=firecrawl` and point `FIRECRAWL_URL` at it. Either way, JS-rendered and bot-gated pages fall back through the cascade described in [Paywalled articles](paywalls.md).
+Extraction works with no extra services: the default `direct` engine fetches the page in-process and parses it with trafilatura. To use a self-hosted [Firecrawl](https://github.com/firecrawl/firecrawl) instead, set `EXTRACTION_ENGINE=firecrawl` and point `FIRECRAWL_URL` at it. The instance must serve the v2 API (`/v2/scrape`). Either way, JS-rendered and bot-gated pages fall back through the cascade described in [Paywalled articles](paywalls.md).
 
 [< Docs index](README.md)
