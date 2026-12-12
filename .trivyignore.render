@@ -107,6 +107,10 @@ CVE-2026-115506
 CVE-2026-117610
 CVE-2026-118370
 
+# libexpat1 2.11.0-2: no fixed version in any Debian release (checked 2026-12-12).
+# Quadratic CPU on a crafted DTD; here expat parses local fontconfig, mesa and dbus config.
+CVE-2026-137992
+
 # Owner: Audicle maintainers. Recheck: 2026-12-22. Added 0.63.0.
 # xserver-common and xvfb (CVE-2026-109094, X.Org XRes) and libfontenc1
 # (CVE-2026-109908, file parsing), both HIGH. Debian trixie has no fixed

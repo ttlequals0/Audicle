@@ -26,6 +26,7 @@ work lives under `[Unreleased]`.
 - filelock 4.5.2 in the backend and `tts-wrapper`, which fixes 30 advisories reported against 4.2.4.
 - react-router 7.18.7, terser 5.51.4 and minimatch 11.0.12 in the frontend. `npm audit` reports no known vulnerabilities.
 - av 18.1.1 in `tts-wrapper`. Version 18.1.0 was withdrawn upstream for a memory corruption bug.
+- CVE-2026-137992 in `libexpat1` is accepted in the `render` image. No Debian release has a fixed package yet, and in that image expat reads local font, graphics and D-Bus configuration.
 
 ## [0.64.5] - 2026-11-28
 
