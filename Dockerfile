@@ -2,7 +2,7 @@
 
 # Global arg for the ffmpeg stages below (see Stage 2b). TARGETARCH is a
 # BuildKit built-in; declaring it here would blank it in FROM lines.
-ARG FFMPEG_MIRROR_BASE=https://github.com/ttlequals0/Audicle/releases/download/ffmpeg-static-n9.0.2-35-g9a9b70bb8c
+ARG FFMPEG_MIRROR_BASE=https://github.com/ttlequals0/Audicle/releases/download/ffmpeg-static-n9.1-34-g0cad0744d7
 
 # ---- Stage 1: frontend builder (Vite + React + Tailwind). ----
 FROM node:26-alpine AS frontend
@@ -19,27 +19,27 @@ RUN npm run build
 
 # ---- Stage 2: uv builder ----
 # Pin uv to a single tag for reproducibility; bump deliberately.
-FROM ghcr.io/astral-sh/uv:0.13.10 AS uv
+FROM ghcr.io/astral-sh/uv:0.13.13 AS uv
 
 # ---- Stage 2b: static ffmpeg ----
 # Pinned BtbN GPL static build per arch, sha256-verified. Audicle only
 # subprocesses the ffmpeg binary, so a static binary is a drop-in, and it
 # removes apt ffmpeg's mesa/GL/SDL/pango/mbedcrypto dependency tree. ffprobe/
 # ffplay are not shipped (nothing uses them). The tarballs (BtbN
-# autobuild-2026-10-24-13-02, linux64 and linuxarm64) are mirrored to this
+# autobuild-2026-12-12-12-49, linux64 and linuxarm64) are mirrored to this
 # repo's releases: BtbN deletes daily autobuilds after ~14 days. To bump:
 # mirror both new BtbN assets to a new release tag, update the tag/version in
 # FFMPEG_MIRROR_BASE and both URLs and both sha256s together.
 FROM debian:trixie-slim AS ffmpeg-amd64
 ARG FFMPEG_MIRROR_BASE
-ADD --checksum=sha256:ddffcf6e3d537dd9e0039f0635261be40dd9bfdafb2ea85970173e928e024e50 \
-    ${FFMPEG_MIRROR_BASE}/ffmpeg-n9.0.2-35-g9a9b70bb8c-linux64-gpl-9.0.tar.xz \
+ADD --checksum=sha256:29d92882cb45732da4e9fb569b130c14dffb64da025a522b32337a46c063facf \
+    ${FFMPEG_MIRROR_BASE}/ffmpeg-n9.1-34-g0cad0744d7-linux64-gpl-9.1.tar.xz \
     /tmp/ffmpeg.tar.xz
 
 FROM debian:trixie-slim AS ffmpeg-arm64
 ARG FFMPEG_MIRROR_BASE
-ADD --checksum=sha256:710ac178fffa266d6b197a9e3cca4d2c62f35bed70d5cf99762d40aa8a5791f9 \
-    ${FFMPEG_MIRROR_BASE}/ffmpeg-n9.0.2-35-g9a9b70bb8c-linuxarm64-gpl-9.0.tar.xz \
+ADD --checksum=sha256:3e150ed88256c05a728ecc8a41ab3f3285e5a13bb70ab014a5efbe6502510558 \
+    ${FFMPEG_MIRROR_BASE}/ffmpeg-n9.1-34-g0cad0744d7-linuxarm64-gpl-9.1.tar.xz \
     /tmp/ffmpeg.tar.xz
 
 # An arch with no ffmpeg-<arch> stage fails here ("ffmpeg-<arch>: not found").

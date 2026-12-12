@@ -349,11 +349,13 @@ async def test_extract_sends_main_content_filtering(
 
     def handler(request: httpx.Request) -> httpx.Response:
         captured.update(json.loads(request.content))
+        captured["path"] = request.url.path
         return _ok_response("body " * 200)
 
     _patch_async_client(monkeypatch, httpx.MockTransport(handler))
 
     await extraction.extract("https://example.test/article", get_settings())
+    assert captured["path"] == "/v2/scrape"
     assert captured["onlyMainContent"] is True
     assert captured["removeBase64Images"] is True
     assert captured["excludeTags"] == ["nav", "footer", "header", "aside"]
@@ -1050,7 +1052,7 @@ async def test_extract_direct_engine_primary_is_a_get(
     result = await extraction.extract("https://blog.test/post", get_settings())
     assert "real article body" in result.markdown
     assert seen["method"] == "GET"
-    assert "/v1/scrape" not in seen["path"]
+    assert "/v2/scrape" not in seen["path"]
 
 
 async def test_extract_direct_below_floor_escalates_to_flaresolverr(

@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 from app.core import database
 from app.main import create_app
+from app.services import jobs
 from fastapi.testclient import TestClient
 
 
@@ -23,6 +24,19 @@ def test_submit_returns_201_with_job_id_and_episode_id(client: TestClient) -> No
     assert len(body["episode_id"]) == 12
     assert body["job_id"]
     assert body["replaced_previous"] is False
+
+
+def test_submit_unwraps_pasted_wallhop_link(client: TestClient, env: Path) -> None:
+    inner = "https://example.test/news/a?x=1"
+    with client:
+        response = client.post("/api/v1/submit", json={"url": f"https://wallhop.io/{inner}"})
+        assert response.status_code == 201, response.text
+        assert response.json()["episode_id"] == jobs.compute_episode_id(inner)
+        with database.connection(env) as conn:
+            stored = conn.execute(
+                "SELECT url FROM jobs WHERE id = ?", (response.json()["job_id"],)
+            ).fetchone()
+    assert stored["url"] == inner
 
 
 def test_submit_rejects_invalid_url_with_400(client: TestClient) -> None:

@@ -1,7 +1,7 @@
 name: Monitor ffmpeg upstream
 
 # Weekly check: opens a GitHub issue when BtbN/FFmpeg-Builds has a newer
-# linux64-gpl-8.x asset than the version token pinned in the root Dockerfile's
+# linux64-gpl asset than the version token pinned in the root Dockerfile's
 # ADD URL. The static ffmpeg binary is invisible to trivy (no package DB), so
 # this workflow is the only update signal for a binary that parses untrusted audio.
 # Schedules only run from the default branch, so this takes effect once merged to main.

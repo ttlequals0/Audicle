@@ -91,18 +91,10 @@ def _parse_cookies(cookie_string: str, url: str) -> list[dict[str, str]]:
     return out
 
 
-async def fetch(url: str, settings: Settings, cookies: str = "") -> ExtractionResult | None:
-    """Solve and fetch ``url`` through FlareSolverr, returning article markdown.
-
-    FlareSolverr runs a real browser to clear a Cloudflare/JS challenge and hands
-    back the solved HTML; trafilatura pulls the article body out of it. ``cookies``
-    (the operator's raw session for the host) is forwarded so a paid subscriber can
-    fetch gated content. Any failure (unset URL, solver error, non-200 target, empty
-    extraction) returns ``None`` so the caller falls through to the too-short error --
-    this never raises, so a flaky solver can't turn a clean teaser-fail into a stack
-    trace. Uses its own client (no Firecrawl bearer/timeout) and matches the public
-    FlareSolverr ``/v1`` shape.
-    """
+async def solve_html(url: str, settings: Settings, cookies: str = "") -> str | None:
+    """Solve ``url`` through FlareSolverr and return the solved HTML, or ``None`` on any
+    failure (unset URL, solver error, non-200 target, non-text response). Never raises.
+    Uses its own client (no Firecrawl bearer/timeout) and the public FlareSolverr ``/v1`` shape."""
 
     endpoint = settings.FLARESOLVERR_URL.strip().rstrip("/")
     if not endpoint:
@@ -163,6 +155,23 @@ async def fetch(url: str, settings: Settings, cookies: str = "") -> ExtractionRe
     html = solution.get("response")
     if not isinstance(html, str):
         logger.warning("FlareSolverr response was not HTML text", extra={"event": "flaresolverr_bad_html"})
+        return None
+    return html
+
+
+async def fetch(url: str, settings: Settings, cookies: str = "") -> ExtractionResult | None:
+    """Solve and fetch ``url`` through FlareSolverr, returning article markdown.
+
+    FlareSolverr runs a real browser to clear a Cloudflare/JS challenge and hands
+    back the solved HTML; trafilatura pulls the article body out of it. ``cookies``
+    (the operator's raw session for the host) is forwarded so a paid subscriber can
+    fetch gated content. Any failure (see ``solve_html``, or an empty extraction)
+    returns ``None`` so the caller falls through to the too-short error; this never
+    raises, so a flaky solver can't turn a clean teaser-fail into a stack trace.
+    """
+
+    html = await solve_html(url, settings, cookies)
+    if html is None:
         return None
 
     markdown, metadata = html_to_markdown(html)

@@ -58,6 +58,12 @@ async def fetch(
         max_bytes=MAX_HTML_CHARS,
         timeout_seconds=settings.EXTRACTION_DIRECT_TIMEOUT_SECONDS,
     )
+    return result_from_html(html, detect_teaser=detect_teaser)
+
+
+def result_from_html(html: str, *, detect_teaser: bool = False) -> ExtractionResult:
+    """Parse fetched ``html`` into an ``ExtractionResult`` (see ``fetch`` for ``detect_teaser``)."""
+
     markdown, metadata = html_to_markdown(html)
     return ExtractionResult(
         markdown=markdown,
