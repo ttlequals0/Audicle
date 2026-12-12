@@ -5,7 +5,7 @@ self-hosted ``firecrawl`` client, selected by ``EXTRACTION_ENGINE`` -- then vali
 the result against a minimum-length floor and, when it falls short, walks an
 engine-agnostic fallback cascade (per-host bypass rules, FlareSolverr, web archive,
 Arc XP). Other stages of the pipeline see a clean ``ExtractionResult`` or a typed
-exception. The Firecrawl client and its ``/v1/scrape`` retry logic live below in
+exception. The Firecrawl client and its ``/v2/scrape`` retry logic live below in
 ``_scrape``; the direct engine lives in ``direct_fetch``.
 """
 
@@ -738,7 +738,7 @@ async def _scrape(
     ``detect_teaser`` requests rawHtml and records the JSON-LD ``articleBody`` length so a
     chrome-padded teaser can be told from a real article; off for unflagged hosts."""
 
-    endpoint = f"{settings.FIRECRAWL_URL.rstrip('/')}/v1/scrape"
+    endpoint = f"{settings.FIRECRAWL_URL.rstrip('/')}/v2/scrape"
     payload = _build_payload(url, settings, headers, detect_teaser)
     try:
         response = await _post_with_retry(client, endpoint, payload, settings)
