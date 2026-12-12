@@ -15,7 +15,12 @@ import re
 
 from app.config import Settings
 from app.services import direct_fetch, flaresolverr
-from app.services.extraction_types import ExtractionBlockedError, ExtractionResult
+from app.services.extraction_types import (
+    ExtractionBlockedError,
+    ExtractionError,
+    ExtractionResult,
+    ExtractionTransientError,
+)
 from app.services.proxy_template import build_proxy_url
 
 logger = logging.getLogger("app.services.wallhop")
@@ -42,7 +47,7 @@ def _unwrap_pre(text: str) -> str:
     end = text.rstrip()
     if (
         body == -1
-        or not head.lstrip().startswith("<html")
+        or not head.lstrip().startswith(("<html", "<!doctype"))
         or end[-len(_PRE_TAIL) :].lower() != _PRE_TAIL
         or head[head.find(">", body) + 1 : start].strip()
     ):
@@ -66,20 +71,28 @@ async def fetch(article_url: str, settings: Settings) -> ExtractionResult:
     proxy_url = build_proxy_url(
         settings.WALLHOP_PROXY_TEMPLATE, article_url, "WALLHOP_PROXY_TEMPLATE"
     )
-    via_flaresolverr = False
+    result: ExtractionResult | None = None
+    blocked: ExtractionError | None = None
     try:
         result = await direct_fetch.fetch(proxy_url, settings, detect_teaser=True)
-    except ExtractionBlockedError:
-        if not settings.FLARESOLVERR_URL.strip():
-            raise
+    except (ExtractionBlockedError, ExtractionTransientError) as exc:
+        blocked = exc
+    # A Cloudflare challenge arrives as a 403, a 503, or a short 200 interstitial.
+    challenged = result is None or (
+        len(result.markdown) < settings.MIN_EXTRACTION_CHARS
+        and flaresolverr.looks_like_challenge(result)
+    )
+    via_flaresolverr = False
+    if challenged and settings.FLARESOLVERR_URL.strip():
         logger.info(
-            "Wallhop blocked the direct fetch; retrying through FlareSolverr",
+            "Wallhop challenged the direct fetch; retrying through FlareSolverr",
             extra={"event": "wallhop_flaresolverr_route"},
         )
         solved = await _solve(proxy_url, settings)
-        if solved is None:
-            raise
-        result, via_flaresolverr = solved, True
+        if solved is not None:
+            result, via_flaresolverr = solved, True
+    if result is None:
+        raise blocked
     logger.info(
         "Wallhop responded",
         extra={

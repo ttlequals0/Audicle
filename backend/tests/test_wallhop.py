@@ -6,7 +6,11 @@ from pathlib import Path
 import pytest
 from app.config import get_settings
 from app.services import direct_fetch, flaresolverr, wallhop
-from app.services.extraction_types import ExtractionBlockedError, ExtractionResult
+from app.services.extraction_types import (
+    ExtractionBlockedError,
+    ExtractionResult,
+    ExtractionTransientError,
+)
 
 _ARTICLE = "https://www.404media.co/some-slug/"
 
@@ -61,7 +65,7 @@ def _solver(monkeypatch: pytest.MonkeyPatch, returns: str | None) -> list[str]:
     return seen
 
 
-@pytest.mark.parametrize("solved", [_pre_wrap(_INNER), _INNER])
+@pytest.mark.parametrize("solved", [_pre_wrap(_INNER), "<!DOCTYPE html>" + _pre_wrap(_INNER), _INNER])
 async def test_blocked_falls_back_to_flaresolverr(
     env: Path, monkeypatch: pytest.MonkeyPatch, solved: str
 ) -> None:
@@ -71,6 +75,23 @@ async def test_blocked_falls_back_to_flaresolverr(
     result = await wallhop.fetch(_ARTICLE, get_settings())
     assert seen == [f"https://wallhop.io/raw/{_ARTICLE}"]
     assert "Paragraph 3 of the real article body" in result.markdown
+    assert result.raw_html == _INNER
+
+
+@pytest.mark.parametrize("failure", ["transient", "interstitial"])
+async def test_other_challenge_shapes_fall_back_to_flaresolverr(
+    env: Path, monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    monkeypatch.setenv("FLARESOLVERR_URL", "http://solver:8191")
+
+    async def _challenged(url, settings, *, detect_teaser=False, headers=None):
+        if failure == "transient":
+            raise ExtractionTransientError("Upstream host returned 503")
+        return ExtractionResult(markdown="Just a moment...")
+
+    monkeypatch.setattr(direct_fetch, "fetch", _challenged)
+    _solver(monkeypatch, _pre_wrap(_INNER))
+    result = await wallhop.fetch(_ARTICLE, get_settings())
     assert result.raw_html == _INNER
 
 
