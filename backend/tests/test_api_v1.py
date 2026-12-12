@@ -25,6 +25,21 @@ def test_submit_returns_201_with_job_id_and_episode_id(client: TestClient) -> No
     assert body["replaced_previous"] is False
 
 
+def test_submit_unwraps_pasted_wallhop_link(client: TestClient, env: Path) -> None:
+    from app.services import jobs
+
+    inner = "https://example.test/news/a?x=1"
+    with client:
+        response = client.post("/api/v1/submit", json={"url": f"https://wallhop.io/{inner}"})
+        assert response.status_code == 201, response.text
+        assert response.json()["episode_id"] == jobs.compute_episode_id(inner)
+        with database.connection(env) as conn:
+            stored = conn.execute(
+                "SELECT url FROM jobs WHERE id = ?", (response.json()["job_id"],)
+            ).fetchone()
+    assert stored["url"] == inner
+
+
 def test_submit_rejects_invalid_url_with_400(client: TestClient) -> None:
     with client:
         response = client.post("/api/v1/submit", json={"url": "not-a-url"})
