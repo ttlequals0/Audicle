@@ -12,6 +12,7 @@ import asyncio
 import logging
 import os
 import time
+import warnings
 from urllib.parse import urlsplit
 
 from camoufox.async_api import AsyncCamoufox
@@ -38,6 +39,13 @@ logger = logging.getLogger("render.camoufox")
 
 # Set by the stack when the sidecar sits behind the egress proxy.
 _PROXY_URL = os.environ.get("RENDER_PROXY_URL")
+if _PROXY_URL:
+    # Egress proxy is on this host, so the exit IP is ours and geoip has nothing to correct.
+    warnings.filterwarnings(
+        "ignore",
+        message="When using a proxy, it is heavily recommended",
+        category=RuntimeWarning,
+    )
 
 # Per-page budgets, each overridable from the environment so the loop can be retuned
 # without a rebuild. The navigation budget is generous because the page also has to
