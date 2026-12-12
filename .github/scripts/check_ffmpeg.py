@@ -11,7 +11,7 @@ Background: BtbN publishes two kinds of builds:
   - Stable branch snapshots (e.g. ffmpeg-n8.1-latest-linux64-gpl-8.1.tar.xz)
     that stay in the BtbN releases page permanently.
 
-The pinned token in the Dockerfile is a daily-autobuild tag (nMAJOR.MINOR.PATCH-N-gHASH).
+The pinned token in the Dockerfile is a daily-autobuild tag (nMAJOR.MINOR[.PATCH]-N-gHASH; a .0 release has no patch).
 We extract the major series (nMAJOR.MINOR) and compare it against the highest
 n<MAJOR>.<MINOR>-latest-linux64-gpl-<MAJOR>.<MINOR>.tar.xz series on BtbN's
 latest release. If BtbN has a newer series (e.g. n8.2 when we pin n8.1), we flag it.
@@ -38,7 +38,7 @@ BTBN_RELEASES_API = "https://api.github.com/repos/BtbN/FFmpeg-Builds/releases/la
 # Match the pinned version token in Dockerfile ADD URL (daily autobuild format)
 # e.g. ffmpeg-n8.1.2-22-g94138f6973-linux64-gpl
 DOCKERFILE_VER_RE = re.compile(
-    r"ffmpeg-(n([0-9]+\.[0-9]+)\.[0-9.]+(?:-[0-9]+-g[0-9a-f]+)?)-linux64-gpl"
+    r"ffmpeg-(n([0-9]+\.[0-9]+)(?:\.[0-9.]+)?(?:-[0-9]+-g[0-9a-f]+)?)-linux64-gpl"
 )
 # Match BtbN stable assets: ffmpeg-n8.1-latest-linux64-gpl-8.1.tar.xz
 BTBN_STABLE_RE = re.compile(
