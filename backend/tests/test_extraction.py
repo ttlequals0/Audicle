@@ -349,11 +349,13 @@ async def test_extract_sends_main_content_filtering(
 
     def handler(request: httpx.Request) -> httpx.Response:
         captured.update(json.loads(request.content))
+        captured["path"] = request.url.path
         return _ok_response("body " * 200)
 
     _patch_async_client(monkeypatch, httpx.MockTransport(handler))
 
     await extraction.extract("https://example.test/article", get_settings())
+    assert captured["path"] == "/v2/scrape"
     assert captured["onlyMainContent"] is True
     assert captured["removeBase64Images"] is True
     assert captured["excludeTags"] == ["nav", "footer", "header", "aside"]

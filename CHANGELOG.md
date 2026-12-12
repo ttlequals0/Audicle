@@ -6,6 +6,27 @@ work lives under `[Unreleased]`.
 
 ## [Unreleased]
 
+## [0.64.6] - 2026-12-12
+
+### Changed
+
+- The static ffmpeg in the app image moves from n9.0.2 to n9.1 (#258). The weekly upstream check used to stop with an error on a pinned tag that has no patch number, such as `n9.1-34-g0cad0744d7`. It now reads those too.
+- Dependencies: httpx 0.29.0 and pydantic 2.14.4 in the backend, `tts-wrapper` and `render`; numpy 2.5.5 in the backend and `tts-wrapper`; pypdf 7.3.1 and opencv-python-headless 5.1.0.95 in the backend. No behaviour change for operators.
+- The uv build image and CI uv move to 0.13.13 in the app, `tts-wrapper` (GPU and CPU) and `render` images.
+
+### Fixed
+
+- `EXTRACTION_ENGINE=firecrawl` failed on every URL with HTTP 410, because Firecrawl removed `/v1/scrape` (#264). Audicle now calls `/v2/scrape`. A self-hosted Firecrawl must serve the v2 API.
+- The wallhop fallback failed with "Upstream host returned 403" since wallhop.io started answering with a Cloudflare challenge. When that happens and `FLARESOLVERR_URL` is set, the fetch is retried through FlareSolverr. Without FlareSolverr the wallhop attempt is still skipped.
+- A pasted `wallhop.io/https://...` link was processed as an article on wallhop.io, so rules for the real site did not apply. The link is now replaced by the inner article URL when it is submitted.
+- The render sidecar wrote a Camoufox warning about `geoip` to the log on each render behind the egress proxy. It is now silenced. The proxy runs on the same host, so the exit address does not change.
+
+### Security
+
+- filelock 4.5.2 in the backend and `tts-wrapper`, which fixes 30 advisories reported against 4.2.4.
+- react-router 7.18.7, terser 5.51.4 and minimatch 11.0.12 in the frontend. `npm audit` reports no known vulnerabilities.
+- av 18.1.1 in `tts-wrapper`. Version 18.1.0 was withdrawn upstream for a memory corruption bug.
+
 ## [0.64.5] - 2026-11-28
 
 ### Changed

@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import html
 import logging
-import re
 from urllib.parse import urlsplit
 
 from app.config import Settings
@@ -22,11 +21,7 @@ from app.services.proxy_template import build_proxy_url
 
 logger = logging.getLogger("app.services.wallhop")
 
-# A browser shows a text/plain body as a document whose body is one escaped <pre>.
-_PRE_WRAPPED = re.compile(
-    r"\s*<html[^>]*>\s*<head[^>]*>.*?</head>\s*<body[^>]*>\s*<pre[^>]*>(.*)</pre>\s*</body>\s*</html>\s*",
-    re.DOTALL | re.IGNORECASE,
-)
+_PRE_TAIL = "</pre></body></html>"
 _WRAPPED_PREFIXES = ("/raw/http://", "/raw/https://", "/http://", "/https://")
 
 
@@ -44,8 +39,20 @@ def unwrap_proxy_url(url: str) -> str:
 
 
 def _unwrap_pre(text: str) -> str:
-    match = _PRE_WRAPPED.fullmatch(text)
-    return html.unescape(match.group(1)) if match else text
+    """A browser shows a text/plain body as a document whose body is one escaped <pre>;
+    return the unescaped text of that shape, else ``text`` unchanged."""
+
+    page = text.strip()
+    lowered = page.lower()
+    start = lowered.find("<pre")
+    body = lowered.rfind("<body", 0, start) if start != -1 else -1
+    if body == -1 or not lowered.startswith("<html") or not lowered.endswith(_PRE_TAIL):
+        return text
+    if page[page.find(">", body) + 1 : start].strip():
+        return text
+    inner = page[page.find(">", start) + 1 : -len(_PRE_TAIL)]
+    # Escaped text carries no raw tag; a real page whose body is a <pre> does.
+    return text if "<" in inner else html.unescape(inner)
 
 
 async def _solve(proxy_url: str, settings: Settings) -> ExtractionResult | None:
