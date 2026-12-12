@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 from app.core import database
 from app.main import create_app
+from app.services import jobs
 from fastapi.testclient import TestClient
 
 
@@ -26,8 +27,6 @@ def test_submit_returns_201_with_job_id_and_episode_id(client: TestClient) -> No
 
 
 def test_submit_unwraps_pasted_wallhop_link(client: TestClient, env: Path) -> None:
-    from app.services import jobs
-
     inner = "https://example.test/news/a?x=1"
     with client:
         response = client.post("/api/v1/submit", json={"url": f"https://wallhop.io/{inner}"})

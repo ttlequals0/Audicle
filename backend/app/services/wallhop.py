@@ -11,46 +11,43 @@ from __future__ import annotations
 
 import html
 import logging
-from urllib.parse import urlsplit
+import re
 
 from app.config import Settings
-from app.services import direct_fetch, flaresolverr, jsonld
+from app.services import direct_fetch, flaresolverr
 from app.services.extraction_types import ExtractionBlockedError, ExtractionResult
-from app.services.html_markdown import html_to_markdown
 from app.services.proxy_template import build_proxy_url
 
 logger = logging.getLogger("app.services.wallhop")
 
 _PRE_TAIL = "</pre></body></html>"
-_WRAPPED_PREFIXES = ("/raw/http://", "/raw/https://", "/http://", "/https://")
+_WRAPPED = re.compile(r"https?://(?:www\.)?wallhop\.io(?:/raw)?/(https?://.*)", re.IGNORECASE | re.DOTALL)
 
 
 def unwrap_proxy_url(url: str) -> str:
     """Return the inner article URL of a pasted ``wallhop.io`` link, else ``url`` unchanged."""
 
-    parts = urlsplit(url)
-    if parts.hostname not in ("wallhop.io", "www.wallhop.io"):
-        return url
-    if not parts.path.startswith(_WRAPPED_PREFIXES):
-        return url
-    # Slice the raw string after the host so the query and fragment survive unencoded.
-    rest = url[url.index(parts.path, url.index("//") + 2) :]
-    return rest.removeprefix("/raw").removeprefix("/")
+    match = _WRAPPED.match(url)
+    return match.group(1) if match else url
 
 
 def _unwrap_pre(text: str) -> str:
     """A browser shows a text/plain body as a document whose body is one escaped <pre>;
     return the unescaped text of that shape, else ``text`` unchanged."""
 
-    page = text.strip()
-    lowered = page.lower()
-    start = lowered.find("<pre")
-    body = lowered.rfind("<body", 0, start) if start != -1 else -1
-    if body == -1 or not lowered.startswith("<html") or not lowered.endswith(_PRE_TAIL):
+    # Judge the shape on a bounded head and tail so an ordinary page costs no full copy.
+    head = text[:2048].lower()
+    start = head.find("<pre")
+    body = head.rfind("<body", 0, start) if start != -1 else -1
+    end = text.rstrip()
+    if (
+        body == -1
+        or not head.lstrip().startswith("<html")
+        or end[-len(_PRE_TAIL) :].lower() != _PRE_TAIL
+        or head[head.find(">", body) + 1 : start].strip()
+    ):
         return text
-    if page[page.find(">", body) + 1 : start].strip():
-        return text
-    inner = page[page.find(">", start) + 1 : -len(_PRE_TAIL)]
+    inner = end[text.find(">", start) + 1 : -len(_PRE_TAIL)]
     # Escaped text carries no raw tag; a real page whose body is a <pre> does.
     return text if "<" in inner else html.unescape(inner)
 
@@ -59,14 +56,7 @@ async def _solve(proxy_url: str, settings: Settings) -> ExtractionResult | None:
     solved = await flaresolverr.solve_html(proxy_url, settings)
     if solved is None:
         return None
-    page = _unwrap_pre(solved)
-    markdown, metadata = html_to_markdown(page)
-    return ExtractionResult(
-        markdown=markdown,
-        metadata=metadata,
-        article_chars=jsonld.article_body_chars(page),
-        raw_html=page,
-    )
+    return direct_fetch.result_from_html(_unwrap_pre(solved), detect_teaser=True)
 
 
 async def fetch(article_url: str, settings: Settings) -> ExtractionResult:

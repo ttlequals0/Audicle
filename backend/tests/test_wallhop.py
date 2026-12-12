@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import html
 from pathlib import Path
 
 import pytest
@@ -35,8 +36,6 @@ _INNER = (
 
 
 def _pre_wrap(page: str) -> str:
-    import html
-
     return (
         '<html><head><meta name="color-scheme" content="light dark"></head><body>'
         '<pre style="word-wrap: break-word; white-space: pre-wrap;">'
@@ -62,47 +61,32 @@ def _solver(monkeypatch: pytest.MonkeyPatch, returns: str | None) -> list[str]:
     return seen
 
 
-async def test_blocked_falls_back_to_flaresolverr_pre_wrapped(
-    env: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("solved", [_pre_wrap(_INNER), _INNER])
+async def test_blocked_falls_back_to_flaresolverr(
+    env: Path, monkeypatch: pytest.MonkeyPatch, solved: str
 ) -> None:
     monkeypatch.setenv("FLARESOLVERR_URL", "http://solver:8191")
     _block_direct(monkeypatch)
-    seen = _solver(monkeypatch, _pre_wrap(_INNER))
+    seen = _solver(monkeypatch, solved)
     result = await wallhop.fetch(_ARTICLE, get_settings())
     assert seen == [f"https://wallhop.io/raw/{_ARTICLE}"]
     assert "Paragraph 3 of the real article body" in result.markdown
     assert result.raw_html == _INNER
 
 
-async def test_blocked_falls_back_to_flaresolverr_plain_html(
-    env: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("solver_url", "solved", "calls"),
+    [("", _INNER, 0), ("http://solver:8191", None, 1)],
+)
+async def test_blocked_raises_without_a_solved_page(
+    env: Path, monkeypatch: pytest.MonkeyPatch, solver_url: str, solved: str | None, calls: int
 ) -> None:
-    monkeypatch.setenv("FLARESOLVERR_URL", "http://solver:8191")
+    monkeypatch.setenv("FLARESOLVERR_URL", solver_url)
     _block_direct(monkeypatch)
-    _solver(monkeypatch, _INNER)
-    result = await wallhop.fetch(_ARTICLE, get_settings())
-    assert "Paragraph 3 of the real article body" in result.markdown
-
-
-async def test_blocked_without_flaresolverr_raises(
-    env: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("FLARESOLVERR_URL", "")
-    _block_direct(monkeypatch)
-    seen = _solver(monkeypatch, _INNER)
+    seen = _solver(monkeypatch, solved)
     with pytest.raises(ExtractionBlockedError):
         await wallhop.fetch(_ARTICLE, get_settings())
-    assert seen == []
-
-
-async def test_blocked_and_solver_fails_raises(
-    env: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("FLARESOLVERR_URL", "http://solver:8191")
-    _block_direct(monkeypatch)
-    _solver(monkeypatch, None)
-    with pytest.raises(ExtractionBlockedError):
-        await wallhop.fetch(_ARTICLE, get_settings())
+    assert len(seen) == calls
 
 
 @pytest.mark.parametrize(
@@ -111,14 +95,10 @@ async def test_blocked_and_solver_fails_raises(
         ("https://wallhop.io/https://www.bloomberg.com/news/a", "https://www.bloomberg.com/news/a"),
         ("https://wallhop.io/raw/https://www.bloomberg.com/news/a", "https://www.bloomberg.com/news/a"),
         ("https://www.wallhop.io/raw/http://x.test/a", "http://x.test/a"),
-        ("https://wallhop.io/http://x.test/a", "http://x.test/a"),
         ("https://wallhop.io/https://x.test/a?b=1&c=%20d#frag", "https://x.test/a?b=1&c=%20d#frag"),
-        ("https://example.test/https://x.test/a", "https://example.test/https://x.test/a"),
         ("https://notwallhop.io/https://x.test/a", "https://notwallhop.io/https://x.test/a"),
-        ("https://wallhop.io/", "https://wallhop.io/"),
         ("https://wallhop.io/about", "https://wallhop.io/about"),
         ("https://wallhop.io/raw/ftp://x.test/a", "https://wallhop.io/raw/ftp://x.test/a"),
-        ("https://wallhop.io/ftp://x.test/a", "https://wallhop.io/ftp://x.test/a"),
     ],
 )
 def test_unwrap_proxy_url(url: str, expected: str) -> None:

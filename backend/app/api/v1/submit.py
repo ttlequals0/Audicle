@@ -43,12 +43,12 @@ class SubmitRequest(BaseModel):
     @field_validator("url")
     @classmethod
     def _validate_url(cls, value: str) -> str:
-        # Validate with AnyHttpUrl semantics but return the exact string the
-        # user submitted so the persisted url/episode_id are stable against the
-        # raw input (pydantic's str(AnyHttpUrl) normalizes host casing and
-        # appends a trailing slash on bare hosts).
-        # A pasted wallhop.io link is replaced by its inner URL before validation.
+        # A pasted wallhop.io link is replaced by its inner article URL first.
         value = wallhop.unwrap_proxy_url(value)
+        # Validate with AnyHttpUrl semantics but return the string as submitted
+        # so the persisted url/episode_id are stable against the raw input
+        # (pydantic's str(AnyHttpUrl) normalizes host casing and appends a
+        # trailing slash on bare hosts).
         AnyHttpUrl(value)
         return value
 
