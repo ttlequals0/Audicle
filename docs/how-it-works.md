@@ -87,7 +87,7 @@ The wrapper trims each generated piece's edge silence at the source. Chatterbox 
 
 **Audio analysis** works at the signal level: it catches a take that came back as a flat drone, steady noise, dead air, or a pitch that drifted away from the episode's running median. A bad take is regenerated, and each retry differs from the last by more than a fresh seed. It also shortens the text sent per model call and raises the repetition penalty, because re-rolling the seed alone tends to land in the same failure. The thresholds and how hard each retry escalates are tunable live from the Audio analysis group in Settings.
 
-**Informational metrics.** The audio analysis also logs six values on the `chunk_quality_bad` record. They never fail a chunk, add a reason, or trigger a regeneration. They exist so thresholds can be tuned from real logs.
+**Informational metrics.** The audio analysis also logs six values. The `chunk_quality_bad` record carries them for failed takes and the `tts_chunk_done` record for every finished chunk, along with the existing signal metrics. They never fail a chunk, add a reason, or trigger a regeneration. They exist so thresholds can be tuned from real logs.
 
 - `clipped_fraction`: the share of samples at or near full scale.
 - `repeat_max_similarity`: the strongest repeating pattern in the loudness envelope across 3 second windows, from 0 to 1. A value near 1 suggests a short loop.

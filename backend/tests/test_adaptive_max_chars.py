@@ -37,6 +37,7 @@ def _wire_fake_gen(monkeypatch: pytest.MonkeyPatch, received: list[int | None]):
         pitch_tracker=None,
         model_confirmed=True,
         base_max_chars=None,
+        **_kw,
     ):
         received.append(base_max_chars)
         attempts = 2 if index in (0, 1) else 1
