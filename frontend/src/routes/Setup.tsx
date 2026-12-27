@@ -74,8 +74,7 @@ function SetupFlow({ state }: { state: SetupState }) {
                 {done && (
                   <>
                     {" "}
-                    <span className="sr-only">(done)</span>
-                    <span aria-hidden="true">ok</span>
+                    <span className="text-accent">(done)</span>
                   </>
                 )}
               </button>
