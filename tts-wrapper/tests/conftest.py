@@ -32,3 +32,14 @@ def fake_torch() -> Callable[..., SimpleNamespace]:
         )
 
     return make
+
+
+@pytest.fixture(autouse=True)
+def restart_calls(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Record restart requests so no test can SIGTERM the test process."""
+
+    import main
+
+    calls: list[str] = []
+    monkeypatch.setattr(main, "_request_restart", lambda: calls.append("restart"))
+    return calls
