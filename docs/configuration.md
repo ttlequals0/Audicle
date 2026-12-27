@@ -52,7 +52,7 @@ A table for words the narrator mispronounces. Each row is a match term, the spok
 
 Feeds are configured here, not from the environment. Each feed has its own metadata, key and retention, and a field left unset follows the default feed; see [Multiple feeds](feeds-and-podcasting.md#multiple-feeds). The `FEED_*` variables and `RETENTION_DAYS` only seed the default feed on upgrade or first start, and `FEED_AUTH_ENABLED` and `FEED_AUTH_KEY` apply to it until you save a value; [Environment variables](environment-variables.md#identity-and-feed) has the details. Existing `.env` files keep working.
 
-The podcast as subscribers receive it: [artwork](feeds-and-podcasting.md#episode-artwork), [chapters](feeds-and-podcasting.md#chapters), and the RSS cache window. Feed metadata, [authenticated feeds](feeds-and-podcasting.md#authenticated-feeds) and episode retention (`RETENTION_DAYS`) are set per feed under Feeds. The Retention group holds the cleanup hour (`RETENTION_SWEEP_HOUR_UTC`) and `MIGRATION_BACKUP_RETENTION_DAYS`, which sets how long database migration snapshots are kept.
+The podcast as subscribers receive it: [artwork](feeds-and-podcasting.md#episode-artwork), [chapters](feeds-and-podcasting.md#chapters), and the RSS cache window. Feed metadata, an uploaded [feed image](feeds-and-podcasting.md#feed-artwork), [authenticated feeds](feeds-and-podcasting.md#authenticated-feeds) and episode retention (`RETENTION_DAYS`) are set per feed under Feeds. The Retention group holds the cleanup hour (`RETENTION_SWEEP_HOUR_UTC`) and `MIGRATION_BACKUP_RETENTION_DAYS`, which sets how long database migration snapshots are kept.
 
 ## Services
 
