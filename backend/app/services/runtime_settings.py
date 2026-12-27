@@ -42,6 +42,9 @@ ALLOWED_KEYS: frozenset[str] = frozenset(
         # read it to build the subscribe URL.
         "FEED_AUTH_ENABLED",
         "FEED_AUTH_KEY",
+        # Culvert relay switch and server address; the identity is not a setting.
+        "CULVERT_ENABLED",
+        "CULVERT_SERVER_URL",
         "RETENTION_DAYS",
         # Per-file upload size ceiling in MB; tunable live for image-heavy PDFs.
         "UPLOAD_MAX_MB",
