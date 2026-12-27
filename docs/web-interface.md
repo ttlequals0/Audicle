@@ -47,6 +47,16 @@ Your episodes, with inline players, transcripts, and per-episode actions.
 - Select a feed row to show only that feed's episodes; select it again to clear the filter. An episode's feed tag does the same. Search works inside the active filter.
 - With more than one feed, an episode's actions menu has "Move to feed...", which sends the episode, or its whole book, to another feed. The episode keeps its GUID, so subscribers do not download it again.
 
+## Setup
+
+The setup page (`/setup`) walks a fresh install through the admin password, AI provider, voice, feed and feed access, then shows the feed URL with Copy and QR. Open Audicle ends setup.
+
+- The setup token field appears on the password step only when the server requires one. The token is in the server log at first start, or in `AUDICLE_SETUP_TOKEN`.
+- Every step except the password has a Do this later in Settings button. Finished steps are marked, and any step can be revisited.
+- Progress is read from the server, so a reload resumes at the first open step.
+- Only a fresh install is sent here. Otherwise Settings shows a Finish setup link until setup is complete, and you can dismiss it.
+- Once setup is complete, `/setup` redirects to Home.
+
 ## Settings
 
 Choose Content, Voice, Publishing, Services or System from the side navigation. On mobile, use the category selector.

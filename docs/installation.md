@@ -11,13 +11,25 @@ To control upgrades, copy `.env.example` to `.env` and set `BUILD_VERSION` to th
 
 ## First start
 
+Open the web UI. On a fresh install you land on the setup page (`/setup`) with five steps:
+
+1. Admin password. Required. You are signed in when it is saved.
+2. AI provider. Pick a provider, enter the key or base URL, choose a model and test the connection.
+3. Voice. Upload a reference clip into slot 1, or skip if your speech backend needs none.
+4. Feed. Set the title, author and optional artwork URL of the default feed.
+5. Feed access. Choose your own address or local network only.
+
+Every step except the password can be skipped and finished later in Settings. Progress comes from the server, so a reload resumes at the first step still open. The last screen shows the feed URL with Copy and QR, and Open Audicle ends setup.
+
+An install that already has a password, or that is already configured, is not sent to the setup page. While setup is unfinished, Settings shows a Finish setup link.
+
 While no admin password exists, every admin route is open (convenience mode). Setting the first password is guarded by a setup token.
 
 - No token is needed when you open the UI from the same machine, or from a private network address (10.x, 172.16-31.x, 192.168.x, link-local, and the IPv6 equivalents), and the request did not come through a reverse proxy.
 - A token is needed through a reverse proxy (any `X-Forwarded-*`, `Forwarded`, `X-Real-IP` or `Via` header), from any other address, and from everyone when `AUDICLE_SETUP_TOKEN_REQUIRED=true`.
 - Audicle generates the token on first start and prints it once in the app log (`docker compose logs app`) at WARNING. It is stored in the database and deleted when the password is set. It is never returned by the API.
 - To choose your own token, set `AUDICLE_SETUP_TOKEN`. It wins over the generated one. Remove it after setup.
-- The token only authorizes setting the first password. Send it in the `X-Audicle-Setup-Token` header; the setup page does this for you.
+- The token only authorizes setting the first password. Send it in the `X-Audicle-Setup-Token` header; the setup page shows a token field when one is needed and sends it for you. A wrong or missing token returns 403, and repeated failures lock the request out with 423.
 
 The web UI is at `http://localhost:8000/`. It is an installable PWA: add it to a phone home screen.
 

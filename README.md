@@ -67,7 +67,7 @@ https://github.com/user-attachments/assets/b7dbbcd5-902d-4fed-a2df-32c972f4589f
 
 ## Quickstart
 
-You need Docker with Compose. The app boots unconfigured: set the LLM provider, feed metadata, and admin password, and upload a reference voice, from the Settings UI after it starts.
+You need Docker with Compose. The app boots unconfigured. The first visit opens a setup page for the admin password, LLM provider, reference voice, feed details and feed access.
 
 ```bash
 git clone https://github.com/ttlequals0/Audicle && cd Audicle
