@@ -18,6 +18,7 @@ import httpx
 from app.config import Settings
 from app.services import file_extraction
 from app.services.episodes import Episode
+from app.services.feeds import Feed
 from app.services.jobs import Job
 
 logger = logging.getLogger("app.services.webhooks")
@@ -65,13 +66,18 @@ def _mmss(seconds: float | int | None) -> str | None:
 
 
 def build_payload(
-    event: str, job: Job, episode: Episode | None, *, voice_label: str | None = None
+    event: str,
+    job: Job,
+    episode: Episode | None,
+    *,
+    voice_label: str | None = None,
+    feed: Feed | None = None,
 ) -> dict[str, Any]:
     """Assemble the webhook body for ``episode.processed`` / ``episode.failed``.
 
     ``voice_label`` is the reference voice that narrated (or, on failure, would
     have narrated) -- the caller resolves it from the episode snapshot or the
-    job's slot."""
+    job's slot. ``feed`` is the feed the episode belongs to (or would have)."""
 
     source = _source(job, episode)
     title = (
@@ -85,6 +91,9 @@ def build_payload(
         "title": title,
         "voice": voice_label,
         "reprocess": job.reprocess,
+        "feed_id": feed.id if feed else None,
+        "feed_slug": feed.slug if feed else None,
+        "feed_title": feed.title if feed else None,
         **source,
     }
     if event == "episode.failed":
@@ -152,6 +161,9 @@ def sample_payload() -> dict[str, Any]:
         "title": "Test webhook from Audicle",
         "voice": "Slot 1",
         "reprocess": False,
+        "feed_id": "0123456789ab",
+        "feed_slug": "test_feed",
+        "feed_title": "Test Feed",
         "source_type": "url",
         "url": "https://example.com/article",
         "time_to_process_secs": 42.0,
