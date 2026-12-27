@@ -123,6 +123,7 @@ def test_migration_moves_state_and_tags_every_row(env: Path) -> None:
         assert feed["auth_enabled"] == 1
         assert feed["auth_key"] == _KEY
         assert feed["retention_days"] == 45
+        assert feed["artwork_version"] is None
         assert feed["podcast_guid"] == guid
         assert feed["guid_epoch"] == _EPOCH
         assert feed["revision"] == _REVISION

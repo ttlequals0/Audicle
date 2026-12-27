@@ -186,6 +186,8 @@ export interface FeedRef {
   title: string;
 }
 
+export type ArtworkSource = "upload" | "url" | "default_feed_upload" | "default_feed_url" | "builtin";
+
 export interface Feed {
   id: string;
   slug: string;
@@ -197,6 +199,11 @@ export interface Feed {
   language: string;
   category: string;
   artwork_url: string;
+  // This feed has its own uploaded image.
+  artwork_uploaded: boolean;
+  artwork_source: ArtworkSource;
+  // The image in use, for the admin preview.
+  artwork_image_url: string;
   explicit: boolean;
   auth_enabled: boolean;
   retention_days: number;

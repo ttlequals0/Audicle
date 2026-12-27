@@ -20,6 +20,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from app.config import RUNTIME_SETTING_BOUNDS, Settings, get_settings
+from app.core.paths import feed_artwork_path
 from app.services import (
     books,
     feed_auth,
@@ -30,6 +31,7 @@ from app.services import (
     slug,
     source_fallbacks_store,
 )
+from app.services.atomic_write import write_bytes_atomic
 
 # Settings key -> feeds column, for every feed-backed field except the auth key.
 SETTING_FIELDS: dict[str, str] = {
@@ -63,8 +65,8 @@ _TEXT_FIELDS = frozenset({"description", "author", "email", "language", "categor
 
 _COLUMNS = (
     "id, is_default, title, slug, description, author, email, language, category, "
-    "artwork_url, explicit, auth_enabled, auth_key, retention_days, podcast_guid, "
-    "guid_epoch, created_at"
+    "artwork_url, artwork_version, explicit, auth_enabled, auth_key, retention_days, "
+    "podcast_guid, guid_epoch, created_at"
 )
 _IN_FLIGHT = ("staging", "queued", "processing")
 
@@ -119,6 +121,7 @@ class Feed:
     language: str | None
     category: str | None
     artwork_url: str | None
+    artwork_version: str | None  # NULL: no uploaded file; never inherited
     explicit: bool | None
     auth_enabled: bool | None
     auth_key: str
@@ -148,6 +151,7 @@ def _row_to_feed(row: sqlite3.Row) -> Feed:
         language=row["language"],
         category=row["category"],
         artwork_url=row["artwork_url"],
+        artwork_version=row["artwork_version"],
         explicit=_optional_bool(row["explicit"]),
         auth_enabled=_optional_bool(row["auth_enabled"]),
         auth_key=row["auth_key"],
@@ -293,6 +297,101 @@ def cache_control(feed: Feed, default: Feed, public_max_age: int) -> str:
     return "private, no-store" if enabled else f"public, max-age={public_max_age}"
 
 
+@dataclass(frozen=True)
+class Artwork:
+    """Where a feed's cover comes from; ``resolve_artwork`` is the one place that decides.
+
+    ``owner`` is the feed whose uploaded file is used (``source`` ends in ``upload``);
+    ``url`` is the configured artwork URL when ``source`` ends in ``url``.
+    """
+
+    source: str
+    owner: Feed | None = None
+    url: str = ""
+
+
+def resolve_artwork(feed: Feed, default: Feed) -> Artwork:
+    """Own upload, own URL, default feed's upload, default feed's URL, then the built-in cover.
+
+    An empty own URL (as opposed to NULL, which inherits) means "no URL here" and
+    skips the default feed's layers.
+    """
+
+    if feed.artwork_version:
+        return Artwork("upload", owner=feed)
+    if feed.artwork_url is not None:
+        return Artwork("url", url=feed.artwork_url) if feed.artwork_url else Artwork("builtin")
+    if feed.is_default:
+        return Artwork("builtin")
+    if default.artwork_version:
+        return Artwork("default_feed_upload", owner=default)
+    if default.artwork_url:
+        return Artwork("default_feed_url", url=default.artwork_url)
+    return Artwork("builtin")
+
+
+def artwork_path(feed_id: str, artwork: Artwork, key: str | None = None) -> str:
+    """The path feed ``feed_id`` links its uploaded cover at; the key rides the path.
+
+    The stem names the requesting feed and the version of the file served, and
+    ``key`` is that same feed's own key, so no feed's output carries another's key.
+    """
+
+    owner = artwork.owner
+    if owner is None:
+        raise ValueError("artwork has no uploaded file")
+    stem = f"{feed_id}-{owner.artwork_version}"
+    return f"/media/feed-art/{f'{stem}-{key}' if key else stem}.jpg"
+
+
+def remove_artwork_file(settings: Settings, feed_id: str, version: str) -> None:
+    feed_artwork_path(settings, feed_id, version).unlink(missing_ok=True)
+
+
+def remove_artwork_files(settings: Settings, feed_id: str, *, keep: str | None = None) -> None:
+    """Delete every image file of a feed except the one of version ``keep``."""
+
+    directory = feed_artwork_path(settings, feed_id, "x").parent
+    keep_name = None if keep is None else feed_artwork_path(settings, feed_id, keep).name
+    for path in directory.glob(f"{feed_id}-*.jpg"):
+        if path.name != keep_name:
+            path.unlink(missing_ok=True)
+
+
+def store_artwork(conn: sqlite3.Connection, settings: Settings, feed_id: str, jpeg: bytes) -> Feed:
+    """Write the image under a fresh version, then point the row at it.
+
+    The old file stays until the caller's commit succeeds, so a failed commit leaves
+    the row and its file intact. Call inside the write transaction: files of a
+    version the row does not name are orphans of an earlier crash and are swept here.
+    """
+
+    feed = _require(conn, feed_id)
+    remove_artwork_files(settings, feed_id, keep=feed.artwork_version)
+    version = secrets.token_hex(8)
+    write_bytes_atomic(feed_artwork_path(settings, feed_id, version), jpeg, prefix=".artwork-")
+    try:
+        conn.execute("UPDATE feeds SET artwork_version = ? WHERE id = ?", (version, feed_id))
+    except Exception:
+        remove_artwork_file(settings, feed_id, version)
+        raise
+    return _require(conn, feed_id)
+
+
+def clear_artwork(conn: sqlite3.Connection, feed_id: str) -> Feed:
+    """Drop the row's image; the caller deletes the file after its commit succeeds."""
+
+    conn.execute("UPDATE feeds SET artwork_version = NULL WHERE id = ?", (feed_id,))
+    return _require(conn, feed_id)
+
+
+def _require(conn: sqlite3.Connection, feed_id: str) -> Feed:
+    feed = get(conn, feed_id)
+    if feed is None:
+        raise UnknownFeedError(feed_id)
+    return feed
+
+
 def as_settings(base: Settings, feed: Feed, default: Feed) -> Settings:
     """``base`` with the feed's effective values as ``FEED_*``/``RETENTION_DAYS``.
 
@@ -306,6 +405,12 @@ def as_settings(base: Settings, feed: Feed, default: Feed) -> Settings:
         value = getattr(resolved, column)
         if value is not None:
             update[key] = value
+    artwork = resolve_artwork(feed, default)
+    if artwork.owner is not None:
+        enabled, own_key = effective_auth(feed, default)
+        update["FEED_ARTWORK_URL"] = base.BASE_URL.rstrip("/") + artwork_path(
+            feed.id, artwork, own_key if enabled else None
+        )
     return base.model_copy(update=update)
 
 
@@ -449,7 +554,7 @@ def rotate_guids(conn: sqlite3.Connection, feed: Feed, base_url: str) -> tuple[s
 
 
 def delete(conn: sqlite3.Connection, settings: Settings, feed_id: str) -> None:
-    """Remove a feed with its episodes, media, books, jobs and host rules.
+    """Remove a feed with its episodes, media, artwork, books, jobs and host rules.
 
     Episode purging and book removal open their own write transactions, so the
     steps are sequential rather than one transaction; the feed row goes last,
@@ -485,6 +590,7 @@ def delete(conn: sqlite3.Connection, settings: Settings, feed_id: str) -> None:
         if conn.in_transaction:
             conn.execute("ROLLBACK")
         raise
+    remove_artwork_files(settings, feed_id)
 
 
 def host_rules(conn: sqlite3.Connection) -> list[tuple[str, str]]:

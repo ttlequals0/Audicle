@@ -125,7 +125,7 @@ location = /rss/your_configured_slug.xml {
     proxy_cache off;
     proxy_pass http://audicle_app;
 }
-location ~ "^/media/(default(-[0-9a-f]{64})?\.jpg|[0-9a-f]{12}\.(mp3|vtt)|[0-9a-f]{12}\.chapters\.json|[0-9a-f]{12}(-v([0-9a-f]{32}|[0-9]{1,20}))?(-[0-9a-f]{64})?\.jpg)$" {
+location ~ "^/media/(default(-[0-9a-f]{64})?\.jpg|[0-9a-f]{12}\.(mp3|vtt)|[0-9a-f]{12}\.chapters\.json|feed-art/[0-9a-f]{12}-[0-9a-f]{16}(-[0-9a-f]{64})?\.jpg|[0-9a-f]{12}(-v([0-9a-f]{32}|[0-9]{1,20}))?(-[0-9a-f]{64})?\.jpg)$" {
     limit_except GET HEAD { deny all; }
     proxy_cache off;
     proxy_pass http://audicle_app;
@@ -136,7 +136,7 @@ location / { return 404; }
 
 The example assumes the proxy shares a Docker network with the Compose `app` service. Change the upstream when the proxy runs elsewhere. Its access log omits paths, query strings, and headers for every response, including rejected paths. The public server discards error logs because upstream errors can contain a credential-bearing URI; use the safe access status and request ID for diagnosis. Query strings do not participate in location matching, so the allowlist accepts the `?v=<generation>&key=<feed-key>` URLs emitted for audio, transcripts, and chapters.
 
-Add a separate exact expression for `/media/<12-hex-id>.txt` only when cleaned article text should be public. Test RSS, public and keyed default artwork, old and new episode artwork, byte-range audio, transcripts, and chapters through the real public hostname. Confirm that `/api/v1/`, `/redoc`, health routes, and direct port 8000 access fail from outside the administration network.
+Add a separate exact expression for `/media/<12-hex-id>.txt` only when cleaned article text should be public. Test RSS, public and keyed default artwork, uploaded feed artwork, old and new episode artwork, byte-range audio, transcripts, and chapters through the real public hostname. Confirm that `/api/v1/`, `/redoc`, health routes, and direct port 8000 access fail from outside the administration network.
 
 If a feed key or session cookie reaches a log, deploy redaction first. Then purge shared caches, rotate the feed key or revoke all sessions, and remove retained log copies under the logging system's retention policy. Previously downloaded podcast files cannot be revoked.
 

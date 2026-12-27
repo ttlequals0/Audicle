@@ -6,11 +6,12 @@ import FeedsWidget from "./FeedsSettings";
 import { ApiError } from "../lib/api";
 import { feedRow, renderWithClient } from "../test/feedFixtures";
 
-const { apiMock } = vi.hoisted(() => ({ apiMock: vi.fn() }));
+const { apiMock, postFormMock } = vi.hoisted(() => ({ apiMock: vi.fn(), postFormMock: vi.fn() }));
 
 vi.mock("../lib/api", async () => ({
   ...(await vi.importActual<typeof import("../lib/api")>("../lib/api")),
   api: apiMock,
+  postForm: postFormMock,
 }));
 
 const INHERITABLE = [
@@ -68,6 +69,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   apiMock.mockReset();
+  postFormMock.mockReset();
   vi.unstubAllGlobals();
 });
 
@@ -279,5 +281,74 @@ describe("Feeds settings", () => {
     await user.click(screen.getByRole("button", { name: "Save feed" }));
     const alert = await within(screen.getByRole("button", { name: "Save feed" }).parentElement!).findByRole("alert");
     expect(alert).toHaveTextContent("another feed already uses that address");
+  });
+
+  describe("artwork", () => {
+    it.each([
+      ["upload", "Uploaded image"],
+      ["url", "Artwork URL"],
+      ["default_feed_upload", "Default feed's uploaded image"],
+      ["default_feed_url", "Default feed's artwork URL"],
+      ["builtin", "Built-in cover"],
+    ] as const)("says where a %s image comes from", async (source, text) => {
+      const user = userEvent.setup();
+      feeds = [defaultFeed, { ...tech, artwork_source: source }];
+      renderWidget();
+      await openFeed(user, "Tech Reads");
+      expect(await screen.findByText(`In use: ${text}`)).toBeInTheDocument();
+    });
+
+    it("previews the image in use and notes that an upload wins over the URL", async () => {
+      const user = userEvent.setup();
+      feeds = [defaultFeed, { ...tech, artwork_image_url: "/media/feed-art/f2-abc.jpg" }];
+      renderWidget();
+      await openFeed(user, "Tech Reads");
+      expect(await screen.findByAltText("feed cover preview")).toHaveAttribute(
+        "src",
+        "/media/feed-art/f2-abc.jpg"
+      );
+      expect(screen.getByText(/uploaded image takes precedence/i)).toBeInTheDocument();
+    });
+
+    it("posts the chosen file as multipart and refreshes the feeds", async () => {
+      const user = userEvent.setup();
+      postFormMock.mockResolvedValue({ ...tech, artwork_uploaded: true });
+      renderWidget();
+      await openFeed(user, "Tech Reads");
+      const file = new File(["x"], "cover.png", { type: "image/png" });
+      await user.upload(await screen.findByLabelText("Upload image"), file);
+      await waitFor(() => expect(postFormMock).toHaveBeenCalledTimes(1));
+      const [path, body] = postFormMock.mock.calls[0] as [string, FormData];
+      expect(path).toBe("/api/v1/feeds/f2/artwork");
+      expect(body.get("file")).toBe(file);
+      expect(await screen.findByText("Image uploaded")).toBeInTheDocument();
+    });
+
+    it("shows the server's reason when the upload is rejected", async () => {
+      const user = userEvent.setup();
+      postFormMock.mockRejectedValue(new ApiError(400, "image is 300x300 px; each side must be at least 600 px"));
+      renderWidget();
+      await openFeed(user, "Tech Reads");
+      await user.upload(
+        await screen.findByLabelText("Upload image"),
+        new File(["x"], "small.png", { type: "image/png" })
+      );
+      expect(await screen.findByRole("alert")).toHaveTextContent(/at least 600 px/);
+    });
+
+    it("offers removal only for an uploaded image and calls DELETE", async () => {
+      const user = userEvent.setup();
+      renderWidget();
+      await openFeed(user, "Tech Reads");
+      await screen.findByLabelText("Upload image");
+      expect(screen.queryByRole("button", { name: "Remove uploaded image" })).not.toBeInTheDocument();
+      cleanup();
+      feeds = [defaultFeed, { ...tech, artwork_uploaded: true, artwork_source: "upload" }];
+      renderWidget();
+      await openFeed(user, "Tech Reads");
+      await user.click(await screen.findByRole("button", { name: "Remove uploaded image" }));
+      await waitFor(() => expect(calls("DELETE")).toHaveLength(1));
+      expect(calls("DELETE")[0][0]).toBe("/api/v1/feeds/f2/artwork");
+    });
   });
 });

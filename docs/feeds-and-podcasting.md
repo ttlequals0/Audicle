@@ -15,7 +15,7 @@ A feed owns:
 | Item | Notes |
 |---|---|
 | Title and URL | The slug comes from the title, as for the single feed: "Long Reads" is served at `/rss/long_reads.xml`. |
-| Metadata | Description, author, email, language, category, explicit flag and artwork URL. |
+| Metadata | Description, author, email, language, category, explicit flag, artwork URL and an uploaded artwork image. |
 | Key | Its own 64-hex feed key, made when the feed is created. |
 | Retention | How many days its episodes are kept. |
 | Identity | Its own `podcast:guid`, so podcast apps treat each feed as a separate show. |
@@ -28,7 +28,7 @@ The feed you had before multiple feeds existed is the default feed. After an upg
 
 ### Inheritance
 
-A new feed starts with nothing set except its title. A field left unset follows the default feed: change the default feed's description and every feed that has not set its own picks it up. The inheritable fields are description, author, email, language, category, artwork URL, explicit, whether authenticated feeds are on, and retention days. Set a field on a feed to override it. To go back, reset the field in the UI, or send `null` for it in `PATCH /feeds/{id}`. The Feeds list shows the default feed's value as placeholder text for each field a feed inherits. The title and the key are never inherited.
+A new feed starts with nothing set except its title. A field left unset follows the default feed: change the default feed's description and every feed that has not set its own picks it up. The inheritable fields are description, author, email, language, category, artwork URL, explicit, whether authenticated feeds are on, and retention days. Set a field on a feed to override it. To go back, reset the field in the UI, or send `null` for it in `PATCH /feeds/{id}`. The Feeds list shows the default feed's value as placeholder text for each field a feed inherits. The title and the key are never inherited. An uploaded image is not inherited either; see [Feed artwork](#feed-artwork) for how a feed picks its image.
 
 ### Renaming
 
@@ -38,7 +38,7 @@ Renaming a feed changes its slug. The old URL returns 404, so subscribers need t
 
 Every feed has its own key, so sharing one feed's URL exposes only that feed. A feed key opens that feed's RSS, audio, transcript, chapters and text URLs and its cover art, and no other feed's. Only the on/off toggle inherits: a feed with no setting of its own follows the default feed's toggle, and the toggle can be set on a feed by itself. A feed that has a key but auth off serves keyless URLs. Turning auth on later reuses the stored key.
 
-Cover art carries its key in the path, as `/media/<id>-<key>.jpg`, and the key must belong to the feed the episode is in. `/media/default.jpg`, the shared fallback show image, accepts any feed's key. Regenerating a feed's key breaks only that feed's subscriptions. The default feed's key can also come from the environment; see [Environment variables](environment-variables.md#identity-and-feed).
+Cover art carries its key in the path, as `/media/<id>-<key>.jpg`, and the key must belong to the feed the episode is in. An uploaded feed image is keyed the same way, as `/media/feed-art/<feed id>-<version>-<key>.jpg`, with the id and key of the feed whose RSS links it. `/media/default.jpg`, the shared fallback show image, accepts any feed's key. Regenerating a feed's key breaks only that feed's subscriptions. The default feed's key can also come from the environment; see [Environment variables](environment-variables.md#identity-and-feed).
 
 ### Which feed a new episode goes to
 
@@ -86,6 +86,22 @@ The feed is open by default: anyone with the URL can read it. Turning on "Requir
 The Feed page shows the subscribe URL with the key included. Regenerating the key changes every protected URL, so existing subscriptions need the new feed URL. Disabling authentication removes the key from generated URLs. The same controls sit behind `GET`/`POST /api/v1/feed-auth` and `POST /api/v1/feed-auth/regenerate`. Regeneration returns 409 while authentication is off and is rate limited to 3 per hour. Re-enabling reuses the stored key.
 
 With [Culvert](culvert.md) on, every feed requires a key and the switch cannot be turned off. Each feed then also has a Remote URL beside the Local one, each with Copy and QR.
+
+## Feed artwork
+
+Each feed has its own show image. Open the feed in Settings > Publishing > Feeds and choose "Upload image", or call `POST /api/v1/feeds/{id}/artwork`. Audicle accepts JPEG and PNG files that are at least `ARTWORK_MIN_SOURCE_PX` (600 by default) on each side and no larger than `ARTWORK_MAX_DOWNLOAD_BYTES`. It crops the image to a square, scales it to `ARTWORK_SIZE_PX` (3000 by default), re-encodes it as a JPEG and drops the metadata. "Remove uploaded image" or `DELETE /api/v1/feeds/{id}/artwork` takes it away.
+
+A feed uses the first of these that exists:
+
+1. Its own uploaded image.
+2. Its own artwork URL.
+3. The default feed's uploaded image.
+4. The default feed's artwork URL.
+5. The built-in cover.
+
+An artwork URL set on a feed never deletes its uploaded image, and the uploaded image wins while both exist. The editor shows which one is in use. An artwork URL set to an empty value skips steps 3 and 4.
+
+The image is served at `/media/feed-art/<feed id>-<version>.jpg`. The version changes on every upload, so a new image gets a new URL and apps do not keep showing the old one. The old URL returns 404. The id in the URL is always the feed that links it. With a key required, the URL carries that feed's own key and no other, so one feed's output never contains another feed's key. A feed that follows the default feed's image links it the same way. A feed with its key turned off links the image without one, so a followed default image is public through that feed even when the default feed requires a key. The version is that of the file served, so a new upload on the default feed changes the URL in every feed that follows it. Deleting a feed deletes its image.
 
 ## Episode artwork
 

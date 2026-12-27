@@ -24,7 +24,7 @@ Send `null` for an individual setting to reset it. The app stores desired values
 | Jobs | `GET /jobs?status=&page=&per_page=` (`X-Total-Count` header), `POST /jobs/{id}/requeue`, `POST /jobs/{id}/cancel`, `DELETE /jobs/{id}`, `DELETE /jobs?scope=all` or `failed` (finished runs only; queued and processing jobs are kept) |
 | Episodes | `GET /episodes?page=&per_page=&q=&feed=` (paginated, `X-Total-Count` header carries the filtered total; `q` matches title, source URL, and uploaded filename), `PATCH /episodes/{id}` (move to another feed), `DELETE /episodes/{id}`, `POST /episodes/{id}/chapters` |
 | Feed | `GET/POST /feed-auth`, `POST /feed-auth/regenerate`, `POST /feed/recreate?confirm=true` (GUID reset for the default feed; every subscriber of it re-downloads; returns `podcast_guid` and `guid_epoch`). See [Feeds and feed rules](#feeds-and-feed-rules) for the per-feed routes |
-| Feeds | `GET/POST /feeds`, `GET/PATCH/DELETE /feeds/{id}`, `POST /feeds/{id}/recreate`, `GET/PUT /feeds/{id}/auth`, `POST /feeds/{id}/auth/regenerate`, `GET/PUT /feed-rules` |
+| Feeds | `GET/POST /feeds`, `GET/PATCH/DELETE /feeds/{id}`, `POST /feeds/{id}/recreate`, `GET/PUT /feeds/{id}/auth`, `POST /feeds/{id}/auth/regenerate`, `POST/DELETE /feeds/{id}/artwork`, `GET/PUT /feed-rules` |
 | Culvert | `GET/PUT /culvert` (`enabled`, `server_url`, `confirm`; a server change with an existing address returns 409 without `confirm: true`), `POST /culvert/rotate`, `POST /culvert/reset?confirm=true`. See [Culvert](culvert.md). `GET /feeds` returns `remote_feed_url`, null unless Culvert is on and connected |
 | Settings | `GET/PUT /settings` (the runtime allowlist), `GET/PUT /settings/sidecars`, `GET /settings/ocr/languages`, `GET/PUT/DELETE /prompt?kind=` (`cleanup`, `summary`, `pronunciation`, `chapters`), `/corrections` (GET, PUT, DELETE, plus `/seed`, `/lookup`, `/export`), `GET/PUT /source-fallbacks`, `POST /source-fallbacks/test` |
 | Voice | `/reference/slots` (list, upload, delete, rename, preview, audition), `/chime` (GET, POST, DELETE, `/preview`), `GET /tts/models` |
@@ -104,7 +104,7 @@ The response is the book with `queued` (chapter numbers) and `skipped` (chapters
 
 In `GET /jobs`, a chapter job has `source_filename` set to the book's filename and `chapter` set to its number. `chapter` is null for every other job.
 
-The feed is served at `/rss/{slug}.xml` and media under `/media/`: `{id}.mp3`, `{id}.vtt`, `{id}.chapters.json`, `{id}.txt` (the cleaned article), and `{id}.jpg`. Both are outside `/api/v1` and, with [authenticated feeds](feeds-and-podcasting.md#authenticated-feeds) on, need the feed key. Published URLs add `?v=<generation>` to non-artwork media; artwork carries the generation in its filename.
+The feed is served at `/rss/{slug}.xml` and media under `/media/`: `{id}.mp3`, `{id}.vtt`, `{id}.chapters.json`, `{id}.txt` (the cleaned article), and `{id}.jpg`, plus uploaded feed images under `feed-art/`. Both are outside `/api/v1` and, with [authenticated feeds](feeds-and-podcasting.md#authenticated-feeds) on, need the feed key. Published URLs add `?v=<generation>` to non-artwork media; artwork carries the generation in its filename.
 
 ## Feeds and feed rules
 
@@ -120,6 +120,8 @@ A feed is one podcast with its own URL, key and retention. Read [Multiple feeds]
 | `POST /feeds/{id}/recreate?confirm=true` | Rotate that feed's `podcast:guid` and episode GUIDs |
 | `GET`, `PUT /feeds/{id}/auth` | Read or toggle that feed's key requirement |
 | `POST /feeds/{id}/auth/regenerate` | New key for that feed (3 per hour) |
+| `POST /feeds/{id}/artwork` | Upload the feed's image (multipart field `file`); returns the feed |
+| `DELETE /feeds/{id}/artwork` | Remove the uploaded image; returns the feed, and succeeds if there is none |
 | `GET`, `PUT /feed-rules` | Read or replace the host rules |
 | `PATCH /episodes/{id}` | Move an episode to another feed |
 
@@ -141,6 +143,9 @@ curl -b cookies.txt -H "X-CSRF-Token: $CSRF" -H "Content-Type: application/json"
   "language": "en-us",
   "category": "News",
   "artwork_url": "",
+  "artwork_uploaded": false,
+  "artwork_source": "builtin",
+  "artwork_image_url": "/media/default.jpg",
   "explicit": false,
   "auth_enabled": false,
   "retention_days": 30,
@@ -153,6 +158,8 @@ curl -b cookies.txt -H "X-CSRF-Token: $CSRF" -H "Content-Type: application/json"
 ```
 
 The values are the effective ones. `inherited` lists the fields that currently follow the default feed, and it is empty for the default feed. `feed_url` carries `?key=` when the feed has auth on. `remote_feed_url` is the address through [Culvert](culvert.md), or null while Culvert is off or not connected. The create body takes `title` plus any of `description`, `author`, `email`, `language`, `category`, `artwork_url`, `explicit`, `auth_enabled` and `retention_days`. `PATCH` takes the same fields and `title`. A field you leave out is unchanged, and one sent as `null` is reset to inherit (the title cannot be reset). A title that maps to a slug another feed uses returns 409, and an invalid value returns 400. A rename changes `feed_url` and rotates the feed's GUIDs.
+
+`artwork_uploaded` is true when the feed has its own uploaded image. `artwork_source` names the image the feed uses: `upload`, `url`, `default_feed_upload`, `default_feed_url` or `builtin`. `artwork_image_url` is that image without a key, for the admin preview. `artwork_url` keeps its meaning as the effective artwork URL setting. The upload route takes a JPEG or PNG and returns 400 for a file that is not an image, is in another format, is under the minimum size, has dimensions that are too large, or is over the size limit. Both artwork routes change the feed's RSS ETag. On the default feed they also change the ETag of every feed that uses the default feed's image. See [Feed artwork](feeds-and-podcasting.md#feed-artwork).
 
 ```bash
 curl -X PATCH -b cookies.txt -H "X-CSRF-Token: $CSRF" -H "Content-Type: application/json" \

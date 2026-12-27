@@ -44,13 +44,38 @@ def test_access_log_redacts_query_and_artwork_key_candidates(
         client.get(f"/health/live?{candidate}=value&key=secret")
         client.get(f"/media/0123456789ab-{candidate}.jpg")
         client.get(f"/media/default-{candidate}.jpg")
-    records = _access_records(caplog)[-3:]
+        client.get(f"/media/feed-art/0123456789ab-0123456789abcdef-{candidate}.jpg")
+    records = _access_records(caplog)[-4:]
     assert records[0].query == "[REDACTED]"
     assert candidate not in records[0].query
     assert records[1].path == "/media/0123456789ab-[REDACTED].jpg"
     assert candidate not in records[1].path
     assert records[2].path == "/media/default-[REDACTED].jpg"
     assert candidate not in records[2].path
+    assert records[3].path == "/media/feed-art/0123456789ab-[REDACTED].jpg"
+    assert candidate not in records[3].path
+
+
+def test_key_rejection_warning_redacts_a_feed_art_path(
+    env: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    from app.services import feeds
+
+    database.run_migrations(env)
+    conn = database.connect(database.db_path(env))
+    try:
+        default = feeds.get_default(conn)
+        feeds.update(conn, default.id, {"auth_enabled": True})
+    finally:
+        conn.close()
+    secret = "c" * 64
+    client = TestClient(create_app())
+    with caplog.at_level(logging.WARNING, logger="app.api.deps"):
+        client.get(f"/media/feed-art/{default.id}-0123456789abcdef-{secret}.jpg")
+    messages = " ".join(r.getMessage() for r in caplog.records if r.name == "app.api.deps")
+    assert "feed key rejected" in messages
+    assert secret not in messages
+    assert "[REDACTED]" in messages
 
 
 @pytest.mark.parametrize(

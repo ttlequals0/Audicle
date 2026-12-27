@@ -65,6 +65,20 @@ def split_cover_token(token: str | None) -> tuple[str | None, str | None]:
     return token, None
 
 
+def split_feed_art_stem(stem: str | None) -> tuple[str | None, str | None, str | None]:
+    """Split an uploaded feed artwork stem into ``(feed_id, version, key)``.
+
+    The stem is ``<feed_id>-<version>`` plus the optional ``-<key>`` token of a
+    cover URL. Feed ids and versions are hyphen-free hex.
+    """
+
+    head, key = split_cover_token(stem)
+    feed_id, sep, version = (head or "").rpartition("-")
+    if not sep or not feed_id or not version:
+        return None, None, key
+    return feed_id, version, key
+
+
 def split_cover_generation(token: str | None) -> tuple[str | None, str | None]:
     """Split an optional ``-v<generation>`` suffix from a cover-art stem."""
 
