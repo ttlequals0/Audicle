@@ -50,30 +50,50 @@ def test_stable_builds_mark_launchable_and_renamed():
     }
 
 
-def test_case_a_launchable_newer_than_pin():
+def test_pin_with_bad_format_exits(tmp_path, monkeypatch):
+    dockerfile = tmp_path / "Dockerfile"
+    dockerfile.write_text("ARG CAMOUFOX_BROWSER=official/latest\n")
+    monkeypatch.setattr(monitor, "DOCKERFILE", dockerfile)
+    with pytest.raises(SystemExit, match="expected format"):
+        monitor.pinned_build()
+
+
+def test_launchable_newer_than_pin():
     builds = {"159.0-beta.43": True, "159.0-beta.44": True}
-    assert monitor.classify("159.0-beta.43", builds) == ("A", "159.0-beta.44", None)
+    assert monitor.classify("159.0-beta.43", builds) == ("159.0-beta.44", None)
 
 
-def test_case_a_with_newer_renamed_build_noted():
+def test_mixed_builds_note_newer_renamed_build():
     builds = {"159.0-beta.43": True, "159.0-beta.44": True, "159.0-beta.46": False}
-    assert monitor.classify("159.0-beta.43", builds) == ("A", "159.0-beta.44", "159.0-beta.46")
+    assert monitor.classify("159.0-beta.43", builds) == ("159.0-beta.44", "159.0-beta.46")
 
 
-def test_case_a_ignores_renamed_build_older_than_latest_launchable():
+def test_renamed_build_older_than_latest_launchable_is_dropped():
     builds = {"159.0-beta.44": False, "160.0-beta.1": True}
-    assert monitor.classify("159.0-beta.43", builds) == ("A", "160.0-beta.1", None)
+    assert monitor.classify("159.0-beta.43", builds) == ("160.0-beta.1", None)
 
 
-def test_case_b_renamed_only_upstream():
+def test_renamed_only_upstream():
     builds = {"159.0-beta.43": True, "159.0-beta.46": False, "159.0-beta.9": False}
-    assert monitor.classify("159.0-beta.43", builds) == ("B", None, "159.0-beta.46")
+    assert monitor.classify("159.0-beta.43", builds) == (None, "159.0-beta.46")
 
 
 @pytest.mark.parametrize("pin", ["159.0-beta.46", "160.0-beta.1"])
-def test_case_c_nothing_newer(pin):
+def test_nothing_newer(pin):
     builds = {"159.0-beta.43": True, "159.0-beta.46": False}
-    assert monitor.classify(pin, builds) == ("C", None, None)
+    assert monitor.classify(pin, builds) == (None, None)
+
+
+def test_case_a_title_is_stable_across_latest_builds():
+    t1, b1 = monitor.issue_a("159.0-beta.43", "159.0-beta.44", None)
+    t2, b2 = monitor.issue_a("159.0-beta.43", "160.0-beta.1", None)
+    assert t1 == t2 == "Pinned Camoufox build 159.0-beta.43 is behind upstream"
+    assert "159.0-beta.44" in b1 and "160.0-beta.1" in b2
+
+
+def test_case_a_body_names_renamed_build():
+    _, body = monitor.issue_a("159.0-beta.43", "159.0-beta.44", "159.0-beta.46")
+    assert "159.0-beta.46" in body and "camoucat-bin" in body
 
 
 def test_case_b_title_is_stable_per_pin():
@@ -84,6 +104,7 @@ def test_case_b_title_is_stable_per_pin():
     )
 
 
-def test_case_a_body_names_renamed_build():
-    _, body = monitor.issue_a("159.0-beta.43", "159.0-beta.44", "159.0-beta.46")
-    assert "159.0-beta.46" in body and "camoucat-bin" in body
+def test_title_match_is_exact_not_substring():
+    titles = "Pinned Camoufox build 159.0-beta.43 is behind upstream\nother\n"
+    assert monitor.title_listed(titles, "Pinned Camoufox build 159.0-beta.43 is behind upstream")
+    assert not monitor.title_listed(titles, "Pinned Camoufox build 159.0-beta.4 is behind upstream")

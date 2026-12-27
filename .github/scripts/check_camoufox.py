@@ -1,27 +1,12 @@
 #!/usr/bin/env python3
-"""Weekly upstream check for the pinned Camoufox browser build.
+"""Weekly check of the CAMOUFOX_BROWSER pin in render/Dockerfile against daijro/camoufox.
 
-Compares the CAMOUFOX_BROWSER pin in render/Dockerfile with the stable builds that
-daijro/camoufox publishes (camoufox/camoufox is the package's fallback). Assets are named
-  <name>-<version>-<build>-lin.<arch>.zip   e.g. camoufox-159.0-beta.43-lin.x86_64.zip
-and `official/159.0-beta.43` in the Dockerfile means version 159.0, build beta.43.
-
-Launchable: camoufox 0.5.x starts `camoufox-bin`. From beta.45 the asset prefix is
-`camoucat` and the zip holds `camoucat-bin`, which that package cannot start. The prefix is
-read as a proxy for the binary name (checked by listing the zips of beta.44 and beta.45).
-A build counts only when both linux arches have an asset, since the image is multi-arch.
-Prereleases (the GitHub flag) are skipped, since the pin is a stable build.
-
-Cases:
-  A  a newer launchable build exists: file an issue per latest launchable build. The body
-     names a newer renamed build too, if there is one.
-  B  only newer renamed builds exist: file one issue per pin saying the pin cannot follow
-     upstream until a camoufox package release starts the renamed binary.
-  C  nothing newer: do nothing.
-
-Run by .github/workflows/camoufox-monitor.yml; gh and GH_TOKEN are provided by the
-workflow. Pass --dry-run (or set DRY_RUN=1) to print the case and the issue without
-touching issues.
+Release assets are named <name>-<version>-<build>-lin.<arch>.zip (camoufox-159.0-beta.43-
+lin.x86_64.zip is `official/159.0-beta.43`). A stable build needs both linux arches. It is
+launchable when named `camoufox`; builds named `camoucat` (from beta.45) hold `camoucat-bin`,
+which the locked camoufox package cannot start. Newer launchable build: one issue per pin.
+Only newer renamed builds: one issue per pin, asking for a newer package.
+Dry run: `python3 .github/scripts/check_camoufox.py --dry-run` (gh must be authenticated).
 """
 
 from __future__ import annotations
@@ -31,115 +16,99 @@ import os
 import re
 import subprocess
 import sys
-import urllib.request
 from pathlib import Path
 
 DOCKERFILE = Path("render/Dockerfile")
-RELEASES_API = "https://api.github.com/repos/daijro/camoufox/releases?per_page=100"
-PIN_RE = re.compile(r"^ARG CAMOUFOX_BROWSER=official/(\S+)$", re.MULTILINE)
+RELEASES_ENDPOINT = "repos/daijro/camoufox/releases?per_page=100"
+PIN_FORMAT = "<digits and dots>-<letters>.<digits>, for example official/159.0-beta.43"
+PIN_RE = re.compile(r"^ARG CAMOUFOX_BROWSER=official/([0-9.]+-[a-z]+\.[0-9]+)$", re.MULTILINE)
 ASSET_RE = re.compile(
-    r"^(?P<name>camoufox|camoucat)-(?P<version>[0-9][0-9.]*)-(?P<build>[a-z]+\.[0-9]+)-lin\.(?P<arch>x86_64|arm64)\.zip$"
+    r"^(?P<name>camoufox|camoucat)-(?P<version>[0-9][0-9.]*)-(?P<build>[a-z]+\.[0-9]+)"
+    r"-lin\.(?P<arch>x86_64|arm64)\.zip$"
 )
 ARCHES = {"x86_64", "arm64"}
 LABEL = "camoufox-update"
+RELEASES_LINK = "Releases: https://github.com/daijro/camoufox/releases"
 FOOTER = "_Filed automatically by `.github/workflows/camoufox-monitor.yml`._"
-CHANNEL_RANK = {"alpha": 0, "beta": 1}
+UNJUDGED = (
+    "Launchable is judged from release asset names, not from running the build, so confirm "
+    "before bumping."
+)
+RENAMED = (
+    "Builds from the rename on ship `camoucat-bin`, which the locked camoufox Python package "
+    "cannot start."
+)
 
 
 def version_key(token: str) -> tuple:
-    """Order '159.0-beta.43' numerically: browser version, then channel, then build number."""
+    """Order '159.0-beta.43' numerically: browser version, channel, build number."""
     version, _, build = token.partition("-")
     channel, _, number = build.partition(".")
-    return (
-        tuple(int(x) for x in version.split(".")),
-        CHANNEL_RANK.get(channel, len(CHANNEL_RANK)),
-        int(number),
-    )
+    return (tuple(int(x) for x in version.split(".")), channel, int(number))
 
 
 def pinned_build() -> str:
     m = PIN_RE.search(DOCKERFILE.read_text(encoding="utf-8"))
     if not m:
-        sys.exit(f"Could not find the CAMOUFOX_BROWSER pin in {DOCKERFILE}")
+        sys.exit(f"No CAMOUFOX_BROWSER pin in {DOCKERFILE} matches the expected format: {PIN_FORMAT}")
     return m.group(1)
 
 
 def stable_builds(releases: list[dict]) -> dict[str, bool]:
-    """Map token ('159.0-beta.44') to launchable, for stable releases with both arches."""
-    found: dict[tuple[str, str], set[str]] = {}
+    """Map '159.0-beta.44' to launchable, for stable releases with assets for both arches."""
+    arches: dict[tuple[str, str], set[str]] = {}
     for release in releases:
         if release.get("prerelease") or release.get("draft"):
             continue
         for asset in release.get("assets", []):
             m = ASSET_RE.match(asset["name"])
             if m:
-                found.setdefault((f"{m['version']}-{m['build']}", m["name"]), set()).add(m["arch"])
-    builds: dict[str, bool] = {}
-    for (token, name), arches in found.items():
-        if arches >= ARCHES:
-            builds[token] = builds.get(token, False) or name == "camoufox"
-    return builds
+                arches.setdefault((f"{m['version']}-{m['build']}", m["name"]), set()).add(m["arch"])
+    return {
+        token: name == "camoufox"
+        for (token, name), found in arches.items()
+        if found >= ARCHES
+    }
 
 
-def classify(pin: str, builds: dict[str, bool]) -> tuple[str, str | None, str | None]:
-    """Return (case, latest launchable newer than pin, newest renamed newer than pin)."""
+def classify(pin: str, builds: dict[str, bool]) -> tuple[str | None, str | None]:
+    """Return (newest launchable build newer than pin, newest renamed build newer than that)."""
     newer = [t for t in builds if version_key(t) > version_key(pin)]
-    launchable = [t for t in newer if builds[t]]
-    renamed = [t for t in newer if not builds[t]]
-    latest = max(launchable, key=version_key) if launchable else None
-    top_renamed = max(renamed, key=version_key) if renamed else None
-    if latest:
-        # a renamed build only matters here when it is newer than the launchable one
-        if top_renamed and version_key(top_renamed) < version_key(latest):
-            top_renamed = None
-        return "A", latest, top_renamed
-    if top_renamed:
-        return "B", None, top_renamed
-    return "C", None, None
+    launchable = max((t for t in newer if builds[t]), key=version_key, default=None)
+    renamed = max((t for t in newer if not builds[t]), key=version_key, default=None)
+    if launchable and renamed and version_key(renamed) < version_key(launchable):
+        renamed = None
+    return launchable, renamed
 
 
-def fetch_releases() -> list[dict]:
-    req = urllib.request.Request(
-        RELEASES_API,
-        headers={"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"},
-    )
-    gh_token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
-    if gh_token:
-        req.add_header("Authorization", f"Bearer {gh_token}")
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        return json.load(resp)
+def title_listed(titles: str, title: str) -> bool:
+    return title in titles.splitlines()
 
 
-def issue_already_filed(key: str) -> bool:
+def issue_already_filed(title: str, state: str) -> bool:
     out = subprocess.run(
-        ["gh", "issue", "list", "--state", "all", "--label", LABEL,
-         "--limit", "200", "--json", "title", "--jq", ".[].title"],
+        ["gh", "issue", "list", "--state", state, "--label", LABEL, "--limit", "1000",
+         "--json", "title", "--jq", ".[].title"],
         capture_output=True, text=True, check=True,
     ).stdout
-    return key in out
+    return title_listed(out, title)
 
 
 def issue_a(pin: str, latest: str, renamed: str | None) -> tuple[str, str]:
-    title = f"Pinned Camoufox browser is behind upstream ({pin} -> {latest})"
+    title = f"Pinned Camoufox build {pin} is behind upstream"
     lines = [
-        "A newer stable Camoufox browser build is available than the one pinned in the",
-        "render sidecar image.",
-        "",
         f"- **Pinned build:** `official/{pin}` (`CAMOUFOX_BROWSER` in render/Dockerfile)",
         f"- **Newest launchable stable build:** `official/{latest}`",
         "",
         "The browser is fetched at image build time and pinned, so it never updates on its",
         "own, and trivy cannot see it. This workflow is the only update signal.",
-        "",
-        "Launchable here means a stable release with `camoufox-` named linux zips for",
-        "x86_64 and arm64. This is judged from release asset names, not from running the",
-        "build, so confirm before bumping.",
+        UNJUDGED,
     ]
     if renamed:
         lines += [
             "",
-            f"The newest upstream stable build is `official/{renamed}`. It ships `camoucat-bin`",
-            "and needs a camoufox package that starts `camoucat-bin`.",
+            f"The newest upstream stable build is `official/{renamed}`. {RENAMED}",
+            "Using it needs a camoufox package that launches the renamed binary.",
         ]
     lines += [
         "",
@@ -149,7 +118,7 @@ def issue_a(pin: str, latest: str, renamed: str | None) -> tuple[str, str]:
         "3. Rebuild with `--pull` and re-run `scripts/trivy_gate.sh`.",
         "4. Close this issue once the Dockerfile is updated.",
         "",
-        "Releases: https://github.com/daijro/camoufox/releases",
+        RELEASES_LINK,
         "",
         FOOTER,
     ]
@@ -162,9 +131,8 @@ def issue_b(pin: str, renamed: str) -> tuple[str, str]:
         f"- **Pinned build:** `official/{pin}` (`CAMOUFOX_BROWSER` in render/Dockerfile)",
         f"- **Newest upstream stable build:** `official/{renamed}`",
         "",
-        "Upstream builds from the rename on ship `camoucat-bin`, which the locked camoufox",
-        "Python package cannot start. This is judged from release asset names, not from",
-        "running the build.",
+        RENAMED,
+        UNJUDGED,
         "",
         "The way forward is a camoufox package release that launches the renamed binary.",
         "Update it in render/pyproject.toml and render/uv.lock, then bump the pin.",
@@ -172,7 +140,7 @@ def issue_b(pin: str, renamed: str) -> tuple[str, str]:
         "The browser is baked into the image and invisible to trivy, so the pin keeps aging",
         "until then. This issue is filed once per pin.",
         "",
-        "Releases: https://github.com/daijro/camoufox/releases",
+        RELEASES_LINK,
         "",
         FOOTER,
     ]
@@ -185,27 +153,29 @@ def main() -> None:
     pin = pinned_build()
     print(f"Pinned Camoufox build : {pin}")
 
-    try:
-        builds = stable_builds(fetch_releases())
-    except Exception as exc:
-        print(f"Could not fetch Camoufox releases: {exc}", file=sys.stderr)
-        sys.exit(1)
+    releases = json.loads(
+        subprocess.run(["gh", "api", RELEASES_ENDPOINT], capture_output=True, text=True, check=True).stdout
+    )
+    builds = stable_builds(releases)
     if not builds:
-        sys.exit("No stable Camoufox build found in the releases list.")
+        sys.exit(
+            "No stable Camoufox build with both linux arches found in the releases list. "
+            "Upstream has probably changed its release layout, so this monitor is blind."
+        )
     print(f"Newest stable build   : {max(builds, key=version_key)}")
 
-    case, latest, renamed = classify(pin, builds)
-    if case == "C":
-        print("Case C: up to date. Nothing to do.")
-        return
-    if case == "A":
+    latest, renamed = classify(pin, builds)
+    if latest:
         title, body = issue_a(pin, latest, renamed)
-        key = latest
-        print(f"Case A: newer launchable build {latest}")
-    else:
+        state = "open"
+        print(f"Newer launchable build {latest}")
+    elif renamed:
         title, body = issue_b(pin, renamed)
-        key = title
-        print(f"Case B: only renamed builds are newer (newest {renamed})")
+        state = "all"
+        print(f"Only renamed builds are newer (newest {renamed})")
+    else:
+        print("Up to date. Nothing to do.")
+        return
 
     if dry_run:
         print("[dry-run] Would file issue:")
@@ -215,12 +185,8 @@ def main() -> None:
             print(f"    {line}")
         return
 
-    if not (os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")):
-        print("No GH_TOKEN set; skipping issue creation. Re-run in CI or with GH_TOKEN.")
-        return
-
-    if issue_already_filed(key):
-        print(f"Issue for {key} already filed. Skipping.")
+    if issue_already_filed(title, state):
+        print(f"Already filed: {title}")
         return
 
     subprocess.run(
