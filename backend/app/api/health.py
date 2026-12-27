@@ -126,7 +126,7 @@ async def health_ingestion(request: Request, response: Response) -> dict[str, An
         _probe_tts_wrapper(
             settings.TTS_URL if wrapper_selected else None,
             2.0,
-            sidecar_auth.headers("tts_wrapper", settings),
+            sidecar_auth.headers("tts_wrapper", settings, settings.TTS_URL),
         ),
         # Firecrawl's liveness is /v0/health/liveness (its /health path 404s);
         # the scrape API the pipeline uses is /v2/scrape on the same base.
@@ -136,7 +136,7 @@ async def health_ingestion(request: Request, response: Response) -> dict[str, An
             2.0,
         ),
         _probe_llm_provider(settings, 2.0),
-        _probe_render(settings.RENDER_URL, 2.0, sidecar_auth.headers("render", settings)),
+        _probe_render(settings.RENDER_URL, 2.0, sidecar_auth.headers("render", settings, settings.RENDER_URL)),
         _probe_remote_speech(
             remote_tts_url, settings.TTS_API_KEY, settings.TTS_API_ALLOW_PRIVATE
         ),

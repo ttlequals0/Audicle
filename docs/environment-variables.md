@@ -248,8 +248,8 @@ Login protection and cookie policy are runtime settings. Only the signing key st
 | `AUDICLE_SETUP_TOKEN_REQUIRED` | `False` | env-only |
 | `AUDICLE_APP_LAUNCHER_SECRET` | `` | env-only |
 | `AUDICLE_MAC_APP` | `False` | env-only |
-| `TTS_SERVICE_SECRET` | `` | env-only |
-| `RENDER_SERVICE_SECRET` | `` | env-only |
+| `TTS_SERVICE_SECRET` | `` | env-only. Sent only to the `TTS_URL` set in the environment, so changing the URL in Settings stops it being sent |
+| `RENDER_SERVICE_SECRET` | `` | env-only. Sent only to the `RENDER_URL` set in the environment, so changing the URL in Settings stops it being sent |
 
 `TTS_SERVICE_SECRET` and `RENDER_SERVICE_SECRET` are shared secrets for the TTS wrapper and the render sidecar. Set the same value on the sidecar and on the app. The sidecar then answers 401 to any request without it in the `X-Audicle-Service-Secret` header, except `GET /health/live`. The app sends the header on every call to that sidecar and never returns the value. Empty on both sides means no check, which is how the Docker network setup runs. Use them when the sidecar listens on a machine other local programs can reach.
 

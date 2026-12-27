@@ -69,7 +69,7 @@ async def fetch(
     try:
         async with httpx.AsyncClient(timeout=timeout) as client:
             response = await client.post(
-                endpoint, json=payload, headers=sidecar_auth.headers("render", settings)
+                endpoint, json=payload, headers=sidecar_auth.headers("render", settings, endpoint)
             )
             response.raise_for_status()
     except (httpx.HTTPError, httpx.InvalidURL) as exc:

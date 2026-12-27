@@ -181,10 +181,8 @@ async def _reload_silently(client: httpx.AsyncClient, settings: Settings) -> Non
     that the wrapper may be out of sync with disk."""
 
     try:
-        await client.post(
-            f"{settings.TTS_URL.rstrip('/')}/reload",
-            headers=sidecar_auth.headers("tts_wrapper", settings),
-        )
+        url = f"{settings.TTS_URL.rstrip('/')}/reload"
+        await client.post(url, headers=sidecar_auth.headers("tts_wrapper", settings, url))
     except httpx.HTTPError as exc:
         logger.warning(
             "TTS /reload after restore failed",
@@ -330,7 +328,7 @@ async def audition_slot(
     base = settings.TTS_URL.rstrip("/")
     async with _serialized_reference_access(settings.DATA_DIR), httpx.AsyncClient(
         timeout=settings.TTS_HTTP_TIMEOUT_SECONDS,
-        headers=sidecar_auth.headers("tts_wrapper", settings),
+        headers=sidecar_auth.headers("tts_wrapper", settings, base),
     ) as client:
         try:
             await client.post(f"{base}/select-voice", json={"slot": slot})

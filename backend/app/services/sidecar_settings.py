@@ -169,9 +169,11 @@ def validate_memory_limits(
         )
 
 
-def _auth_headers(sidecar: str) -> dict[str, str]:
+def _auth_headers(sidecar: str, endpoint: str) -> dict[str, str]:
     # The secrets are env-only, so the process-wide settings are the effective ones.
-    return sidecar_auth.headers("render" if sidecar == "render" else "tts_wrapper", get_settings())
+    return sidecar_auth.headers(
+        "render" if sidecar == "render" else "tts_wrapper", get_settings(), endpoint
+    )
 
 
 async def fetch_config(base_url: str, sidecar: str) -> dict[str, Any] | None:
@@ -181,7 +183,7 @@ async def fetch_config(base_url: str, sidecar: str) -> dict[str, Any] | None:
     endpoint = base_url + "/runtime-config"
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(5, connect=2)) as client:
-            response = await client.get(endpoint, headers=_auth_headers(sidecar))
+            response = await client.get(endpoint, headers=_auth_headers(sidecar, endpoint))
         response.raise_for_status()
         payload = response.json()
         if isinstance(payload, dict) and isinstance(payload.get("defaults"), dict):
@@ -203,7 +205,7 @@ async def apply_config(base_url: str, sidecar: str, values: dict[str, Any]) -> d
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(30, connect=2)) as client:
             response = await client.put(
-                endpoint, json={"values": values}, headers=_auth_headers(sidecar)
+                endpoint, json={"values": values}, headers=_auth_headers(sidecar, endpoint)
             )
         response.raise_for_status()
         payload = response.json()

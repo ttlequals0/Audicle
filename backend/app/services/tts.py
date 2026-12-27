@@ -206,7 +206,7 @@ async def _post(
             endpoint,
             json=payload,
             timeout=timeout,
-            headers=sidecar_auth.headers("tts_wrapper", settings),
+            headers=sidecar_auth.headers("tts_wrapper", settings, endpoint),
         )
     except httpx.TimeoutException as exc:
         raise TTSTimeoutError(f"{what} timed out: {exc}") from exc
@@ -511,7 +511,9 @@ async def _get(
     client = shared_client()
     try:
         return await client.get(
-            endpoint, timeout=timeout, headers=sidecar_auth.headers("tts_wrapper", settings)
+            endpoint,
+            timeout=timeout,
+            headers=sidecar_auth.headers("tts_wrapper", settings, endpoint),
         )
     except httpx.TimeoutException as exc:
         raise TTSTimeoutError(f"{what} timed out: {exc}") from exc

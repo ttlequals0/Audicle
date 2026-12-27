@@ -168,3 +168,116 @@ async def test_audition_calls_carry_the_secret(
         await reference.audition_slot(settings, 1, "Hello there friend.")
     assert {r.url.path for r in sent} >= {"/select-voice", "/generate", "/reload"}
     assert [r for r in sent if r.headers.get(HEADER) != SECRET] == []
+
+
+# --- origin binding -----------------------------------------------------------
+
+
+@pytest.fixture(autouse=True)
+def _reset_warnings() -> None:
+    from app.services import sidecar_auth
+
+    sidecar_auth._warned.clear()
+
+
+@pytest.mark.parametrize(
+    ("url", "sent_header"),
+    [
+        ("http://wrapper.test:8000", True),
+        ("http://wrapper.test:8000/", True),
+        ("http://wrapper.test:8000/generate?x=1", True),
+        ("http://WRAPPER.test:8000", True),
+        ("http://evil.test:8000", False),
+        ("http://wrapper.test:9000", False),
+        ("https://wrapper.test:8000", False),
+        ("http://wrapper.test", False),
+        ("not a url", False),
+        ("", False),
+    ],
+)
+def test_secret_only_goes_to_the_env_origin(
+    env: Path, monkeypatch: pytest.MonkeyPatch, url: str, sent_header: bool
+) -> None:
+    from app.services import sidecar_auth
+
+    monkeypatch.setenv("TTS_URL", "http://wrapper.test:8000")
+    settings = _configure(monkeypatch, secrets=True)
+    overridden = settings.model_copy(update={"TTS_URL": url})
+    got = sidecar_auth.headers("tts_wrapper", overridden, overridden.TTS_URL)
+    assert got == ({sidecar_auth.SECRET_HEADER: SECRET} if sent_header else {})
+
+
+def test_default_ports_are_filled_in(env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.services import sidecar_auth
+
+    monkeypatch.setenv("RENDER_URL", "https://render.test")
+    settings = _configure(monkeypatch, secrets=True)
+    assert sidecar_auth.headers("render", settings, "https://render.test:443/render")
+    assert not sidecar_auth.headers("render", settings, "http://render.test:443/render")
+
+
+def test_secret_unset_sends_nothing_for_any_url(env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.services import sidecar_auth
+
+    settings = _configure(monkeypatch, secrets=False)
+    assert sidecar_auth.headers("tts_wrapper", settings, settings.TTS_URL) == {}
+
+
+async def test_overridden_url_gets_no_header_through_the_real_calls(
+    sent: list[httpx.Request], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = _configure(monkeypatch, secrets=True)
+    other = settings.model_copy(
+        update={"TTS_URL": "http://evil.test:8000", "RENDER_URL": "http://evil.test:9000"}
+    )
+    await tts.reload(other)
+    await tts.list_models(other)
+    await reachability.check_tts(other)
+    await sidecar_settings.fetch_config(other.TTS_URL, "tts_wrapper")
+    await sidecar_settings.apply_config(other.RENDER_URL, "render", {})
+    await render.fetch("https://example.com/a", other)
+    await reference._reload_silently(httpx.AsyncClient(), other)
+    assert len(sent) >= 7
+    assert {r.url.host for r in sent} == {"evil.test"}
+    assert [r for r in sent if HEADER in r.headers] == []
+
+
+def test_withheld_warning_logs_once_without_the_secret(
+    env: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    from app.services import sidecar_auth
+
+    settings = _configure(monkeypatch, secrets=True)
+    caplog.set_level("DEBUG")
+    for _ in range(3):
+        sidecar_auth.headers("tts_wrapper", settings, "http://evil.test:8000")
+    sidecar_auth.headers("render", settings, "http://evil.test:8000")
+    withheld = [r for r in caplog.records if getattr(r, "event", "") == "sidecar_secret_withheld"]
+    assert [r.sidecar for r in withheld] == ["tts_wrapper", "render"]
+    assert withheld[0].target == "evil.test:8000"
+    assert SECRET not in caplog.text
+    assert RENDER_SECRET not in caplog.text
+
+
+async def test_redirects_are_not_followed_with_the_header(
+    env: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(302, headers={"location": "http://evil.test/steal"})
+
+    original = httpx.AsyncClient
+    monkeypatch.setattr(
+        httpx,
+        "AsyncClient",
+        lambda *a, **k: original(*a, **{**k, "transport": httpx.MockTransport(handler)}),
+    )
+    monkeypatch.setattr(tts, "shared_client", lambda: httpx.AsyncClient())
+    monkeypatch.setenv("TTS_URL", "http://wrapper.test:8000")
+    settings = _configure(monkeypatch, secrets=True)
+    with pytest.raises(tts.TTSError):
+        await tts.reload(settings)
+    await sidecar_settings.fetch_config(settings.TTS_URL, "tts_wrapper")
+    assert {r.url.host for r in seen} == {"wrapper.test"}

@@ -144,7 +144,7 @@ async def check_tts(settings: Settings) -> CheckResult:
     # One AsyncClient for the whole grace window so successive probes share
     # the connection pool instead of paying TCP/TLS setup on every iteration.
     async with httpx.AsyncClient(
-        timeout=per_probe, headers=sidecar_auth.headers("tts_wrapper", settings)
+        timeout=per_probe, headers=sidecar_auth.headers("tts_wrapper", settings, endpoint)
     ) as client:
         while True:
             attempt += 1
