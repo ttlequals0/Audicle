@@ -8,6 +8,8 @@ type-coerced against the ``Settings`` field annotations so a stored string
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import json
 import operator
 import re
@@ -28,6 +30,7 @@ from app.services import (
     feed_revision,
     feeds,
     runtime_settings,
+    secrets_crypto,
     sidecar_settings,
     slug,
 )
@@ -45,6 +48,18 @@ _ENDPOINT_MANAGED_KEYS = frozenset({"FEED_AUTH_ENABLED", "FEED_AUTH_KEY"})
 _CULVERT_KEYS = frozenset({"CULVERT_ENABLED", "CULVERT_SERVER_URL"})
 
 
+_CRYPTO_MESSAGE = (
+    "Secret encryption must be set up before API keys can be saved. "
+    "Set AUDICLE_MASTER_PASSPHRASE and restart."
+)
+
+
+class EncryptionStatus(BaseModel):
+    crypto_ready: bool
+    key_source: Literal["env", "generated", "none"]
+    plaintext_secrets: int  # stored secrets not yet encrypted
+
+
 class SettingsResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -57,6 +72,7 @@ class SettingsResponse(BaseModel):
     # The public feed URL, slug-derived from the effective FEED_TITLE, so the UI
     # shows the real subscribe URL without reimplementing slugify client-side.
     feed_url: str
+    encryption: EncryptionStatus
 
 
 @router.get(
@@ -70,7 +86,7 @@ async def get_settings_overrides(
     stored = runtime_settings.get_all(conn)
     effective = runtime_settings.validated_overlay(settings, stored)
     return _masked_response(
-        stored, effective, _effective_feed_key(conn, effective), defaults_settings=settings
+        conn, stored, effective, _effective_feed_key(conn, effective), defaults_settings=settings
     )
 
 
@@ -209,6 +225,10 @@ async def put_settings_overrides(
     # The current feed slug, before applying, so a FEED_TITLE rename can be
     # detected below. Derived live from the effective title (no stored copy
     # to drift from the live FEED_TITLE the feed is actually served at).
+    if runtime_settings.MASKED_KEYS & payload.keys():
+        # Derive the encryption key off the event loop; a damaged key surfaces as the write's own error.
+        with contextlib.suppress(secrets_crypto.CryptoUnavailableError):
+            await asyncio.to_thread(secrets_crypto.warm, conn)
     conn.execute("BEGIN IMMEDIATE")
     try:
         stored_before = runtime_settings.get_all(conn)
@@ -239,6 +259,8 @@ async def put_settings_overrides(
             runtime_settings.apply(conn, updates, manage_transaction=False)
         except feeds.InvalidFeedValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except secrets_crypto.SecretWriteRejected as exc:
+            raise HTTPException(status_code=409, detail=_CRYPTO_MESSAGE) from exc
         stored = runtime_settings.get_all(conn)
         if (
             "FEED_TITLE" in payload
@@ -265,7 +287,7 @@ async def put_settings_overrides(
 
     effective = runtime_settings.validated_overlay(settings, stored)
     return _masked_response(
-        stored, effective, _effective_feed_key(conn, effective), defaults_settings=settings
+        conn, stored, effective, _effective_feed_key(conn, effective), defaults_settings=settings
     )
 
 
@@ -285,6 +307,7 @@ def _effective_feed_key(conn: sqlite3.Connection, settings: Settings) -> str | N
 
 
 def _masked_response(
+    conn: sqlite3.Connection,
     stored: dict[str, str],
     settings: Settings,
     feed_key: str | None = None,
@@ -311,6 +334,7 @@ def _masked_response(
         values=values,
         defaults=_defaults_map(defaults_settings or settings),
         feed_url=feed.feed_url_with_key(settings.BASE_URL, _effective_title(stored, settings), feed_key),
+        encryption=EncryptionStatus(**secrets_crypto.encryption_status(conn)),
     )
 
 

@@ -21,7 +21,7 @@ from typing import Any, Union, get_args, get_origin
 
 from app.config import Settings
 from app.core import database
-from app.services import feeds
+from app.services import feeds, secrets_crypto
 
 # Operator-tunable subset. Any field not in this set returns 400 on PUT and
 # is invisible on GET; cosmetic/runtime tuning lives here, secrets and
@@ -283,18 +283,9 @@ ALLOWED_KEYS: frozenset[str] = frozenset(
 #   WEB_WORKERS                   process shape
 
 # Secret-bearing keys: their stored value is never returned by GET (masked to a
-# sentinel) so the Settings UI can show "set" without leaking the credential.
-MASKED_KEYS: frozenset[str] = frozenset(
-    {
-        "OPENAI_API_KEY",
-        "ANTHROPIC_API_KEY",
-        "OPENROUTER_API_KEY",
-        "FIRECRAWL_API_KEY",
-        "READER_API_KEY",
-        "TTS_API_KEY",
-        "WHISPER_API_KEY",
-    }
-)
+# sentinel) so the Settings UI can show "set" without leaking the credential. They
+# are also the keys stored encrypted at rest (services/secrets_crypto.py).
+MASKED_KEYS: frozenset[str] = secrets_crypto.RUNTIME_SECRET_KEYS
 
 # Sentinel returned by GET for a masked key that has a stored override, and
 # recognized by PUT as "leave unchanged" so re-saving the form doesn't clobber
@@ -313,6 +304,14 @@ def get_all(conn: sqlite3.Connection, default_feed: feeds.Feed | None = None) ->
 
     rows = conn.execute("SELECT key, value FROM runtime_settings").fetchall()
     stored = {row["key"]: row["value"] for row in rows if row["key"] in ALLOWED_KEYS}
+    for key in MASKED_KEYS & stored.keys():
+        if stored[key]:
+            # An unreadable secret counts as not set, so the environment value applies.
+            decoded = secrets_crypto.decode_secret(conn, stored[key], key)
+            if decoded is None:
+                del stored[key]
+            else:
+                stored[key] = decoded
     default = feeds.with_env_auth(default_feed or feeds.get_default(conn))
     for key, column in feeds.SETTING_FIELDS.items():
         value = getattr(default, column)
@@ -352,6 +351,23 @@ def _write_feed_values(conn: sqlite3.Connection, updates: dict[str, Any | None])
         feeds.update(conn, default.id, changes)
 
 
+def _stored_form(conn: sqlite3.Connection, key: str, value: Any) -> str:
+    """The text to store for ``value``: an envelope for a non-empty secret, else its serialization.
+
+    Raises ``SecretWriteRejected`` when a secret cannot be encrypted, so plain text never reaches disk.
+    """
+
+    serialized = serialize(value)
+    if key not in MASKED_KEYS or not serialized.strip():
+        return serialized
+    if not secrets_crypto.is_available():
+        raise secrets_crypto.SecretWriteRejected(key)
+    try:
+        return secrets_crypto.encrypt(conn, serialized)
+    except secrets_crypto.CryptoUnavailableError as exc:
+        raise secrets_crypto.SecretWriteRejected(key) from exc
+
+
 def set_value(conn: sqlite3.Connection, key: str, value: Any) -> None:
     if key not in ALLOWED_KEYS:
         raise KeyError(f"{key} is not an operator-tunable setting")
@@ -359,7 +375,6 @@ def set_value(conn: sqlite3.Connection, key: str, value: Any) -> None:
         _write_feed_values(conn, {key: value})
         conn.commit()
         return
-    serialized = serialize(value)
     conn.execute(
         """
         INSERT INTO runtime_settings (key, value, updated_at)
@@ -368,7 +383,7 @@ def set_value(conn: sqlite3.Connection, key: str, value: Any) -> None:
             value = excluded.value,
             updated_at = excluded.updated_at
         """,
-        (key, serialized),
+        (key, _stored_form(conn, key, value)),
     )
     conn.commit()
 
@@ -401,7 +416,7 @@ def apply(
                         value = excluded.value,
                         updated_at = excluded.updated_at
                     """,
-                    (key, serialize(value)),
+                    (key, _stored_form(conn, key, value)),
                 )
         if manage_transaction:
             conn.execute("COMMIT")
