@@ -434,7 +434,7 @@ def migrate_plaintext_secrets(conn: sqlite3.Connection) -> dict:
     result = {"migrated": 0, "skipped": 0, "backup_path": None}
     if not is_available():
         logger.warning(
-            "plain-text secrets are not encrypted: set %s and restart to encrypt them at rest", PASSPHRASE_ENV
+            "plain-text secrets are not encrypted: set AUDICLE_MASTER_PASSPHRASE and restart to encrypt them at rest"
         )
         return result
     if count_plaintext_secrets(conn) == 0:

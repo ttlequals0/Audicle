@@ -616,14 +616,14 @@ def test_bootstrap_takes_the_runtime_lock_before_migrations(env, monkeypatch):
     assert seen == {"refused": True}
 
 
-def test_startup_warns_with_a_count_only_when_the_key_cannot_open_a_secret(env, encrypted, monkeypatch, caplog):
+def test_startup_warns_without_values_when_the_key_cannot_open_a_secret(env, encrypted, monkeypatch, caplog):
     with _conn(env) as conn:
         _put(conn, ROW, secrets_crypto.encrypt(conn, SECRET))
         before = _get(conn, ROW)
     _set_passphrase(monkeypatch, "a-different-passphrase")
     with caplog.at_level(logging.WARNING):
         startup._prepare_secrets(get_settings(), logging.getLogger("test"))
-    assert "1 stored secrets cannot be decrypted" in caplog.text
+    assert "stored secrets cannot be decrypted" in caplog.text
     assert SECRET not in caplog.text and before not in caplog.text and "a-different-passphrase" not in caplog.text
     with _conn(env) as conn:
         assert _get(conn, ROW) == before

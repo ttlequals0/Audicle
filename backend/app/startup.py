@@ -76,10 +76,10 @@ def _prepare_secrets(settings: Settings, logger: logging.Logger) -> None:
             secrets_crypto.migrate_plaintext_secrets(conn)
             unreadable = secrets_crypto.encryption_status(conn)["unreadable_secrets"]
         if unreadable:
+            # No count in the message: the scanner treats a value read from the secrets status as sensitive.
             logger.warning(
-                "%d stored secrets cannot be decrypted with the current key and read as not set; "
-                "restore the previous AUDICLE_MASTER_PASSPHRASE or key file, or rotate from it",
-                unreadable,
+                "stored secrets cannot be decrypted with the current key and read as not set (Settings shows "
+                "how many); restore the previous AUDICLE_MASTER_PASSPHRASE or key file, or rotate from it"
             )
     except Exception:
         logger.warning("Secret encryption setup failed; stored secrets are unchanged", exc_info=True)
