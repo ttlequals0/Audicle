@@ -440,6 +440,7 @@ const SIDECAR_GROUPS = [
     keys: [
       "TTS_MEMORY_SOFT_LIMIT_MB",
       "TTS_MEMORY_HARD_LIMIT_MB",
+      "TTS_VRAM_LIMIT_PERCENT",
       "TTS_IDLE_UNLOAD_SECONDS",
       "WHISPER_ENABLED",
       "WHISPER_MODEL",
@@ -464,6 +465,7 @@ const SIDECAR_LABELS: Record<string, string> = {
   RENDER_BUDGET_SECONDS: "Maximum time per article (seconds)",
   TTS_MEMORY_SOFT_LIMIT_MB: "Soft memory limit (MB)",
   TTS_MEMORY_HARD_LIMIT_MB: "Hard memory limit (MB)",
+  TTS_VRAM_LIMIT_PERCENT: "GPU memory restart limit (%)",
   TTS_IDLE_UNLOAD_SECONDS: "Unload models after idle (seconds)",
   WHISPER_ENABLED: "Enable speech verification",
   WHISPER_MODEL: "Speech verification model",

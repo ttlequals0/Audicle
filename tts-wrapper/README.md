@@ -102,7 +102,7 @@ Exaggeration is pinned to 0.0 (neutral read) when the reference voice is encoded
 
 Structural env vars (`TTS_DEVICE`, `TTS_LANGUAGE`, `TTS_SAMPLE_RATE`, the
 `WHISPER_*` verification settings, `TTS_MEMORY_SOFT_LIMIT_MB` and
-`TTS_MEMORY_HARD_LIMIT_MB`, `TTS_IDLE_UNLOAD_SECONDS`) are listed with defaults in
+`TTS_MEMORY_HARD_LIMIT_MB`, `TTS_VRAM_LIMIT_PERCENT`, `TTS_IDLE_UNLOAD_SECONDS`) are listed with defaults in
 [TTS wrapper settings](../docs/environment-variables.md#tts-wrapper-settings). The
 memory limits are explained in
 [the memory ladder](../docs/how-it-works.md#the-wrappers-memory-ladder).

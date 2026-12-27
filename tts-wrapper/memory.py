@@ -32,6 +32,7 @@ logger = logging.getLogger("tts.memory")
 
 _PAGE_SIZE = os.sysconf("SC_PAGE_SIZE") if hasattr(os, "sysconf") else 4096
 _BYTES_PER_MB = 1024 * 1024
+_VRAM_GROWTH_MIN_FRACTION = 0.05
 
 # Resolved once. None when unavailable (non-glibc, e.g. musl), in which case the
 # trim step is skipped and the other two still run.
@@ -144,3 +145,39 @@ def over_hard_limit(hard_limit_mb: int) -> bool:
     restart is the remaining option. Zero disables the check."""
 
     return hard_limit_mb > 0 and rss_mb() >= hard_limit_mb
+
+
+def vram_stats(torch_module: object | None) -> dict[str, int]:
+    """Device-wide VRAM use plus this process's allocator numbers, in MB.
+
+    ``used``/``total`` come from ``mem_get_info`` (total minus free), so they
+    include other processes on the GPU. Empty when torch or CUDA is unavailable."""
+
+    if torch_module is None:
+        return {}
+    try:
+        cuda = torch_module.cuda  # type: ignore[attr-defined]
+        if not cuda.is_available():
+            return {}
+        free, total = cuda.mem_get_info()
+        return {
+            "vram_allocated_mb": cuda.memory_allocated() // _BYTES_PER_MB,
+            "vram_reserved_mb": cuda.memory_reserved() // _BYTES_PER_MB,
+            "vram_used_mb": (total - free) // _BYTES_PER_MB,
+            "vram_total_mb": total // _BYTES_PER_MB,
+        }
+    except Exception:
+        logger.debug("vram_stats failed", exc_info=True)
+        return {}
+
+
+def over_vram_limit(stats: dict[str, int], limit_percent: int, baseline_mb: int | None) -> bool:
+    """True when VRAM use is at the limit and has grown 5% of the card past ``baseline_mb``.
+
+    Restart only when this process's run has grown VRAM use, so a GPU that is full from the start never loops."""
+
+    total = stats.get("vram_total_mb", 0)
+    if limit_percent <= 0 or total <= 0 or baseline_mb is None or "vram_used_mb" not in stats:
+        return False
+    used = stats["vram_used_mb"]
+    return used * 100 >= total * limit_percent and used - baseline_mb >= total * _VRAM_GROWTH_MIN_FRACTION

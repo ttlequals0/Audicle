@@ -84,6 +84,9 @@ class Config:
     memory_soft_limit_mb: int
     memory_hard_limit_mb: int
     idle_unload_seconds: int
+    # Percent of device VRAM in use (after cleanup) that triggers a restart at a
+    # chunk boundary. 0 disables.
+    vram_limit_percent: int = 90
 
     def __post_init__(self) -> None:
         if self.request_timeout_seconds <= 0:
@@ -96,6 +99,8 @@ class Config:
             and self.memory_soft_limit_mb > self.memory_hard_limit_mb
         ):
             raise ValueError("TTS_MEMORY_SOFT_LIMIT_MB must not exceed TTS_MEMORY_HARD_LIMIT_MB")
+        if not 0 <= self.vram_limit_percent <= 100:
+            raise ValueError("TTS_VRAM_LIMIT_PERCENT must be between 0 and 100")
         if self.log_level not in {"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"}:
             raise ValueError("LOG_LEVEL is invalid")
         if self.log_format not in {"json", "text"}:
@@ -124,6 +129,7 @@ class Config:
             memory_soft_limit_mb=_int_env("TTS_MEMORY_SOFT_LIMIT_MB", 8000),
             memory_hard_limit_mb=_int_env("TTS_MEMORY_HARD_LIMIT_MB", 14000),
             idle_unload_seconds=_nonnegative_int_env("TTS_IDLE_UNLOAD_SECONDS", 300),
+            vram_limit_percent=_int_env("TTS_VRAM_LIMIT_PERCENT", 90),
         )
 
     def slot_path(self, slot: int) -> Path:
