@@ -103,6 +103,7 @@ RUN uv sync --no-dev --locked
 
 COPY backend/app ./app
 COPY VERSION ./
+COPY scripts/rotate_master_passphrase.py ./scripts/
 COPY --from=frontend /build/frontend/dist ./static/ui
 COPY entrypoint.sh ./
 RUN chmod +x entrypoint.sh && chown -R audicle:audicle /app

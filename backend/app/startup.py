@@ -15,9 +15,9 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from app.config import Settings
-from app.core import database
+from app.core import database, runtime_lock
 from app.core.paths import default_artwork_path
-from app.services import runtime_settings
+from app.services import runtime_settings, secrets_crypto
 from app.utils.logging import apply_format, apply_level, setup_logging
 from app.version import __version__
 
@@ -45,6 +45,7 @@ def bootstrap(settings: Settings, *, process_label: str) -> None:
         },
     )
     applied = database.run_migrations(settings.DATA_DIR)
+    _prepare_secrets(settings, logger)
     try:
         effective = runtime_settings.overlay(settings)
         apply_level(effective.LOG_LEVEL)
@@ -58,6 +59,23 @@ def bootstrap(settings: Settings, *, process_label: str) -> None:
     _warn_if_open_mode(settings, logger)
     _sync_base_lexicon(settings, logger)
     _seed_defaults(settings, logger)
+
+
+def _prepare_secrets(settings: Settings, logger: logging.Logger) -> None:
+    """Create the key on a fresh install, derive it, and encrypt any plain-text secrets.
+
+    Idempotent across the web and worker processes (file locks and compare-and-set writes).
+    A failure never stops startup: secrets then stay as they were.
+    """
+
+    try:
+        runtime_lock.hold_runtime_lock(settings.DATA_DIR)
+        with database.connection(settings.DATA_DIR) as conn:
+            secrets_crypto.ensure_generated_key(conn)
+            secrets_crypto.warm(conn)
+            secrets_crypto.migrate_plaintext_secrets(conn)
+    except Exception:
+        logger.warning("Secret encryption setup failed; stored secrets are unchanged", exc_info=True)
 
 
 def _is_local_base_url(base_url: str) -> bool:

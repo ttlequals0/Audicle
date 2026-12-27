@@ -300,6 +300,9 @@ class Settings(BaseSettings):
     # open convenience mode. The session secret is auto-generated and persisted
     # to the DB; SESSION_SECRET_KEY is an optional override.
     SESSION_SECRET_KEY: str | None = None
+    # Env-only: seeds the key that encrypts stored secrets (see services/secrets_crypto.py).
+    # Never an operator setting, never dumped into an overlay.
+    AUDICLE_MASTER_PASSPHRASE: str | None = Field(default=None, repr=False, exclude=True)
     # ``True`` requires HTTPS for the session cookie. Default True (secure by
     # default); set false only for plain-http localhost dev.
     SESSION_COOKIE_SECURE: bool = True

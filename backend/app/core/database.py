@@ -198,16 +198,16 @@ async def reference_lock_async(data_dir: Path) -> AsyncIterator[None]:
         os.close(fd)
 
 
-def _backup_db(conn: sqlite3.Connection, path: Path) -> Path | None:
-    """Write a verified, consistent SQLite snapshot before migrations."""
+def _backup_db(conn: sqlite3.Connection, path: Path, tag: str = "") -> Path | None:
+    """Write a verified, consistent SQLite snapshot before migrations; ``tag`` names the reason."""
 
     if not path.exists():
         return None
     stamp = datetime.now(tz=UTC).strftime("%Y%m%dT%H%M%SZ")
-    dest = path.with_name(f"{BACKUP_PREFIX}{stamp}")
+    dest = path.with_name(f"{BACKUP_PREFIX}{tag}{stamp}")
     suffix = 1
     while dest.exists():
-        dest = path.with_name(f"{BACKUP_PREFIX}{stamp}-{suffix}")
+        dest = path.with_name(f"{BACKUP_PREFIX}{tag}{stamp}-{suffix}")
         suffix += 1
     temporary = path.with_name(f".{dest.name}.{uuid.uuid4().hex}.tmp")
     try:
@@ -1046,6 +1046,16 @@ MIGRATIONS: list[tuple[str, Migration]] = [
     ("034_feeds", _m034_feeds),
     ("035_book_m4b", _m035_book_m4b),
 ]
+
+
+def snapshot(conn: sqlite3.Connection, tag: str) -> Path:
+    """Snapshot the database ``conn`` is open on, beside it and pruned like the migration backups."""
+
+    file = conn.execute("PRAGMA database_list").fetchone()["file"]
+    dest = _backup_db(conn, Path(file), tag)
+    if dest is None:
+        raise OSError("database file not found for snapshot")
+    return dest
 
 
 def run_migrations(data_dir: Path) -> list[str]:
