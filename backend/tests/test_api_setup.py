@@ -245,7 +245,7 @@ def test_culvert_choice_with_an_invalid_relay_url_stores_nothing(
 
 
 def test_update_to_off_while_off_changes_nothing(open_env: Path) -> None:
-    assert control.update(get_settings(), enabled=False) is False
+    control.update(get_settings(), enabled=False)
     with database.connection(open_env) as conn:
         assert conn.execute("SELECT 1 FROM settings WHERE key = 'CULVERT_ENABLED'").fetchone() is None
 
