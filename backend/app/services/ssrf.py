@@ -72,6 +72,24 @@ _ALWAYS_BLOCKED_NETWORKS = (
 )
 
 
+# IPv6 prefixes that embed an IPv4 address; Python reports some as global, so a
+# NAT64/6to4/Teredo gateway could relay a fetch to a private IPv4 host. Refused outright.
+_TRANSITION_NETWORKS = tuple(
+    ipaddress.ip_network(n)
+    for n in ("64:ff9b::/96", "64:ff9b:1::/48", "2002::/16", "2001::/32", "::/96")
+)
+
+
+def is_public_address(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    """True for a globally routable, non-multicast address (IPv4-mapped IPv6
+    judged as its IPv4) that is not in an IPv4-embedding IPv6 transition prefix."""
+
+    classified = getattr(ip, "ipv4_mapped", None) or ip
+    if any(classified in net for net in _TRANSITION_NETWORKS):
+        return False
+    return classified.is_global and not classified.is_multicast
+
+
 async def resolve_public_host(host: str, *, allow_private: bool = False) -> str:
     """SSRF guard: resolve ``host`` and refuse private/loopback/link-local/
     multicast/reserved addresses. Returns the resolved IP literal so the
@@ -105,7 +123,7 @@ async def resolve_public_host(host: str, *, allow_private: bool = False) -> str:
         except ValueError:
             raise BlockedHostError(host, f"invalid_ip_{addr}") from None
         classified = getattr(ip, "ipv4_mapped", None) or ip
-        if (not classified.is_global or classified.is_multicast) and not (
+        if not is_public_address(ip) and not (
             allow_private
             and not any(classified in net for net in _ALWAYS_BLOCKED_NETWORKS)
             and any(classified in net for net in _PRIVATE_ALLOWED_NETWORKS)

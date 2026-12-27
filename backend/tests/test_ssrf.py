@@ -7,6 +7,9 @@ locally without a network/DNS round trip.
 
 from __future__ import annotations
 
+import socket
+
+import httpx
 import pytest
 from app.services import ssrf
 
@@ -142,3 +145,60 @@ async def test_allow_private_still_accepts_public() -> None:
 async def test_default_still_blocks_lan_ranges(host: str) -> None:
     with pytest.raises(ssrf.BlockedHostError):
         await ssrf.resolve_public_host(host)
+
+
+_TRANSITION_ADDRS = [
+    "64:ff9b::a00:1",  # NAT64, embeds 10.0.0.1
+    "64:ff9b::a9fe:a9fe",  # NAT64, embeds 169.254.169.254
+    "64:ff9b::808:808",  # NAT64, embeds a public address, still refused
+    "64:ff9b:1::a00:1",  # NAT64 local-use
+    "2002:a00:1::1",  # 6to4
+    "2001:0:a00:1::1",  # Teredo
+    "::10.0.0.1",  # IPv4-compatible
+]
+
+
+def _mock_dns(monkeypatch: pytest.MonkeyPatch, addr: str) -> None:
+    def _getaddrinfo(host, port, *args, **kwargs):
+        return [(socket.AF_INET6, socket.SOCK_STREAM, 6, "", (addr, 0, 0, 0))]
+
+    monkeypatch.setattr(socket, "getaddrinfo", _getaddrinfo)
+
+
+@pytest.mark.parametrize("addr", _TRANSITION_ADDRS)
+async def test_blocks_ipv6_transition_prefixes(addr: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    _mock_dns(monkeypatch, addr)
+    with pytest.raises(ssrf.BlockedHostError) as excinfo:
+        await ssrf.resolve_public_host("transition.example")
+    assert excinfo.value.blocked is True
+
+
+@pytest.mark.parametrize("addr", _TRANSITION_ADDRS)
+async def test_allow_private_still_blocks_transition_prefixes(
+    addr: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _mock_dns(monkeypatch, addr)
+    with pytest.raises(ssrf.BlockedHostError):
+        await ssrf.resolve_public_host("transition.example", allow_private=True)
+
+
+@pytest.mark.parametrize("addr", ["2606:4700:4700::1111", "8.8.8.8"])
+async def test_accepts_global_addresses(addr: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    family = socket.AF_INET6 if ":" in addr else socket.AF_INET
+
+    def _getaddrinfo(host, port, *args, **kwargs):
+        return [(family, socket.SOCK_STREAM, 6, "", (addr, 0))]
+
+    monkeypatch.setattr(socket, "getaddrinfo", _getaddrinfo)
+    assert await ssrf.resolve_public_host("public.example") == addr
+
+
+@pytest.mark.parametrize("addr", _TRANSITION_ADDRS)
+async def test_redirect_hook_blocks_transition_prefixes(
+    addr: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _mock_dns(monkeypatch, addr)
+    hook = ssrf.build_redirect_pin_hook("203.0.113.1")
+    request = httpx.Request("GET", "http://redirect.example/next")
+    with pytest.raises(ssrf.BlockedHostError):
+        await hook(request)
