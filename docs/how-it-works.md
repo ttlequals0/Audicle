@@ -103,7 +103,7 @@ The wrapper checks its resident size after every chunk and logs it as `rss_mb` o
 | VRAM restart | device VRAM at or above `TTS_VRAM_LIMIT_PERCENT` (default 90) after cleaning, and grown by at least 5 percent of the card since the wrapper started | finish the in-flight response, then restart between chunks |
 | Idle restart | RSS above the soft limit while the job queue is empty | the worker asks the wrapper to restart via `POST /maintenance/restart`, so the reload happens between jobs instead of mid-episode |
 
-On macOS the wrapper reads its current resident size from the system and, with `TTS_DEVICE=mps`, measures VRAM as the Metal driver allocation against the recommended working-set size, so the same limits apply to unified memory.
+On macOS the wrapper reads its current resident size from the system. With `TTS_DEVICE=mps` it measures VRAM as the Metal driver allocation against the recommended working-set size, so the same limits apply to unified memory.
 
 A restart the wrapper chooses happens at a chunk boundary, so the client gets the chunk it asked for and only the next request meets a reloading wrapper. The backend rides that out with a connection-retry budget (`TTS_CONNECT_RETRY_MAX_SECONDS`, default 180 s), sized to outlast the wrapper's cold start of 60 to 99 seconds while the models reload. If a chunk still runs out of GPU memory, the wrapper answers 503 with `restarting: true` and restarts at once. The backend treats that as a wrapper restart and waits on the same connection budget. Set any limit to 0 to disable that stage.
 
