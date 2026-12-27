@@ -96,11 +96,12 @@ class AuthActionResponse(BaseModel):
 def _enforce_setup_token(request: Request, conn: sqlite3.Connection) -> None:
     """Gate setting the first password: 403 without the setup token, 423 while locked out."""
 
-    # Env settings, not the overlay: a caller in open mode must not loosen the lockout.
+    # Env settings, not the overlay: a caller in open mode must not loosen the lockout
+    # or turn on proxy trust to rotate its lockout key.
     settings = get_settings()
 
     # The decision reads the socket peer, never the proxy-resolved client address, so
-    # forwarded headers can only tighten the rule; only the lockout key uses _client_id.
+    # forwarded headers can only tighten the rule.
     try:
         setup_token.enforce_first_password(
             conn,
@@ -108,7 +109,7 @@ def _enforce_setup_token(request: Request, conn: sqlite3.Connection) -> None:
             peer=request.client.host if request.client else None,
             host=request.headers.get("host", ""),
             headers=dict(request.headers),
-            identifier=_client_id(request),
+            identifier=limiter_key(request, settings),
         )
     except setup_token.SetupTokenRefused as exc:
         raise HTTPException(status_code=403, detail="setup token required") from exc

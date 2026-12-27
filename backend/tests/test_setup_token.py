@@ -327,3 +327,12 @@ def test_overlay_cannot_loosen_the_setup_lockout(open_env: Path) -> None:
 def test_short_operator_token_is_rejected() -> None:
     with pytest.raises(ValueError, match="at least 16 characters"):
         Settings(AUDICLE_SETUP_TOKEN="short-token")
+
+
+def test_overlay_proxy_trust_cannot_rotate_the_setup_lockout_key(open_env: Path) -> None:
+    with database.connection(open_env) as conn:
+        runtime_settings.apply(conn, {"TRUST_PROXY_HEADERS": True})
+    with _client() as client:
+        for i in range(3):
+            assert _put(client, {"X-Forwarded-For": f"203.0.113.{i + 1}"}).status_code == 403
+        assert _put(client, {"X-Forwarded-For": "203.0.113.9"}).status_code == 423
