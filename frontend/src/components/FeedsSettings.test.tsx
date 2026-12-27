@@ -104,6 +104,16 @@ describe("Feeds settings", () => {
     );
   });
 
+  it("warns when Culvert is on and no password is set", async () => {
+    authState.status = { password_set: false };
+    const base = apiMock.getMockImplementation()!;
+    apiMock.mockImplementation((path: string, init?: RequestInit) =>
+      path === "/api/v1/culvert" ? Promise.resolve({ enabled: true }) : base(path, init)
+    );
+    renderWidget();
+    expect(await screen.findByText(WARNING)).toBeInTheDocument();
+  });
+
   it("does not warn when a password is set", async () => {
     feeds = [defaultFeed, { ...tech, auth_enabled: true }];
     renderWidget();

@@ -86,7 +86,7 @@ export default function FeedsWidget() {
       {keyOpen && (
         <p
           className="rounded border border-warning/50 bg-warning/10 text-warning text-sm px-3 py-2"
-          role="status"
+          role="alert"
         >
           Feed keys are on, but this install has no admin password. Anyone who can open this page
           can read the keys.{" "}
