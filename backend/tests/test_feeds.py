@@ -33,7 +33,7 @@ _SAMPLES: dict[str, object] = {
     "email": "own@example.test",
     "language": "de-de",
     "category": "Technology",
-    "artwork_url": "https://audifeed.example.test/own.png",
+    "artwork_url": "https://feeds.example.test/own.png",
     "explicit": True,
     "auth_enabled": True,
     "retention_days": 7,
@@ -672,7 +672,7 @@ def test_feed_backed_keys_never_reach_runtime_settings_table(env: Path) -> None:
         "FEED_LANGUAGE": "fr-fr",
         "FEED_CATEGORY": "Arts",
         "FEED_EXPLICIT": True,
-        "FEED_ARTWORK_URL": "https://audifeed.example.test/x.png",
+        "FEED_ARTWORK_URL": "https://feeds.example.test/x.png",
         "RETENTION_DAYS": 12,
         "LLM_MODEL": "other-model",
     }
