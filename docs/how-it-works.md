@@ -63,7 +63,8 @@ A book can be exported as one `.m4b` file. The build joins each chapter's publis
 
 - **Missing chapters.** A chapter with no published audio is left out and listed under `skipped`. A book with no audio at all fails with an error.
 - **Worker.** The worker starts the build between jobs and runs it in a thread beside the queue, so it does not hold up narration. A build interrupted by a restart is queued again.
-- **Stale file.** The file is marked stale when a chapter is regenerated, gains audio, or the bitrate setting changes. It stays downloadable until you build again.
+- **Stale file.** The file is marked stale when a chapter is regenerated, gains audio, or the bitrate setting changes. It stays downloadable until a new build succeeds.
+- **Failed rebuild.** A rebuild writes to a temporary file and replaces the old one only when it finishes. If it fails, the last good file, its chapters and its size and duration stay as they were, and the status reports the error with `download_available` still true.
 - **Storage and access.** The file lives at `{DATA_DIR}/books/{book_id}/{book_id}.m4b` and is removed with the book. It is never part of a feed and needs the admin session.
 - **End chime.** With the end chime on, each chapter's audio already ends with the chime, so it plays between chapters in the audiobook.
 
