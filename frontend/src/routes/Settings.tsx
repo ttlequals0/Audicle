@@ -19,6 +19,8 @@ import CollapsibleSection from "../components/CollapsibleSection";
 import FeedRulesWidget from "../components/FeedRulesSettings";
 import FeedsWidget from "../components/FeedsSettings";
 import { SettingsSearchContext } from "../components/SettingsSearchContext";
+import StatusMessage from "../components/StatusMessage";
+import Toggle from "../components/Toggle";
 
 /**
  * Operator-facing setting groups, plus the prompt
@@ -398,16 +400,6 @@ function settingLabel(key: string): string {
   );
 }
 
-function feedbackRole(message: string): "alert" | "status" {
-  return /failed|error|cannot|incorrect|unable|invalid|must be/i.test(message) ? "alert" : "status";
-}
-
-function FeedbackMsg({ msg, as: Tag = "span" }: { msg: string | null; as?: "span" | "p" }) {
-  if (!msg) return null;
-  const role = feedbackRole(msg);
-  return <Tag className={`text-sm ${role === "alert" ? "text-danger" : "text-accent"}`} role={role}>{msg}</Tag>;
-}
-
 const SIDECAR_GROUPS = [
   {
     key: "render",
@@ -664,30 +656,6 @@ function WebhookTest() {
       </button>
       {msg && <span className={`text-sm ${msg.ok ? "text-accent" : "text-danger"}`} role={msg.ok ? "status" : "alert"}>{msg.text}</span>}
     </div>
-  );
-}
-
-function Toggle({
-  id,
-  checked,
-  onChange,
-  label,
-}: {
-  id: string;
-  checked: boolean;
-  onChange: (v: boolean) => void;
-  label?: string;
-}) {
-  return (
-    <button
-      type="button"
-      id={id}
-      role="switch"
-      aria-checked={checked}
-      aria-label={label ?? settingLabel(id)}
-      className="toggle"
-      onClick={() => onChange(!checked)}
-    />
   );
 }
 
@@ -1242,6 +1210,7 @@ export default function SettingsRoute() {
                   ) : isBool ? (
                     <Toggle
                       id={key}
+                      label={settingLabel(key)}
                       checked={draft[key] === "true"}
                       onChange={(v) => updateDraft(key, v ? "true" : "false")}
                     />
@@ -1564,7 +1533,7 @@ function SecuritySection({
             Remove password
           </button>
         )}
-      <FeedbackMsg msg={msg} />
+      <StatusMessage msg={msg} />
       </div>
     </section>
   );
@@ -1642,7 +1611,7 @@ function PromptEditor({ initial }: { initial: string }) {
         >
           {reset.isPending ? "Resetting..." : "Reset to default"}
         </button>
-        <FeedbackMsg msg={msg} />
+        <StatusMessage msg={msg} />
       </div>
     </section>
   );
@@ -1818,7 +1787,7 @@ function CorrectionsTable({ initial }: { initial: Record<string, CorrectionEntry
         >
           {reset.isPending ? "Clearing..." : "Clear all"}
         </button>
-        <FeedbackMsg msg={msg} />
+        <StatusMessage msg={msg} />
       </div>
     </section>
   );
@@ -2071,7 +2040,7 @@ function SourceFallbacksTable({ initial }: { initial: SourceFallbacksConfig }) {
         <button className="btn-primary" disabled={m.isPending} onClick={() => m.mutate()}>
           {m.isPending ? "Saving..." : "Save site overrides"}
         </button>
-        <FeedbackMsg msg={msg} />
+        <StatusMessage msg={msg} />
       </div>
 
       <div className="space-y-1 pt-2">
@@ -2324,7 +2293,7 @@ function VoicesWidget() {
           onChange={(e) => setSample(e.target.value)}
         />
       </div>
-      <FeedbackMsg msg={msg} as="p" />
+      <StatusMessage msg={msg} as="p" />
       {auditionUrl && (
         <audio src={auditionUrl} controls autoPlay className="w-full" aria-label="Generated voice audition" />
       )}
@@ -2429,7 +2398,7 @@ function ChimeWidget() {
         <label className="label mb-0" htmlFor="CHIME_ENABLED">
           Enabled
         </label>
-        <Toggle id="CHIME_ENABLED" checked={enabled} onChange={(v) => toggleM.mutate(v)} />
+        <Toggle id="CHIME_ENABLED" label={settingLabel("CHIME_ENABLED")} checked={enabled} onChange={(v) => toggleM.mutate(v)} />
       </div>
       {data?.present && !enabled && (
         <p className="text-sm text-danger">
@@ -2441,7 +2410,7 @@ function ChimeWidget() {
           The chime is enabled. Upload a clip to hear it at the end of each episode.
         </p>
       )}
-      <FeedbackMsg msg={msg} as="p" />
+      <StatusMessage msg={msg} as="p" />
       {data?.present && (
         <audio
           src={`/api/v1/chime/preview?v=${bust}`}

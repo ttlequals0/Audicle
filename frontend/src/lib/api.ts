@@ -114,13 +114,39 @@ export async function postForm<T = unknown>(path: string, fd: FormData): Promise
   return parseResponse<T>(response);
 }
 
+// The server's own explanation from either error body shape ({error, status} or
+// {detail}) or a plain-text body; an HTML error page carries none.
+function reasonFrom(detail: unknown): string | null {
+  if (typeof detail === "string") return detail && !detail.startsWith("<") ? detail : null;
+  if (detail && typeof detail === "object") {
+    const body = detail as { error?: unknown; detail?: unknown };
+    if (typeof body.error === "string" && body.error) return body.error;
+    if (typeof body.detail === "string" && body.detail) return body.detail;
+  }
+  return null;
+}
+
+// A 409 for a URL already published in another feed is {detail, feed}.
+function conflictFeedFrom(status: number, detail: unknown): FeedRef | undefined {
+  if (status !== 409 || !detail || typeof detail !== "object") return undefined;
+  const feed = (detail as { feed?: FeedRef }).feed;
+  return feed && typeof feed.title === "string" ? feed : undefined;
+}
+
 export class ApiError extends Error {
   status: number;
   detail: unknown;
+  /** The server's explanation, or null when the body carried none (`message` is then `HTTP <status>`). */
+  reason: string | null;
+  /** The feed that already owns the URL, on a feed-conflict 409. */
+  conflictFeed?: FeedRef;
   constructor(status: number, detail: unknown) {
-    super(`HTTP ${status}`);
+    const reason = reasonFrom(detail);
+    super(reason ?? `HTTP ${status}`);
     this.status = status;
     this.detail = detail;
+    this.reason = reason;
+    this.conflictFeed = conflictFeedFrom(status, detail);
   }
 }
 

@@ -1,35 +1,20 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
 import Home from "./Home";
 import { ApiError } from "../lib/api";
+import { feedRow, ref, renderWithClient } from "../test/feedFixtures";
 
 const { apiMock, postFormMock } = vi.hoisted(() => ({ apiMock: vi.fn(), postFormMock: vi.fn() }));
 
-vi.mock("../lib/api", () => ({
+vi.mock("../lib/api", async () => ({
+  ...(await vi.importActual<typeof import("../lib/api")>("../lib/api")),
   api: apiMock,
   postForm: postFormMock,
-  ApiError: class ApiError extends Error {
-    status: number;
-    detail: unknown;
-    constructor(status = 500, detail: unknown = "") {
-      super(`HTTP ${status}`);
-      this.status = status;
-      this.detail = detail;
-    }
-  },
 }));
 
-function renderHome() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(
-    <QueryClientProvider client={client}>
-      <Home />
-    </QueryClientProvider>
-  );
-}
+const renderHome = () => renderWithClient(<Home />);
 
 async function chooseFile(user: ReturnType<typeof userEvent.setup>, file: File) {
   await user.click(screen.getByRole("button", { name: "File" }));
@@ -295,11 +280,6 @@ describe("Home book responses", () => {
 });
 
 describe("Home feed picker", () => {
-  const ref = (id: string, title: string) => ({ id, slug: id, title });
-  const feedRow = (id: string, title: string, isDefault = false) => ({
-    ...ref(id, title),
-    is_default: isDefault,
-  });
   let feedList: unknown[];
   let ruleList: unknown[];
 
@@ -318,7 +298,7 @@ describe("Home feed picker", () => {
   }
 
   beforeEach(() => {
-    feedList = [feedRow("f1", "Audicle", true)];
+    feedList = [feedRow("f1", "Audicle", { is_default: true })];
     ruleList = [];
     serve();
   });
@@ -334,7 +314,7 @@ describe("Home feed picker", () => {
   });
 
   it("names the rule's feed on Auto for a matching host, including subdomains", async () => {
-    feedList = [feedRow("f1", "Audicle", true), feedRow("f2", "Tech Reads")];
+    feedList = [feedRow("f1", "Audicle", { is_default: true }), feedRow("f2", "Tech Reads")];
     ruleList = [
       { host: "example.com", feed: ref("f1", "Audicle") },
       { host: "news.example.com", feed: ref("f2", "Tech Reads") },
@@ -349,7 +329,7 @@ describe("Home feed picker", () => {
   });
 
   it("sends the picked feed on submit and omits it on Auto", async () => {
-    feedList = [feedRow("f1", "Audicle", true), feedRow("f2", "Tech Reads")];
+    feedList = [feedRow("f1", "Audicle", { is_default: true }), feedRow("f2", "Tech Reads")];
     const user = userEvent.setup();
     renderHome();
     await user.type(screen.getByLabelText("Article URL"), "https://a.test/x");
@@ -366,7 +346,7 @@ describe("Home feed picker", () => {
   });
 
   it("sends the picked feed with an upload", async () => {
-    feedList = [feedRow("f1", "Audicle", true), feedRow("f2", "Tech Reads")];
+    feedList = [feedRow("f1", "Audicle", { is_default: true }), feedRow("f2", "Tech Reads")];
     postFormMock.mockResolvedValue({ job_id: "j", episode_id: "e", chapters_detected: null });
     const user = userEvent.setup();
     renderHome();
@@ -379,7 +359,7 @@ describe("Home feed picker", () => {
   });
 
   it("shows the server message and names the owning feed on a 409", async () => {
-    feedList = [feedRow("f1", "Audicle", true), feedRow("f2", "Tech Reads")];
+    feedList = [feedRow("f1", "Audicle", { is_default: true }), feedRow("f2", "Tech Reads")];
     const body = {
       detail: "this URL already has an episode in feed 'Tech Reads'",
       feed: ref("f2", "Tech Reads"),

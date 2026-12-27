@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, DragEvent, FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, DragEvent, FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError, Book, JobRow, JobStatus, postForm, SettingsPayload, VoiceSlot } from "../lib/api";
 import { fileExt, formatBytes, formatDateTime, statusTag } from "../lib/format";
@@ -51,7 +51,7 @@ export default function Home() {
   // Reference-voice choice for this submission: "random" (default), "last", or a slot id.
   const [voice, setVoice] = useState("random");
   // Target feed: "auto" lets the server pick (existing episode, host rule, else default).
-  const [feed, setFeed] = useState("auto");
+  const [pickedFeed, setPickedFeed] = useState("auto");
   const [split, setSplit] = useState(false);
   // Split fallbacks queued fine, so they leave the file list and report here.
   const [splitNotes, setSplitNotes] = useState<string[]>([]);
@@ -114,15 +114,19 @@ export default function Home() {
   // One feed and no rules: nothing to choose, so the picker stays out of the way.
   const showFeedPicker = feeds.length > 1 || rules.length > 0;
   // Uploads have no host, so only a typed link can hit a rule.
-  const ruleFeed = mode === "url" ? matchRule(urlHost(url), rules) : null;
+  const ruleFeed = useMemo(
+    () => (mode === "url" ? matchRule(urlHost(url), rulesQ.data ?? []) : null),
+    [mode, url, rulesQ.data]
+  );
   const autoLabel = ruleFeed ? `Auto (${ruleFeed.title})` : "Auto";
-  const feedChoiceLabel =
-    feed === "auto" ? autoLabel : (feeds.find((f) => f.id === feed)?.title ?? autoLabel);
   // If the picked feed is deleted meanwhile, fall back to Auto so the label,
   // the select and the submitted value cannot disagree.
-  useEffect(() => {
-    if (feed !== "auto" && feedsQ.data && !feedsQ.data.some((f) => f.id === feed)) setFeed("auto");
-  }, [feedsQ.data, feed]);
+  const feed =
+    pickedFeed !== "auto" && feedsQ.data && !feedsQ.data.some((f) => f.id === pickedFeed)
+      ? "auto"
+      : pickedFeed;
+  const feedChoiceLabel =
+    feed === "auto" ? autoLabel : (feeds.find((f) => f.id === feed)?.title ?? autoLabel);
 
   const configuredMb = Number(
     settingsQ.data?.values.UPLOAD_MAX_MB ?? settingsQ.data?.defaults.UPLOAD_MAX_MB
@@ -135,10 +139,6 @@ export default function Home() {
     const conflict = feedConflict(e);
     if (conflict) {
       setError(`${conflict.message} It is in the feed "${conflict.feed.title}". Move it from the Feed page.`);
-    } else if (e instanceof ApiError) {
-      setError(
-        typeof e.detail === "object" && e.detail ? JSON.stringify(e.detail) : String(e.detail)
-      );
     } else {
       setError((e as Error).message);
     }
@@ -569,7 +569,7 @@ export default function Home() {
                 <select
                   className="field mt-2"
                   value={feed}
-                  onChange={(e) => setFeed(e.target.value)}
+                  onChange={(e) => setPickedFeed(e.target.value)}
                   aria-label="Feed"
                 >
                   <option value="auto">Feed: {autoLabel}</option>

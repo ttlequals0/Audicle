@@ -1,40 +1,20 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
 import FeedRulesWidget from "./FeedRulesSettings";
 import { ApiError } from "../lib/api";
+import { feedRow, ref, renderWithClient } from "../test/feedFixtures";
 
 const { apiMock } = vi.hoisted(() => ({ apiMock: vi.fn() }));
 
-vi.mock("../lib/api", () => ({
+vi.mock("../lib/api", async () => ({
+  ...(await vi.importActual<typeof import("../lib/api")>("../lib/api")),
   api: apiMock,
-  ApiError: class ApiError extends Error {
-    status: number;
-    detail: unknown;
-    constructor(status = 500, detail: unknown = "") {
-      super(`HTTP ${status}`);
-      this.status = status;
-      this.detail = detail;
-    }
-  },
 }));
 
-const ref = (id: string, title: string) => ({ id, slug: id, title });
-const feeds = [
-  { ...ref("f1", "Audicle"), is_default: true },
-  { ...ref("f2", "Tech Reads"), is_default: false },
-];
-
-function renderWidget() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(
-    <QueryClientProvider client={client}>
-      <FeedRulesWidget />
-    </QueryClientProvider>
-  );
-}
+const feeds = [feedRow("f1", "Audicle", { is_default: true }), feedRow("f2", "Tech Reads")];
+const renderWidget = () => renderWithClient(<FeedRulesWidget />);
 
 let rules: { host: string; feed: ReturnType<typeof ref> }[];
 

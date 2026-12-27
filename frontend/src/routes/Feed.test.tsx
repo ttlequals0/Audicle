@@ -1,22 +1,21 @@
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
 import Feed from "./Feed";
+import { feedRow, ref, renderWithClient } from "../test/feedFixtures";
 
 const { apiMock, apiListMock } = vi.hoisted(() => ({ apiMock: vi.fn(), apiListMock: vi.fn() }));
 
-vi.mock("../lib/api", () => ({ api: apiMock, apiList: apiListMock }));
+vi.mock("../lib/api", async () => ({
+  ...(await vi.importActual<typeof import("../lib/api")>("../lib/api")),
+  api: apiMock,
+  apiList: apiListMock,
+}));
 vi.mock("../components/AudioPlayer", () => ({ default: () => null }));
 
-const ref = (id: string, title: string) => ({ id, slug: id, title });
-const feedRow = (id: string, title: string, count: number, isDefault = false) => ({
-  ...ref(id, title),
-  is_default: isDefault,
-  episode_count: count,
-  feed_url: `https://feeds.test/${id}.xml`,
-});
+const feedRowWith = (id: string, title: string, count: number, isDefault = false) =>
+  feedRow(id, title, { is_default: isDefault, episode_count: count });
 const episode = (id: string, title: string, feed: ReturnType<typeof ref>, over = {}) => ({
   id,
   title,
@@ -41,19 +40,12 @@ const episode = (id: string, title: string, feed: ReturnType<typeof ref>, over =
 let feedList: ReturnType<typeof feedRow>[];
 let episodes: ReturnType<typeof episode>[];
 
-function renderFeed() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(
-    <QueryClientProvider client={client}>
-      <Feed />
-    </QueryClientProvider>
-  );
-}
+const renderFeed = () => renderWithClient(<Feed />);
 
 const episodeUrls = () => apiListMock.mock.calls.map(([path]) => path as string);
 
 beforeEach(() => {
-  feedList = [feedRow("f1", "Audicle", 1, true), feedRow("f2", "Tech Reads", 1)];
+  feedList = [feedRowWith("f1", "Audicle", 1, true), feedRowWith("f2", "Tech Reads", 1)];
   episodes = [
     episode("e1", "First story", ref("f1", "Audicle")),
     episode("e2", "Second story", ref("f2", "Tech Reads")),
@@ -175,7 +167,7 @@ describe("Feed page with several feeds", () => {
 
 describe("Feed page with one feed", () => {
   beforeEach(() => {
-    feedList = [feedRow("f1", "Audicle", 2, true)];
+    feedList = [feedRowWith("f1", "Audicle", 2, true)];
   });
 
   it("keeps the original layout: no feed list, tags or move action", async () => {

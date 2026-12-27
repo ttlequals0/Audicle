@@ -1,11 +1,14 @@
-import { useEffect, useState } from "react";
+import { ReactNode, useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, Feed, FeedAuthStatus, FeedPatch } from "../lib/api";
-import { errorMessage, FEEDS_KEY, FEED_RULES_KEY, useFeeds } from "../lib/feeds";
+import { feedAuthKey, useFeeds, useInvalidateFeedData } from "../lib/feeds";
+import { useCopy } from "../lib/useCopy";
 import { useUnsavedChanges } from "../lib/useUnsavedChanges";
 import ArtworkPreview from "./ArtworkPreview";
 import CopyRow from "./CopyRow";
 import FeedUrlActions from "./FeedUrlActions";
+import StatusMessage, { Msg, useStatusMessage } from "./StatusMessage";
+import Toggle from "./Toggle";
 
 type TextKey = "description" | "author" | "email" | "language" | "category" | "artwork_url";
 type FieldKey = TextKey | "explicit" | "retention_days";
@@ -62,20 +65,6 @@ function buildPatch(base: Feed, draft: Draft): { patch: FeedPatch; error: string
   return { patch: patch as FeedPatch, error: null };
 }
 
-interface Msg {
-  text: string;
-  ok: boolean;
-}
-
-function StatusMsg({ msg }: { msg: Msg | null }) {
-  if (!msg) return null;
-  return (
-    <span className={`text-sm ${msg.ok ? "text-accent" : "text-danger"}`} role={msg.ok ? "status" : "alert"}>
-      {msg.text}
-    </span>
-  );
-}
-
 export default function FeedsWidget() {
   const feedsQ = useFeeds();
   const [openId, setOpenId] = useState<string | null>(null);
@@ -101,9 +90,9 @@ export default function FeedsWidget() {
         <div key={feed.id} className="rule-card space-y-3">
           <div className="flex flex-wrap items-center gap-2">
             <div className="flex-1 min-w-0">
-              <div className="text-sm font-bold truncate">
-                {feed.title}
-                {feed.is_default && <span className="format-badge ml-2 normal-case">Default</span>}
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="text-sm font-bold truncate min-w-0">{feed.title}</span>
+                {feed.is_default && <span className="format-badge shrink-0 normal-case">Default</span>}
               </div>
               <div className="text-xs text-mute break-all">
                 {feed.episode_count} episode{feed.episode_count === 1 ? "" : "s"}, /{feed.slug}
@@ -135,22 +124,22 @@ export default function FeedsWidget() {
 }
 
 function NewFeedForm({ onCreated }: { onCreated: (id: string) => void }) {
-  const qc = useQueryClient();
+  const invalidate = useInvalidateFeedData();
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState("");
-  const [msg, setMsg] = useState<string | null>(null);
+  const status = useStatusMessage();
   useUnsavedChanges(title.trim() !== "");
   const createM = useMutation({
     mutationFn: () =>
       api<Feed>("/api/v1/feeds", { method: "POST", body: JSON.stringify({ title: title.trim() }) }),
     onSuccess: (created) => {
-      qc.invalidateQueries({ queryKey: FEEDS_KEY });
+      invalidate();
       setTitle("");
-      setMsg(null);
+      status.clear();
       setOpen(false);
       onCreated(created.id);
     },
-    onError: (e) => setMsg(errorMessage(e, "Could not create the feed")),
+    onError: status.fail("Could not create the feed"),
   });
   if (!open) {
     return (
@@ -181,7 +170,7 @@ function NewFeedForm({ onCreated }: { onCreated: (id: string) => void }) {
         The web address follows the title. The new feed gets its own access key and uses the
         default feed's other values until you change them.
       </p>
-      {msg && <p className="text-danger text-sm" role="alert">{msg}</p>}
+      <StatusMessage msg={status.msg} as="p" />
       <div className="flex gap-2">
         <button type="submit" className="btn-primary" disabled={createM.isPending || !title.trim()}>
           {createM.isPending ? "Creating..." : "Create feed"}
@@ -192,13 +181,74 @@ function NewFeedForm({ onCreated }: { onCreated: (id: string) => void }) {
           onClick={() => {
             setOpen(false);
             setTitle("");
-            setMsg(null);
+            status.clear();
           }}
         >
           Cancel
         </button>
       </div>
     </form>
+  );
+}
+
+// Label, "Use default" reset and the inherit note around one field's control.
+function FieldRow({
+  id,
+  label,
+  resetLabel = label,
+  inherit,
+  canReset,
+  onReset,
+  inline,
+  after,
+  children,
+}: {
+  id: string;
+  label: string;
+  resetLabel?: string;
+  inherit: boolean;
+  canReset: boolean;
+  onReset: () => void;
+  inline?: boolean;
+  after?: ReactNode;
+  children: ReactNode;
+}) {
+  const reset = canReset ? (
+    <button
+      type="button"
+      className="text-xs text-mute hover:text-fg underline"
+      aria-label={`Use the default feed's ${resetLabel.toLowerCase()}`}
+      onClick={onReset}
+    >
+      Use default
+    </button>
+  ) : null;
+  return (
+    <div>
+      {inline ? (
+        <div className="flex items-center justify-between gap-3 py-1">
+          <label className="label mb-0" htmlFor={id}>
+            {label}
+          </label>
+          <div className="flex items-center gap-3">
+            {reset}
+            {children}
+          </div>
+        </div>
+      ) : (
+        <>
+          <div className="flex items-center justify-between gap-2">
+            <label className="label" htmlFor={id}>
+              {label}
+            </label>
+            {reset}
+          </div>
+          {children}
+        </>
+      )}
+      {inherit && <span className="text-xs text-mute">Following the default feed</span>}
+      {after}
+    </div>
   );
 }
 
@@ -211,15 +261,15 @@ function FeedEditor({
   defaultFeed: Feed | undefined;
   onDeleted: () => void;
 }) {
-  const qc = useQueryClient();
+  const invalidate = useInvalidateFeedData();
   const [base, setBase] = useState(feed);
   const [draft, setDraft] = useState(() => initDraft(feed));
-  const [msg, setMsg] = useState<Msg | null>(null);
+  const status = useStatusMessage();
   const { patch, error: patchError } = buildPatch(base, draft);
   const dirty = Object.keys(patch).length > 0;
   useUnsavedChanges(dirty);
   // A failed save's message describes the old draft; drop it once the draft changes.
-  useEffect(() => setMsg((m) => (m && !m.ok ? null : m)), [draft]);
+  useEffect(() => status.clearFailure(), [draft]);
 
   const setField = (key: FieldKey, next: FieldState) =>
     setDraft((d) => ({ ...d, fields: { ...d.fields, [key]: next } }));
@@ -229,32 +279,26 @@ function FeedEditor({
     mutationFn: () =>
       api<Feed>(`/api/v1/feeds/${feed.id}`, { method: "PATCH", body: JSON.stringify(patch) }),
     onSuccess: (saved) => {
-      setMsg({
-        ok: true,
-        text:
-          saved.slug !== base.slug
-            ? "Saved. The feed address changed, so subscribers must subscribe again."
-            : "Saved",
-      });
+      status.succeed(
+        saved.slug !== base.slug
+          ? "Saved. The feed address changed, so subscribers must subscribe again."
+          : "Saved"
+      );
       setBase(saved);
       setDraft(initDraft(saved));
-      qc.invalidateQueries({ queryKey: FEEDS_KEY });
-      qc.invalidateQueries({ queryKey: ["settings"] });
-      qc.invalidateQueries({ queryKey: FEED_RULES_KEY });
-      qc.invalidateQueries({ queryKey: ["episodes"] });
+      invalidate();
     },
-    onError: (e) => setMsg({ ok: false, text: errorMessage(e, "Save failed") }),
+    onError: status.fail("Save failed"),
   });
 
   const recreateM = useMutation({
     mutationFn: () =>
       api(`/api/v1/feeds/${feed.id}/recreate?confirm=true`, { method: "POST" }),
     onSuccess: () => {
-      setMsg({ ok: true, text: "Feed recreated. Subscribers will download its episodes again." });
-      qc.invalidateQueries({ queryKey: FEEDS_KEY });
-      qc.invalidateQueries({ queryKey: ["episodes"] });
+      status.succeed("Feed recreated. Subscribers will download its episodes again.");
+      invalidate();
     },
-    onError: (e) => setMsg({ ok: false, text: errorMessage(e, "Recreate failed") }),
+    onError: status.fail("Recreate failed"),
   });
   const recreate = () => {
     if (
@@ -262,26 +306,20 @@ function FeedEditor({
         `Recreate "${feed.title}"? Its podcast ID and every episode ID change, so all subscribers download everything again.`
       )
     ) {
-      setMsg(null);
+      status.clear();
       recreateM.mutate();
     }
   };
 
-  const resetButton = (key: FieldKey, label: string) =>
-    !feed.is_default && !draft.fields[key].inherit ? (
-      <button
-        type="button"
-        className="text-xs text-mute hover:text-fg underline"
-        aria-label={`Use the default feed's ${label.toLowerCase()}`}
-        onClick={() => setField(key, { value: "", inherit: true })}
-      >
-        Use default
-      </button>
-    ) : null;
-  const inheritNote = (key: FieldKey) =>
-    draft.fields[key].inherit ? (
-      <span className="text-xs text-mute">Following the default feed</span>
-    ) : null;
+  // Props every field row shares; `inline` and `after` are the per-field extras.
+  const rowProps = (key: FieldKey, label: string, resetLabel?: string) => ({
+    id: `fe-${feed.id}-${key === "retention_days" ? "retention" : key}`,
+    label,
+    resetLabel,
+    inherit: draft.fields[key].inherit,
+    canReset: !feed.is_default && !draft.fields[key].inherit,
+    onReset: () => setField(key, { value: "", inherit: true }),
+  });
 
   const explicit = draft.fields.explicit;
   const explicitOn = explicit.inherit ? fallback("explicit") === "true" : explicit.value === "true";
@@ -306,55 +344,38 @@ function FeedEditor({
       </div>
       {TEXT_FIELDS.map(({ key, label }) => {
         const st = draft.fields[key];
+        const row = rowProps(key, label);
         return (
-          <div key={key}>
-            <div className="flex items-center justify-between gap-2">
-              <label className="label" htmlFor={`fe-${feed.id}-${key}`}>
-                {label}
-              </label>
-              {resetButton(key, label)}
-            </div>
+          <FieldRow
+            key={key}
+            {...row}
+            after={
+              key === "artwork_url" ? (
+                <ArtworkPreview value={st.inherit ? fallback(key) : st.value} />
+              ) : undefined
+            }
+          >
             <input
-              id={`fe-${feed.id}-${key}`}
+              id={row.id}
               className="field"
               value={st.value}
               placeholder={st.inherit ? fallback(key) : undefined}
               onChange={(e) => setField(key, { value: e.target.value, inherit: false })}
             />
-            {inheritNote(key)}
-            {key === "artwork_url" && (
-              <ArtworkPreview value={st.inherit ? fallback(key) : st.value} />
-            )}
-          </div>
+          </FieldRow>
         );
       })}
-      <div>
-        <div className="flex items-center justify-between gap-3 py-1">
-          <label className="label mb-0" htmlFor={`fe-${feed.id}-explicit`}>
-            Explicit content
-          </label>
-          <div className="flex items-center gap-3">
-            {resetButton("explicit", "Explicit content")}
-            <button
-              type="button"
-              id={`fe-${feed.id}-explicit`}
-              role="switch"
-              aria-checked={explicitOn}
-              aria-label="Explicit content"
-              className="toggle"
-              onClick={() => setField("explicit", { value: String(!explicitOn), inherit: false })}
-            />
-          </div>
-        </div>
-        {inheritNote("explicit")}
-      </div>
-      <div>
-        <div className="flex items-center justify-between gap-2">
-          <label className="label" htmlFor={`fe-${feed.id}-retention`}>
-            Episode retention (days)
-          </label>
-          {resetButton("retention_days", "Episode retention")}
-        </div>
+      <FieldRow {...rowProps("explicit", "Explicit content")} inline>
+        <Toggle
+          id={`fe-${feed.id}-explicit`}
+          label="Explicit content"
+          checked={explicitOn}
+          onChange={(on) => setField("explicit", { value: String(on), inherit: false })}
+        />
+      </FieldRow>
+      <FieldRow
+        {...rowProps("retention_days", "Episode retention (days)", "Episode retention")}
+      >
         <input
           id={`fe-${feed.id}-retention`}
           className="field w-36"
@@ -364,8 +385,7 @@ function FeedEditor({
           placeholder={retention.inherit ? fallback("retention_days") : undefined}
           onChange={(e) => setField("retention_days", { value: e.target.value, inherit: false })}
         />
-        {inheritNote("retention_days")}
-      </div>
+      </FieldRow>
 
       <div className="flex flex-wrap items-center gap-3">
         <button
@@ -373,7 +393,7 @@ function FeedEditor({
           className="btn-primary"
           disabled={!dirty || Boolean(patchError) || saveM.isPending}
           onClick={() => {
-            setMsg(null);
+            status.clear();
             saveM.mutate();
           }}
         >
@@ -382,7 +402,7 @@ function FeedEditor({
         {patchError ? (
           <span className="text-sm text-danger" role="alert">{patchError}</span>
         ) : (
-          <StatusMsg msg={msg} />
+          <StatusMessage msg={status.msg} />
         )}
       </div>
 
@@ -417,48 +437,47 @@ function FeedUrlRow({ feed }: { feed: Feed }) {
 // Authenticated feeds, per feed: a key required on feed and media URLs.
 function FeedAccess({ feed }: { feed: Feed }) {
   const qc = useQueryClient();
+  const invalidate = useInvalidateFeedData();
   const base = `/api/v1/feeds/${feed.id}/auth`;
+  // The key and URL only exist while access is on, so an open feed costs no request.
   const authQ = useQuery({
-    queryKey: ["feed-auth", feed.id],
+    queryKey: feedAuthKey(feed.id),
     queryFn: () => api<FeedAuthStatus>(base),
+    enabled: feed.auth_enabled,
   });
-  const [copied, setCopied] = useState<string | null>(null);
-  const [msg, setMsg] = useState<Msg | null>(null);
+  const urlCopy = useCopy();
+  const keyCopy = useCopy();
+  const status = useStatusMessage();
   const refresh = (d: FeedAuthStatus) => {
-    qc.setQueryData(["feed-auth", feed.id], d);
-    qc.invalidateQueries({ queryKey: FEEDS_KEY });
-    qc.invalidateQueries({ queryKey: ["settings"] });
+    qc.setQueryData(feedAuthKey(feed.id), d);
+    invalidate();
   };
   const toggleM = useMutation({
     mutationFn: (enabled: boolean) =>
       api<FeedAuthStatus>(base, { method: "PUT", body: JSON.stringify({ enabled }) }),
     onSuccess: refresh,
-    onError: (e) => setMsg({ ok: false, text: errorMessage(e, "Could not change access") }),
+    onError: status.fail("Could not change access"),
   });
   const regenM = useMutation({
     mutationFn: () => api<FeedAuthStatus>(`${base}/regenerate`, { method: "POST" }),
     onSuccess: (d) => {
       refresh(d);
-      setMsg({ ok: true, text: "Key rotated. Subscribe again in each app using the new URL." });
+      status.succeed("Key rotated. Subscribe again in each app using the new URL.");
     },
-    onError: (e) => setMsg({ ok: false, text: errorMessage(e, "Could not rotate the key") }),
+    onError: status.fail("Could not rotate the key"),
   });
-  const copy = async (field: string, value: string) => {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopied(field);
-      setTimeout(() => setCopied((c) => (c === field ? null : c)), 1500);
-    } catch {
-      setMsg({ ok: false, text: "Copy failed. Select the field and copy manually." });
-    }
-  };
   const regenerate = () => {
     if (!confirm("Rotate the feed key? Every subscribed app must subscribe again with the new URL.")) return;
-    setMsg(null);
+    status.clear();
     regenM.mutate();
   };
   const data = authQ.data;
-  const enabled = Boolean(data?.enabled);
+  // The route's answer wins until the feed list refetches.
+  const enabled = data?.enabled ?? feed.auth_enabled;
+  const copyFailed: Msg | null =
+    urlCopy.failed || keyCopy.failed
+      ? { ok: false, text: "Copy failed. Select the field and copy manually." }
+      : null;
   return (
     <div className="space-y-3 pt-2 border-t border-line">
       <h4 className="text-sm font-bold">Access key</h4>
@@ -469,17 +488,14 @@ function FeedAccess({ feed }: { feed: Feed }) {
         <label className="label mb-0" htmlFor={`fe-${feed.id}-auth`}>
           Require a key
         </label>
-        <button
-          type="button"
+        <Toggle
           id={`fe-${feed.id}-auth`}
-          role="switch"
-          aria-checked={enabled}
-          aria-label={`Require a key for ${feed.title}`}
-          className="toggle"
+          label={`Require a key for ${feed.title}`}
+          checked={enabled}
           disabled={authQ.isLoading || toggleM.isPending}
-          onClick={() => {
-            setMsg(null);
-            toggleM.mutate(!enabled);
+          onChange={(on) => {
+            status.clear();
+            toggleM.mutate(on);
           }}
         />
       </div>
@@ -492,19 +508,19 @@ function FeedAccess({ feed }: { feed: Feed }) {
         <CopyRow
           label={`Feed URL for ${feed.title}`}
           value={data.keyed_feed_url}
-          copied={copied === "url"}
-          onCopy={() => copy("url", data.keyed_feed_url!)}
+          copied={urlCopy.copied}
+          onCopy={() => urlCopy.copy(data.keyed_feed_url!)}
         />
       )}
       {enabled && data?.key && (
         <CopyRow
           label={`Key for ${feed.title}`}
           value={data.key}
-          copied={copied === "key"}
-          onCopy={() => copy("key", data.key!)}
+          copied={keyCopy.copied}
+          onCopy={() => keyCopy.copy(data.key!)}
         />
       )}
-      <StatusMsg msg={msg} />
+      <StatusMessage msg={status.msg ?? copyFailed} />
       {enabled && (
         <button className="btn-ghost btn-danger" onClick={regenerate} disabled={regenM.isPending}>
           {regenM.isPending ? "Rotating..." : "Regenerate key"}
@@ -515,18 +531,16 @@ function FeedAccess({ feed }: { feed: Feed }) {
 }
 
 function DeleteFeed({ feed, onDeleted }: { feed: Feed; onDeleted: () => void }) {
-  const qc = useQueryClient();
+  const invalidate = useInvalidateFeedData();
   const [typed, setTyped] = useState("");
-  const [msg, setMsg] = useState<string | null>(null);
+  const status = useStatusMessage();
   const deleteM = useMutation({
     mutationFn: () => api(`/api/v1/feeds/${feed.id}?confirm=true`, { method: "DELETE" }),
     onSuccess: () => {
-      for (const key of [FEEDS_KEY, FEED_RULES_KEY, ["episodes"], ["jobs"], ["books"], ["settings"]]) {
-        qc.invalidateQueries({ queryKey: key });
-      }
+      invalidate();
       onDeleted();
     },
-    onError: (e) => setMsg(errorMessage(e, "Could not delete the feed")),
+    onError: status.fail("Could not delete the feed"),
   });
   const inputId = `fe-${feed.id}-delete`;
   return (
@@ -552,14 +566,14 @@ function DeleteFeed({ feed, onDeleted }: { feed: Feed; onDeleted: () => void }) 
           />
         </>
       )}
-      {msg && <p className="text-sm text-danger" role="alert">{msg}</p>}
+      <StatusMessage msg={status.msg} as="p" />
       <button
         type="button"
         className="btn-ghost btn-danger"
         disabled={feed.is_default || typed.trim() !== feed.title || deleteM.isPending}
         title={feed.is_default ? "The default feed cannot be deleted" : undefined}
         onClick={() => {
-          setMsg(null);
+          status.clear();
           deleteM.mutate();
         }}
       >

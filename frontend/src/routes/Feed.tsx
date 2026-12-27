@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { keepPreviousData, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, apiList, Episode, MoveEpisodeResponse, SettingsPayload } from "../lib/api";
-import { errorMessage, FEEDS_KEY, useFeeds } from "../lib/feeds";
+import { errorMessage, EPISODES_KEY, SETTINGS_KEY, useFeeds, useInvalidateFeedData } from "../lib/feeds";
+import { useCopy } from "../lib/useCopy";
 import { fileExt, formatBytes, formatDateTime, formatEpisodeDuration } from "../lib/format";
 import ActionMenu from "../components/ActionMenu";
 import AudioPlayer from "../components/AudioPlayer";
@@ -13,13 +14,12 @@ import MoveToFeed from "../components/MoveToFeed";
 const PER_PAGE = 25;
 
 export default function Feed() {
-  const [copied, setCopied] = useState(false);
-  const [copyError, setCopyError] = useState(false);
+  const { copied, failed: copyError, copy } = useCopy();
   const [actionMsg, setActionMsg] = useState<string | null>(null);
   const [actionFailed, setActionFailed] = useState(false);
   const [page, setPage] = useState(1);
   // Feed id the list is filtered to; null shows every feed.
-  const [feedFilter, setFeedFilter] = useState<string | null>(null);
+  const [pickedFeed, setPickedFeed] = useState<string | null>(null);
   const [moveId, setMoveId] = useState<string | null>(null);
   const [moveError, setMoveError] = useState<string | null>(null);
   // qInput is what the box shows; q is the debounced value the server sees.
@@ -43,11 +43,12 @@ export default function Feed() {
     return () => clearTimeout(timer);
   }, [qInput]);
   const qc = useQueryClient();
+  const invalidateFeedData = useInvalidateFeedData();
   // The subscribe URL is slug-derived from FEED_TITLE and built server-side
   // (against the configured BASE_URL, the public feed host), so the client
   // never reimplements slugify and always shows the real feed URL.
   const settingsQ = useQuery({
-    queryKey: ["settings"],
+    queryKey: SETTINGS_KEY,
     queryFn: () => api<SettingsPayload>("/api/v1/settings"),
   });
   const feedUrl = settingsQ.data?.feed_url ?? "";
@@ -55,17 +56,14 @@ export default function Feed() {
   const feeds = feedsQ.data ?? [];
   // With one feed the page looks as it always has: no list, no tags, no filter.
   const multiFeed = feeds.length > 1;
+  // A filtered feed that no longer exists (deleted elsewhere) would show an empty list.
+  const feedFilter =
+    pickedFeed && feedsQ.data && !feedsQ.data.some((f) => f.id === pickedFeed) ? null : pickedFeed;
   const activeFeed = feeds.find((f) => f.id === feedFilter) ?? null;
   const toggleFeed = (id: string) => {
-    setFeedFilter((cur) => (cur === id ? null : id));
+    setPickedFeed(feedFilter === id ? null : id);
     setPage(1);
   };
-  // A filtered feed that no longer exists (deleted elsewhere) would show an empty list.
-  useEffect(() => {
-    if (feedFilter && feedsQ.data && !feedsQ.data.some((f) => f.id === feedFilter)) {
-      setFeedFilter(null);
-    }
-  }, [feedsQ.data, feedFilter]);
 
   const onActionError = (verb: string) => (err: unknown) => {
     setActionFailed(true);
@@ -79,7 +77,7 @@ export default function Feed() {
   };
 
   const episodesQ = useQuery({
-    queryKey: ["episodes", page, q, feedFilter],
+    queryKey: [...EPISODES_KEY, page, q, feedFilter],
     queryFn: () =>
       apiList<Episode>(
         `/api/v1/episodes?page=${page}&per_page=${PER_PAGE}` +
@@ -94,7 +92,7 @@ export default function Feed() {
   const deleteM = useMutation({
     mutationFn: (id: string) =>
       api(`/api/v1/episodes/${id}`, { method: "DELETE" }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["episodes"] }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: EPISODES_KEY }),
     onError: onActionError("delete"),
   });
 
@@ -112,7 +110,7 @@ export default function Feed() {
       setActionFailed(false);
       setActionMsg("reprocess queued");
       setTimeout(() => setActionMsg(null), 4000);
-      qc.invalidateQueries({ queryKey: ["episodes"] });
+      qc.invalidateQueries({ queryKey: EPISODES_KEY });
     },
     onError: onActionError("reprocess"),
   });
@@ -126,7 +124,7 @@ export default function Feed() {
       setActionFailed(false);
       setActionMsg(`chapters regenerated (${r.chapter_count})`);
       setTimeout(() => setActionMsg(null), 5000);
-      qc.invalidateQueries({ queryKey: ["episodes"] });
+      qc.invalidateQueries({ queryKey: EPISODES_KEY });
     },
     onError: onActionError("chapter regeneration"),
   });
@@ -144,10 +142,7 @@ export default function Feed() {
       const n = r.moved_episode_ids.length;
       setActionMsg(`moved ${n} episode${n === 1 ? "" : "s"} to ${r.feed.title}`);
       setTimeout(() => setActionMsg(null), 5000);
-      qc.invalidateQueries({ queryKey: ["episodes"] });
-      qc.invalidateQueries({ queryKey: FEEDS_KEY });
-      qc.invalidateQueries({ queryKey: ["jobs"] });
-      qc.invalidateQueries({ queryKey: ["books"] });
+      invalidateFeedData();
     },
     onError: (e) => setMoveError(errorMessage(e, "move failed")),
   });
@@ -158,17 +153,6 @@ export default function Feed() {
     document
       .querySelector<HTMLElement>(`#episode-${id} button[aria-label^="Redo actions"]`)
       ?.focus();
-  };
-
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(feedUrl);
-      setCopyError(false);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      setCopyError(true);
-    }
   };
 
   const episodes = episodesQ.data?.items ?? [];
@@ -223,7 +207,7 @@ export default function Feed() {
         <>
           <button
             className="btn-ghost w-full mb-2 flex items-center justify-center gap-2"
-            onClick={copy}
+            onClick={() => copy(feedUrl)}
             disabled={!feedUrl}
           >
             {copied ? "Copied" : "Copy feed URL"}

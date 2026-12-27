@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, FeedRule } from "../lib/api";
-import { errorMessage, FEED_RULES_KEY, useFeedRules, useFeeds } from "../lib/feeds";
+import { FEED_RULES_KEY, useFeedRules, useFeeds } from "../lib/feeds";
 import { useUnsavedChanges } from "../lib/useUnsavedChanges";
+import StatusMessage, { useStatusMessage } from "./StatusMessage";
 
 interface Row {
   id: number;
@@ -10,35 +11,32 @@ interface Row {
   feedId: string;
 }
 
-const content = (rows: Row[]) => JSON.stringify(rows.map((r) => [r.host.trim(), r.feedId]));
+const NO_RULES: FeedRule[] = [];
+const ruleContent = (rules: FeedRule[]) => JSON.stringify(rules.map((r) => [r.host, r.feed.id]));
+const rowContent = (rows: Row[]) => JSON.stringify(rows.map((r) => [r.host.trim(), r.feedId]));
 
 export default function FeedRulesWidget() {
   const qc = useQueryClient();
   const feedsQ = useFeeds();
   const rulesQ = useFeedRules();
   const feeds = feedsQ.data ?? [];
+  const serverRules = rulesQ.data ?? NO_RULES;
+  const serverContent = ruleContent(serverRules);
   const nextId = useRef(0);
   const toRows = (rules: FeedRule[]): Row[] =>
     rules.map((r) => ({ id: nextId.current++, host: r.host, feedId: r.feed.id }));
-  const [rows, setRows] = useState<Row[]>([]);
-  const [saved, setSaved] = useState("[]");
-  const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
-  const seeded = useRef(false);
-  const dirtyRef = useRef(false);
+  const [rows, setRows] = useState(() => toRows(serverRules));
+  const [seen, setSeen] = useState(serverContent);
+  const status = useStatusMessage();
 
-  // Seed from the server; a later refetch (a deleted feed drops its rules) only
-  // replaces the rows while they are clean, so it never clobbers unsaved edits.
-  useEffect(() => {
-    if (rulesQ.data && (!seeded.current || !dirtyRef.current)) {
-      const initial = toRows(rulesQ.data);
-      setRows(initial);
-      setSaved(content(initial));
-      seeded.current = true;
-    }
-  }, [rulesQ.data]);
-
-  const dirty = content(rows) !== saved;
-  dirtyRef.current = dirty;
+  // Dirty is rows against the server's rules. A refetch that changes them (a deleted
+  // feed drops its rules) replaces the rows only while they are clean, so it never
+  // clobbers unsaved edits.
+  const dirty = rowContent(rows) !== serverContent;
+  if (seen !== serverContent) {
+    setSeen(serverContent);
+    if (rowContent(rows) === seen) setRows(toRows(serverRules));
+  }
   useUnsavedChanges(dirty);
 
   const saveM = useMutation({
@@ -51,13 +49,11 @@ export default function FeedRulesWidget() {
       return res.rules;
     },
     onSuccess: (rules) => {
-      const next = toRows(rules);
-      setRows(next);
-      setSaved(content(next));
-      setMsg({ text: "Saved", ok: true });
-      qc.invalidateQueries({ queryKey: FEED_RULES_KEY });
+      qc.setQueryData(FEED_RULES_KEY, rules);
+      setRows(toRows(rules));
+      status.succeed("Saved");
     },
-    onError: (e) => setMsg({ text: errorMessage(e, "Save failed"), ok: false }),
+    onError: status.fail("Save failed"),
   });
 
   const patch = (id: number, p: Partial<Row>) =>
@@ -131,17 +127,13 @@ export default function FeedRulesWidget() {
           className="btn-primary"
           disabled={!dirty || saveM.isPending}
           onClick={() => {
-            setMsg(null);
+            status.clear();
             saveM.mutate();
           }}
         >
           {saveM.isPending ? "Saving..." : "Save rules"}
         </button>
-        {msg && (
-          <span className={`text-sm ${msg.ok ? "text-accent" : "text-danger"}`} role={msg.ok ? "status" : "alert"}>
-            {msg.text}
-          </span>
-        )}
+        <StatusMessage msg={status.msg} />
       </div>
     </div>
   );

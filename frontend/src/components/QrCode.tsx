@@ -1,8 +1,7 @@
+import { useMemo } from "react";
 import qrcode from "qrcode-generator";
 
-// Inline SVG so no CSP image rule or network call is involved. The quiet zone is
-// part of the viewBox; dark modules on white, as scanners need.
-export default function QrCode({ value, label }: { value: string; label: string }) {
+function qrPath(value: string) {
   const qr = qrcode(0, "M");
   qr.addData(value);
   qr.make();
@@ -14,7 +13,13 @@ export default function QrCode({ value, label }: { value: string; label: string 
       if (qr.isDark(y, x)) d += `M${x + quiet} ${y + quiet}h1v1h-1z`;
     }
   }
-  const size = n + quiet * 2;
+  return { d, size: n + quiet * 2 };
+}
+
+// Inline SVG so no CSP image rule or network call is involved. The quiet zone is
+// part of the viewBox; dark modules on white, as scanners need.
+export default function QrCode({ value, label }: { value: string; label: string }) {
+  const { d, size } = useMemo(() => qrPath(value), [value]);
   return (
     <svg
       role="img"

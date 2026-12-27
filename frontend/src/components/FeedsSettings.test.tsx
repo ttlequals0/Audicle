@@ -1,24 +1,16 @@
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
 import FeedsWidget from "./FeedsSettings";
 import { ApiError } from "../lib/api";
+import { feedRow, renderWithClient } from "../test/feedFixtures";
 
 const { apiMock } = vi.hoisted(() => ({ apiMock: vi.fn() }));
 
-vi.mock("../lib/api", () => ({
+vi.mock("../lib/api", async () => ({
+  ...(await vi.importActual<typeof import("../lib/api")>("../lib/api")),
   api: apiMock,
-  ApiError: class ApiError extends Error {
-    status: number;
-    detail: unknown;
-    constructor(status = 500, detail: unknown = "") {
-      super(`HTTP ${status}`);
-      this.status = status;
-      this.detail = detail;
-    }
-  },
 }));
 
 const INHERITABLE = [
@@ -33,37 +25,18 @@ const INHERITABLE = [
   "retention_days",
 ];
 
-const base = {
-  description: "Default description",
-  author: "Default Author",
-  email: "me@example.test",
-  language: "en",
-  category: "Technology",
-  artwork_url: "",
-  explicit: false,
-  auth_enabled: false,
-  retention_days: 90,
-  episode_count: 3,
-  created_at: "2026-01-01T00:00:00Z",
-};
-const defaultFeed = {
-  ...base,
-  id: "f1",
+const defaultFeed = feedRow("f1", "Audicle", {
   slug: "audicle",
   is_default: true,
-  title: "Audicle",
-  inherited: [],
+  episode_count: 3,
   feed_url: "https://feeds.test/rss/audicle.xml",
-};
-const tech = {
-  ...base,
-  id: "f2",
+});
+const tech = feedRow("f2", "Tech Reads", {
   slug: "tech-reads",
-  is_default: false,
-  title: "Tech Reads",
   inherited: INHERITABLE,
+  episode_count: 3,
   feed_url: "https://feeds.test/rss/tech-reads.xml",
-};
+});
 
 let feeds: unknown[];
 let auth: { enabled: boolean; key: string | null; keyed_feed_url: string | null };
@@ -71,14 +44,7 @@ let auth: { enabled: boolean; key: string | null; keyed_feed_url: string | null 
 const calls = (method: string) =>
   apiMock.mock.calls.filter(([, init]) => (init as { method?: string } | undefined)?.method === method);
 
-function renderWidget() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(
-    <QueryClientProvider client={client}>
-      <FeedsWidget />
-    </QueryClientProvider>
-  );
-}
+const renderWidget = () => renderWithClient(<FeedsWidget />);
 
 beforeEach(() => {
   feeds = [defaultFeed, tech];
@@ -115,6 +81,20 @@ describe("Feeds settings", () => {
     expect(await screen.findByText("Tech Reads")).toBeInTheDocument();
     expect(screen.getByText("Default")).toBeInTheDocument();
     expect(screen.getAllByText(/3 episodes/)).toHaveLength(2);
+  });
+
+  it("keeps the Default badge outside the truncating title", async () => {
+    renderWidget();
+    const badge = await screen.findByText("Default");
+    expect(badge.closest(".truncate")).toBeNull();
+  });
+
+  it("does not fetch the access key of a feed with access off", async () => {
+    const user = userEvent.setup();
+    renderWidget();
+    await openFeed(user, "Tech Reads");
+    await screen.findByRole("switch", { name: "Require a key for Tech Reads" });
+    expect(apiMock.mock.calls.some(([path]) => String(path).endsWith("/auth"))).toBe(false);
   });
 
   it("creates a feed from a title and opens it for editing", async () => {
