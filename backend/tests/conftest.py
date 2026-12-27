@@ -274,3 +274,15 @@ def pdf_book(texts: list[str], outline: list[tuple[str, int]]) -> bytes:
     buf = io.BytesIO()
     writer.write(buf)
     return buf.getvalue()
+
+
+@pytest.fixture
+def culvert_db(env):
+    """A Culvert SettingsDb on a migrated database in the test data dir."""
+
+    from app.core import database
+    from app.culvert.identity import SettingsDb
+
+    database.run_migrations(env)
+    return SettingsDb(lambda: database.connect(database.db_path(env)))
+
