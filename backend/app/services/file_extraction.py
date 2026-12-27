@@ -164,7 +164,13 @@ class StoredSourceMissingError(Exception):
 
 
 def requeue_stored(
-    conn: sqlite3.Connection, settings: Settings, url: str, episode_id: str, voice_id: str | None
+    conn: sqlite3.Connection,
+    settings: Settings,
+    url: str,
+    episode_id: str,
+    voice_id: str | None,
+    *,
+    feed_id: str | None = None,
 ) -> jobs.CreateJobResult:
     """Re-run a stored upload; raises StoredSourceMissingError or jobs.DuplicateSubmissionError."""
 
@@ -172,7 +178,7 @@ def requeue_stored(
     with database.upload_staging_lock(settings.DATA_DIR, ref.lock_key()):
         if not ref.stored_path(settings).exists():
             raise StoredSourceMissingError(url)
-        return jobs.create_job(conn, url, reprocess=True, voice_id=voice_id)
+        return jobs.create_job(conn, url, reprocess=True, voice_id=voice_id, feed_id=feed_id)
 
 
 def _load_chapter(settings: Settings, ref: SourceRef) -> tuple[books.Book, books.Chapter]:

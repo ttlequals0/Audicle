@@ -44,13 +44,14 @@ class Job:
     # create_job param before; persisted now so webhooks + Recents can show it).
     voice_id: str | None = None
     reprocess: bool = False
+    feed_id: str | None = None
 
 
 # Shared column list so every Job SELECT returns the progress fields _row_to_job
 # reads. ``SELECT *`` is used by the list API, which maps columns explicitly.
 _JOB_COLUMNS = (
     "id, url, episode_id, status, stage, error, created_at, updated_at, "
-    "progress_current, progress_total, started_at, voice_id, reprocess"
+    "progress_current, progress_total, started_at, voice_id, reprocess, feed_id"
 )
 
 
@@ -81,6 +82,7 @@ def _row_to_job(row: sqlite3.Row) -> Job:
         started_at=row["started_at"],
         voice_id=row["voice_id"],
         reprocess=bool(row["reprocess"]),
+        feed_id=row["feed_id"],
     )
 
 
@@ -136,6 +138,34 @@ class DuplicateSubmissionError(Exception):
         self.reason = reason
 
 
+class FeedConflictError(Exception):
+    """The episode (or an in-flight job for it) already lives in another feed.
+    The routes convert this to a 409 naming that feed."""
+
+    def __init__(self, episode_id: str, feed_id: str, slug: str, title: str) -> None:
+        super().__init__(f"episode_id={episode_id} already belongs to feed {slug!r}")
+        self.episode_id = episode_id
+        self.feed_id = feed_id
+        self.slug = slug
+        self.title = title
+
+
+def existing_feed_id(conn: sqlite3.Connection, episode_id: str) -> str | None:
+    """The feed an episode, or failing that an in-flight job for it, belongs to."""
+
+    row = conn.execute(
+        "SELECT feed_id FROM episodes WHERE id = ? AND feed_id IS NOT NULL", (episode_id,)
+    ).fetchone()
+    if row is None:
+        row = conn.execute(
+            "SELECT feed_id FROM jobs WHERE episode_id = ? AND feed_id IS NOT NULL "
+            "AND status IN ('staging', 'queued', 'processing') "
+            "ORDER BY created_at DESC LIMIT 1",
+            (episode_id,),
+        ).fetchone()
+    return None if row is None else row["feed_id"]
+
+
 def create_job(
     conn: sqlite3.Connection,
     url: str,
@@ -143,6 +173,7 @@ def create_job(
     reprocess: bool = False,
     voice_id: str | None = None,
     staging: bool = False,
+    feed_id: str | None = None,
 ) -> CreateJobResult:
     """Insert a new ``queued`` job for ``url``.
 
@@ -162,6 +193,10 @@ def create_job(
     Leaving the row in place also keeps the episode published if the
     reprocess job fails partway -- the prior audio stays live rather than
     vanishing from the feed.
+
+    ``feed_id`` places a new episode. An episode that already exists (or has an
+    in-flight job) in another feed raises ``FeedConflictError``; with ``feed_id``
+    None the job joins that feed, or the default feed when the URL is new.
     """
 
     episode_id = compute_episode_id(url)
@@ -169,6 +204,15 @@ def create_job(
 
     conn.execute("BEGIN IMMEDIATE")
     try:
+        current_feed = existing_feed_id(conn, episode_id)
+        if feed_id is None:
+            feed_id = current_feed
+        elif current_feed is not None and current_feed != feed_id:
+            owner = conn.execute(
+                "SELECT id, slug, title FROM feeds WHERE id = ?", (current_feed,)
+            ).fetchone()
+            conn.execute("ROLLBACK")
+            raise FeedConflictError(episode_id, owner["id"], owner["slug"], owner["title"])
         in_flight = get_job_by_episode_id(
             conn, episode_id, statuses=("staging", "queued", "processing")
         )
@@ -186,11 +230,19 @@ def create_job(
 
         conn.execute(
             "INSERT INTO jobs (id, url, episode_id, status, reprocess, voice_id, feed_id) "
-            "VALUES (?, ?, ?, ?, ?, ?, (SELECT id FROM feeds WHERE is_default = 1))",
-            (job_id, url, episode_id, "staging" if staging else "queued", int(reprocess), voice_id),
+            "VALUES (?, ?, ?, ?, ?, ?, COALESCE(?, (SELECT id FROM feeds WHERE is_default = 1)))",
+            (
+                job_id,
+                url,
+                episode_id,
+                "staging" if staging else "queued",
+                int(reprocess),
+                voice_id,
+                feed_id,
+            ),
         )
         conn.execute("COMMIT")
-    except DuplicateSubmissionError:
+    except (DuplicateSubmissionError, FeedConflictError):
         raise
     except Exception:
         with suppress(sqlite3.OperationalError):

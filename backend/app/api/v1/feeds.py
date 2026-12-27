@@ -1,0 +1,301 @@
+"""``/api/v1/feeds`` -- manage feeds, their keys, and the host rules that assign them.
+
+A feed stores NULL for an inheritable field it does not override and the default
+feed's value shows through; a field sent as JSON ``null`` in PATCH returns to
+inherit. Admin session + CSRF come from the router-level ``require_admin`` gate.
+The feed key never appears here except through the per-feed auth routes.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from typing import Annotated, Any
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.api.deps import get_conn
+from app.api.v1.auth import _LOGIN_LIMITER
+from app.api.v1.feed import FeedRecreateResponse, recreate_feed, require_confirm
+from app.api.v1.feed_auth import (
+    FeedAuthStatus,
+    FeedAuthToggle,
+    auth_status,
+    regenerate_key,
+    set_enabled,
+)
+from app.api.v1.feed_ref import FeedRef, feed_settings, require_feed, to_ref
+from app.config import Settings, get_settings
+from app.services import episodes, feed, feed_revision, feeds
+
+router = APIRouter(tags=["feeds"])
+
+
+class FeedOut(BaseModel):
+    id: str
+    slug: str
+    is_default: bool
+    title: str
+    description: str
+    author: str
+    email: str
+    language: str
+    category: str
+    artwork_url: str
+    explicit: bool
+    auth_enabled: bool
+    retention_days: int
+    inherited: list[str] = Field(description="Fields currently following the default feed.")
+    episode_count: int
+    feed_url: str = Field(description="Subscribe URL; carries the key when auth is on.")
+    created_at: str
+
+
+class FeedCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: str = Field(min_length=1, max_length=200)
+    description: str | None = None
+    author: str | None = None
+    email: str | None = None
+    language: str | None = None
+    category: str | None = None
+    artwork_url: str | None = None
+    explicit: bool | None = None
+    auth_enabled: bool | None = None
+    retention_days: int | None = None
+
+
+class FeedPatch(BaseModel):
+    """A field sent as ``null`` returns to inherit; an absent field is unchanged."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    description: str | None = None
+    author: str | None = None
+    email: str | None = None
+    language: str | None = None
+    category: str | None = None
+    artwork_url: str | None = None
+    explicit: bool | None = None
+    auth_enabled: bool | None = None
+    retention_days: int | None = None
+
+
+class FeedRuleIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    host: str = Field(min_length=1, max_length=253)
+    feed: str = Field(min_length=1, max_length=64, description="Feed id or slug.")
+
+
+class FeedRuleOut(BaseModel):
+    host: str
+    feed: FeedRef
+
+
+class FeedRules(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    rules: list[FeedRuleIn]
+
+
+class FeedRulesOut(BaseModel):
+    rules: list[FeedRuleOut]
+
+
+def _feed_out(
+    conn: sqlite3.Connection, settings: Settings, row: feeds.Feed, counts: dict[str, int]
+) -> FeedOut:
+    resolved = feeds.effective(row, feeds.get_default(conn))
+    current = feed_settings(conn, settings, row)
+    key = current.FEED_AUTH_KEY if current.FEED_AUTH_ENABLED else None
+    return FeedOut(
+        id=row.id,
+        slug=row.slug,
+        is_default=row.is_default,
+        title=row.title,
+        description=str(resolved.description),
+        author=str(resolved.author),
+        email=str(resolved.email),
+        language=str(resolved.language),
+        category=str(resolved.category),
+        artwork_url=str(resolved.artwork_url),
+        explicit=bool(resolved.explicit),
+        auth_enabled=bool(resolved.auth_enabled),
+        retention_days=int(resolved.retention_days or 0),
+        inherited=[]
+        if row.is_default
+        else [f for f in feeds.INHERITABLE if getattr(row, f) is None],
+        episode_count=counts.get(row.id, 0),
+        feed_url=feed.self_feed_url(current, key or None),
+        created_at=row.created_at,
+    )
+
+
+def _guard_feed_errors(exc: feeds.SlugConflictError | feeds.InvalidFeedValueError) -> HTTPException:
+    status = 409 if isinstance(exc, feeds.SlugConflictError) else 400
+    return HTTPException(status_code=status, detail=str(exc))
+
+
+@router.get("/feeds", response_model=list[FeedOut], summary="List feeds, default first")
+async def list_feeds(
+    conn: Annotated[sqlite3.Connection, Depends(get_conn)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> list[FeedOut]:
+    counts = episodes.published_counts_by_feed(conn)
+    return [_feed_out(conn, settings, row, counts) for row in feeds.list_feeds(conn)]
+
+
+@router.post("/feeds", status_code=201, response_model=FeedOut, summary="Create a feed")
+async def create_feed(
+    body: FeedCreate,
+    conn: Annotated[sqlite3.Connection, Depends(get_conn)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> FeedOut:
+    fields = body.model_dump(exclude={"title"}, exclude_none=True)
+    try:
+        created = feeds.create(conn, settings, title=body.title, **fields)
+    except (feeds.SlugConflictError, feeds.InvalidFeedValueError) as exc:
+        raise _guard_feed_errors(exc) from exc
+    return _feed_out(conn, settings, created, {})
+
+
+@router.get("/feeds/{feed_id}", response_model=FeedOut, summary="Read one feed")
+async def get_feed(
+    feed_id: str,
+    conn: Annotated[sqlite3.Connection, Depends(get_conn)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> FeedOut:
+    row = require_feed(conn, feed_id)
+    return _feed_out(conn, settings, row, episodes.published_counts_by_feed(conn))
+
+
+@router.patch("/feeds/{feed_id}", response_model=FeedOut, summary="Update a feed")
+async def patch_feed(
+    feed_id: str,
+    body: FeedPatch,
+    conn: Annotated[sqlite3.Connection, Depends(get_conn)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> FeedOut:
+    row = require_feed(conn, feed_id)
+    changes: dict[str, Any] = {name: getattr(body, name) for name in body.model_fields_set}
+    if "title" in changes and changes["title"] is None:
+        raise HTTPException(status_code=400, detail="title cannot be reset; send a new title")
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        updated = feeds.update(conn, row.id, changes)
+        if updated.slug != row.slug:
+            # The feed URL changed, so subscribers see a new feed: rotate the channel guid.
+            feeds.rotate_guids(conn, updated, settings.BASE_URL)
+        if changes:
+            feed_revision.bump(conn, updated.id, feed_settings(conn, settings, updated))
+            if updated.is_default:
+                feed_revision.bump_all(conn, skip=updated.id)
+        conn.commit()
+    except (feeds.SlugConflictError, feeds.InvalidFeedValueError) as exc:
+        conn.rollback()
+        raise _guard_feed_errors(exc) from exc
+    except Exception:
+        conn.rollback()
+        raise
+    return _feed_out(conn, settings, updated, episodes.published_counts_by_feed(conn))
+
+
+@router.delete("/feeds/{feed_id}", status_code=204, summary="Delete a feed and its episodes")
+async def delete_feed(
+    feed_id: str,
+    conn: Annotated[sqlite3.Connection, Depends(get_conn)],
+    settings: Annotated[Settings, Depends(get_settings)],
+    confirm: Annotated[
+        bool, Query(description="Must be true to acknowledge the destructive action.")
+    ] = False,
+) -> None:
+    if not confirm:
+        raise HTTPException(
+            status_code=400,
+            detail="confirm=true is required to acknowledge the destructive action",
+        )
+    row = require_feed(conn, feed_id)
+    try:
+        feeds.delete(conn, settings, row.id)
+    except feeds.DefaultFeedError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except feeds.FeedBusyError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.post(
+    "/feeds/{feed_id}/recreate",
+    response_model=FeedRecreateResponse,
+    summary="Rotate one feed's podcast:guid and episode GUIDs",
+)
+async def recreate_one_feed(
+    feed_id: str,
+    conn: Annotated[sqlite3.Connection, Depends(get_conn)],
+    settings: Annotated[Settings, Depends(get_settings)],
+    confirm: Annotated[
+        bool, Query(description="Must be true to acknowledge the disruptive action.")
+    ] = False,
+) -> FeedRecreateResponse:
+    require_confirm(confirm)
+    return recreate_feed(conn, settings, require_feed(conn, feed_id).id)
+
+
+@router.get("/feeds/{feed_id}/auth", response_model=FeedAuthStatus)
+async def get_auth(
+    feed_id: str,
+    conn: Annotated[sqlite3.Connection, Depends(get_conn)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> FeedAuthStatus:
+    return auth_status(conn, settings, require_feed(conn, feed_id))
+
+
+@router.put("/feeds/{feed_id}/auth", response_model=FeedAuthStatus)
+async def put_auth(
+    feed_id: str,
+    body: FeedAuthToggle,
+    conn: Annotated[sqlite3.Connection, Depends(get_conn)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> FeedAuthStatus:
+    return set_enabled(conn, settings, require_feed(conn, feed_id).id, body.enabled)
+
+
+@router.post("/feeds/{feed_id}/auth/regenerate", response_model=FeedAuthStatus)
+@_LOGIN_LIMITER.limit("3/hour")
+async def regenerate_auth(
+    request: Request,
+    feed_id: str,
+    conn: Annotated[sqlite3.Connection, Depends(get_conn)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> FeedAuthStatus:
+    return regenerate_key(conn, settings, require_feed(conn, feed_id).id)
+
+
+def _rules_out(conn: sqlite3.Connection) -> FeedRulesOut:
+    by_id = {row.id: row for row in feeds.list_feeds(conn)}
+    return FeedRulesOut(
+        rules=[
+            FeedRuleOut(host=host, feed=to_ref(by_id[feed_id]))
+            for host, feed_id in feeds.host_rules(conn)
+        ]
+    )
+
+
+@router.get("/feed-rules", response_model=FeedRulesOut, summary="Host-to-feed assignment rules")
+async def get_feed_rules(conn: Annotated[sqlite3.Connection, Depends(get_conn)]) -> FeedRulesOut:
+    return _rules_out(conn)
+
+
+@router.put("/feed-rules", response_model=FeedRulesOut, summary="Replace the host rules")
+async def put_feed_rules(
+    body: FeedRules, conn: Annotated[sqlite3.Connection, Depends(get_conn)]
+) -> FeedRulesOut:
+    try:
+        feeds.replace_host_rules(conn, [(rule.host, rule.feed) for rule in body.rules])
+    except feeds.UnknownFeedError as exc:
+        raise HTTPException(status_code=400, detail=f"unknown feed {exc.ref!r}") from exc
+    except feeds.InvalidFeedValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return _rules_out(conn)

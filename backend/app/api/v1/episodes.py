@@ -23,11 +23,12 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.api.deps import get_conn
+from app.api.v1.feed_ref import FeedRef, refs_by_id, require_feed
 from app.config import Settings, get_settings
 from app.core import database
 from app.core.paths import file_size_or_zero, media_dir
 from app.services import episodes as episodes_service
-from app.services import feed_revision, pipeline, runtime_settings, transcript
+from app.services import feed_revision, feeds, pipeline, runtime_settings, transcript
 from app.services.retention import _remove_path
 
 logger = logging.getLogger("app.api.episodes")
@@ -67,6 +68,7 @@ class EpisodeListItem(BaseModel):
     # Book-chapter episodes only; NULL for everything else.
     season_number: int | None = None
     episode_number: int | None = None
+    feed: FeedRef | None = None
 
 
 @router.get(
@@ -79,11 +81,16 @@ async def list_episodes(
     page: Annotated[int, Query(ge=1)] = 1,
     per_page: Annotated[int, Query(ge=1, le=500)] = 25,
     q: Annotated[str | None, Query(max_length=200)] = None,
+    feed: Annotated[
+        str | None, Query(max_length=64, description="Only this feed (id or slug).")
+    ] = None,
 ) -> list[EpisodeListItem]:
-    total = episodes_service.count_published(conn, q=q)
+    feed_id = require_feed(conn, feed).id if feed else None
+    total = episodes_service.count_published(conn, q=q, feed_id=feed_id)
     page_rows = episodes_service.list_published_page(
-        conn, limit=per_page, offset=(page - 1) * per_page, q=q
+        conn, limit=per_page, offset=(page - 1) * per_page, q=q, feed_id=feed_id
     )
+    feed_refs = refs_by_id(conn)
     with_text = episodes_service.ids_with_cleaned_text(conn, [ep.id for ep in page_rows])
     response.headers["X-Total-Count"] = str(total)
     return [
@@ -105,9 +112,48 @@ async def list_episodes(
             voice_label=ep.voice_label,
             season_number=ep.season_number,
             episode_number=ep.episode_number,
+            feed=feed_refs.get(ep.feed_id or ""),
         )
         for ep in page_rows
     ]
+
+
+class MoveEpisodeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    feed: str = Field(min_length=1, max_length=64, description="Target feed id or slug.")
+
+
+class MoveEpisodeResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    feed: FeedRef
+    moved_episode_ids: list[str] = Field(description="Every episode that moved (a book moves whole).")
+
+
+@router.patch("/episodes/{episode_id}", response_model=MoveEpisodeResponse)
+async def move_episode(
+    episode_id: str,
+    body: MoveEpisodeRequest,
+    conn: Annotated[sqlite3.Connection, Depends(get_conn)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> MoveEpisodeResponse:
+    """Move an episode to another feed; a book chapter moves its whole book.
+    GUIDs are unchanged, both feeds' revisions bump."""
+
+    if not _EPISODE_ID_RE.fullmatch(episode_id):
+        raise HTTPException(status_code=404, detail="episode not found")
+    target = require_feed(conn, body.feed)
+    with database.upload_staging_lock(settings.DATA_DIR, episode_id):
+        if episodes_service.get_by_id(conn, episode_id) is None:
+            raise HTTPException(status_code=404, detail="episode not found")
+        moved = feeds.move_episode(conn, episode_id, target.id)
+    return MoveEpisodeResponse(
+        id=episode_id,
+        feed=FeedRef(id=target.id, slug=target.slug, title=target.title),
+        moved_episode_ids=moved,
+    )
 
 
 class DeleteEpisodeResponse(BaseModel):

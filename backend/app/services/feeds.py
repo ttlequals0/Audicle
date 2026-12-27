@@ -17,9 +17,19 @@ import sqlite3
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Any
+from urllib.parse import urlsplit
 
 from app.config import RUNTIME_SETTING_BOUNDS, Settings, get_settings
-from app.services import books, feed_auth, retention, settings_store, slug
+from app.services import (
+    books,
+    feed_auth,
+    feed_revision,
+    jobs,
+    retention,
+    settings_store,
+    slug,
+    source_fallbacks_store,
+)
 
 # Settings key -> feeds column, for every feed-backed field except the auth key.
 SETTING_FIELDS: dict[str, str] = {
@@ -67,6 +77,14 @@ class SlugConflictError(Exception):
 
 class InvalidFeedValueError(ValueError):
     """A feed field value outside what the column accepts."""
+
+
+class UnknownFeedError(LookupError):
+    """A feed reference (id or slug) that matches no feed."""
+
+    def __init__(self, ref: str) -> None:
+        super().__init__(f"unknown feed {ref!r}")
+        self.ref = ref
 
 
 class DefaultFeedError(Exception):
@@ -168,15 +186,32 @@ def list_feeds(conn: sqlite3.Connection) -> list[Feed]:
     return [_row_to_feed(row) for row in rows]
 
 
+def _with_env_auth(default: Feed) -> Feed:
+    """The default feed with its unset auth fields taken from the environment.
+
+    ``auth_enabled`` NULL and ``auth_key`` '' mean "no operator override", so
+    ``FEED_AUTH_ENABLED``/``FEED_AUTH_KEY`` from the environment still apply.
+    This is the one place that fallback is resolved.
+    """
+
+    env = get_settings()
+    return replace(
+        default,
+        auth_enabled=env.FEED_AUTH_ENABLED if default.auth_enabled is None else default.auth_enabled,
+        auth_key=default.auth_key or env.FEED_AUTH_KEY or "",
+    )
+
+
 def effective(feed: Feed, default: Feed) -> Feed:
     """``feed`` with every inherited (NULL) field filled from the default feed."""
 
+    resolved_default = _with_env_auth(default)
     if feed.is_default:
-        return feed
+        return resolved_default
     return replace(
         feed,
         **{
-            field: getattr(default, field)
+            field: getattr(resolved_default, field)
             for field in INHERITABLE
             if getattr(feed, field) is None
         },
@@ -186,12 +221,12 @@ def effective(feed: Feed, default: Feed) -> Feed:
 def as_settings(base: Settings, feed: Feed, default: Feed) -> Settings:
     """``base`` with the feed's effective values as ``FEED_*``/``RETENTION_DAYS``.
 
-    ``FEED_AUTH_KEY`` is the feed's own stored key whether auth is on or off,
-    which is what the fingerprint reads.
+    ``FEED_AUTH_KEY`` is the feed's own key (the default feed's falls back to
+    the environment) whether auth is on or off, which is what the fingerprint reads.
     """
 
     resolved = effective(feed, default)
-    update: dict[str, Any] = {AUTH_KEY_SETTING: feed.auth_key}
+    update: dict[str, Any] = {AUTH_KEY_SETTING: resolved.auth_key}
     for key, column in SETTING_FIELDS.items():
         value = getattr(resolved, column)
         if value is not None:
@@ -264,7 +299,8 @@ def create(conn: sqlite3.Connection, settings: Settings, *, title: str, **fields
 
 def update(conn: sqlite3.Connection, feed_id: str, changes: dict[str, Any]) -> Feed:
     """Apply ``changes``; ``None`` returns a field to inherit (on the default feed,
-    to the environment default, since that feed has nothing to inherit from)."""
+    to the environment default, since that feed has nothing to inherit from;
+    ``auth_enabled`` stays NULL there and is resolved against the environment on read)."""
 
     feed = get(conn, feed_id)
     if feed is None:
@@ -280,7 +316,7 @@ def update(conn: sqlite3.Connection, feed_id: str, changes: dict[str, Any]) -> F
             assignments["title"] = _clean_title(value)
             assignments["slug"] = slug.feed_slug(assignments["title"])
             continue
-        if value is None and feed.is_default:
+        if value is None and feed.is_default and field != "auth_enabled":
             value = getattr(get_settings(), _FIELD_SETTINGS[field])
         assignments[field] = _clean_field(field, value)
     if "slug" in assignments:
@@ -363,3 +399,124 @@ def delete(conn: sqlite3.Connection, settings: Settings, feed_id: str) -> None:
         if conn.in_transaction:
             conn.execute("ROLLBACK")
         raise
+
+
+def host_rules(conn: sqlite3.Connection) -> list[tuple[str, str]]:
+    """Every ``(host, feed_id)`` rule, sorted by host."""
+
+    rows = conn.execute("SELECT host, feed_id FROM feed_host_rules ORDER BY host").fetchall()
+    return [(row["host"], row["feed_id"]) for row in rows]
+
+
+def replace_host_rules(conn: sqlite3.Connection, rules: list[tuple[str, str]]) -> None:
+    """Replace every rule with ``rules``, a list of ``(host, feed id or slug)``.
+
+    Atomic: an invalid host, a duplicate host or an unknown feed leaves the stored
+    rules untouched. Rules never move existing episodes."""
+
+    resolved: dict[str, str] = {}
+    for raw_host, ref in rules:
+        try:
+            host = source_fallbacks_store.validate_host(raw_host)
+        except ValueError as exc:
+            raise InvalidFeedValueError(str(exc)) from exc
+        if host in resolved:
+            raise InvalidFeedValueError(f"duplicate host rule for {host}")
+        feed = get_by_ref(conn, ref)
+        if feed is None:
+            raise UnknownFeedError(ref)
+        resolved[host] = feed.id
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        conn.execute("DELETE FROM feed_host_rules")
+        conn.executemany(
+            "INSERT INTO feed_host_rules (host, feed_id) VALUES (?, ?)", list(resolved.items())
+        )
+        conn.execute("COMMIT")
+    except Exception:
+        if conn.in_transaction:
+            conn.execute("ROLLBACK")
+        raise
+
+
+def match_host(conn: sqlite3.Connection, url: str) -> Feed | None:
+    """The feed of the rule whose host equals the URL's host or is a parent
+    domain of it; the longest such host wins. Non-http(s) sources never match."""
+
+    parts = urlsplit(url)
+    host = (parts.hostname or "").lower() if parts.scheme in ("http", "https") else ""
+    if not host:
+        return None
+    best: tuple[str, str] | None = None
+    for rule_host, feed_id in host_rules(conn):
+        if (host == rule_host or host.endswith("." + rule_host)) and (
+            best is None or len(rule_host) > len(best[0])
+        ):
+            best = (rule_host, feed_id)
+    return None if best is None else get(conn, best[1])
+
+
+def resolve_for_submit(conn: sqlite3.Connection, *, explicit_ref: str | None, url: str) -> Feed:
+    """The feed a submission lands in: an explicit ref, else the feed the URL's
+    episode (or in-flight job) already belongs to, else a host rule, else the
+    default. A rule never moves an existing episode."""
+
+    if explicit_ref:
+        feed = get_by_ref(conn, explicit_ref)
+        if feed is None:
+            raise UnknownFeedError(explicit_ref)
+        return feed
+    existing = jobs.existing_feed_id(conn, jobs.compute_episode_id(url))
+    if existing is not None and (feed := get(conn, existing)) is not None:
+        return feed
+    return match_host(conn, url) or get_default(conn)
+
+
+def move_episode(conn: sqlite3.Connection, episode_id: str, feed_id: str) -> list[str]:
+    """Move an episode, or the whole book when it is a chapter, to ``feed_id``.
+
+    GUIDs are untouched. Every feed the rows leave and the target feed bump.
+    Returns the ids of every episode that moved."""
+
+    if get(conn, feed_id) is None:
+        raise UnknownFeedError(feed_id)
+    if not jobs.episode_exists(conn, episode_id):
+        raise LookupError(f"unknown episode {episode_id}")
+    chapter = books.chapter_for_episode(conn, episode_id)
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        if chapter is not None:
+            book = chapter[0]
+            ids = [
+                row["episode_id"]
+                for row in conn.execute(
+                    "SELECT episode_id FROM book_chapters WHERE book_id = ?", (book.id,)
+                )
+            ]
+            conn.execute("UPDATE books SET feed_id = ? WHERE id = ?", (feed_id, book.id))
+            touched = {book.feed_id}
+        else:
+            ids = [episode_id]
+            touched = set()
+        placeholders = ",".join("?" for _ in ids)
+        touched |= {
+            row["feed_id"]
+            for row in conn.execute(
+                f"SELECT DISTINCT feed_id FROM episodes WHERE id IN ({placeholders})", ids
+            )
+        }
+        conn.execute(f"UPDATE episodes SET feed_id = ? WHERE id IN ({placeholders})", [feed_id, *ids])
+        # An in-flight job would otherwise create or refresh the episode in the old feed.
+        conn.execute(
+            f"UPDATE jobs SET feed_id = ? WHERE episode_id IN ({placeholders}) "
+            "AND status IN ('staging', 'queued', 'processing')",
+            [feed_id, *ids],
+        )
+        for touched_id in (touched | {feed_id}) - {None}:
+            feed_revision.bump(conn, touched_id)
+        conn.execute("COMMIT")
+    except Exception:
+        if conn.in_transaction:
+            conn.execute("ROLLBACK")
+        raise
+    return ids
