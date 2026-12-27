@@ -4,7 +4,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
 import CulvertSettings from "./CulvertSettings";
 import { ApiError } from "../lib/api";
-import { STATE_TEXT, lastErrorText, stateText, type Culvert, type CulvertState } from "../lib/culvert";
+import {
+  CULVERT_ACCEPTABLE_USE_URL,
+  CULVERT_DOCS_URL,
+  CULVERT_PRIVACY_URL,
+  STATE_TEXT,
+  lastErrorText,
+  stateText,
+  type Culvert,
+  type CulvertState,
+} from "../lib/culvert";
 import { renderWithClient } from "../test/feedFixtures";
 
 const { apiMock } = vi.hoisted(() => ({ apiMock: vi.fn() }));
@@ -84,11 +93,53 @@ describe("Culvert settings", () => {
     const user = userEvent.setup();
     renderWithClient(<CulvertSettings />);
     await user.click(await screen.findByRole("switch", { name: "Use Culvert" }));
-    expect(screen.getByText(/turns feed keys on for every feed/i)).toBeInTheDocument();
-    expect(screen.getByText(/relay operator can see/i)).toBeInTheDocument();
+    expect(screen.getByText("Turn on Culvert?")).toBeInTheDocument();
+    expect(screen.getByText(/feed keys will be turned on/i)).toBeInTheDocument();
     expect(puts()).toHaveLength(0);
     await user.click(screen.getByRole("button", { name: "Turn on Culvert" }));
     await waitFor(() => expect(puts()).toEqual([{ path: "/api/v1/culvert", body: { enabled: true } }]));
+  });
+
+  it("shows the pre-enable notice with its bullets and both policy links", async () => {
+    const user = userEvent.setup();
+    renderWithClient(<CulvertSettings />);
+    await user.click(await screen.findByRole("switch", { name: "Use Culvert" }));
+    expect(screen.getByText("Your feed address becomes public through the Culvert relay.")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /Your feeds and audio pass through the relay to reach your podcast app\. The official relay keeps no copy and no record of what you listen to\./
+      )
+    ).toBeInTheDocument();
+    expect(screen.getByText(/This server must stay on/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "acceptable use policy" })).toHaveAttribute("href", CULVERT_ACCEPTABLE_USE_URL);
+    expect(screen.getByRole("link", { name: "privacy statement" })).toHaveAttribute("href", CULVERT_PRIVACY_URL);
+  });
+
+  it("shows the Culvert docs link and the intro", async () => {
+    renderWithClient(<CulvertSettings />);
+    const link = await screen.findByRole("link", { name: "Culvert docs" });
+    expect(link).toHaveAttribute("href", CULVERT_DOCS_URL);
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", "noreferrer");
+    expect(screen.getByText(/so this server needs no open port/)).toBeInTheDocument();
+  });
+
+  it("switches the relay sentence on whether the server is the default", async () => {
+    current = culvert({ server_url: "https://other.example.com" });
+    const user = userEvent.setup();
+    renderWithClient(<CulvertSettings />);
+    await user.click(await screen.findByRole("switch", { name: "Use Culvert" }));
+    expect(screen.getByText(/run by someone else, and its operator decides what it keeps/)).toBeInTheDocument();
+    expect(screen.queryByText(/official relay keeps no copy/)).not.toBeInTheDocument();
+  });
+
+  it("shows the feed key bullet only while the default feed has no key requirement", async () => {
+    current = culvert({ feed_auth_enabled: true });
+    const user = userEvent.setup();
+    renderWithClient(<CulvertSettings />);
+    await user.click(await screen.findByRole("switch", { name: "Use Culvert" }));
+    expect(screen.getByText("Turn on Culvert?")).toBeInTheDocument();
+    expect(screen.queryByText(/feed keys will be turned on/i)).not.toBeInTheDocument();
   });
 
   it("cancels the disclosure without a request", async () => {
@@ -144,7 +195,7 @@ describe("Culvert settings", () => {
     const field = await screen.findByLabelText("Relay server");
     fireEvent.change(field, { target: { value: "https://other.example.com" } });
     await user.click(screen.getByRole("button", { name: "Save server" }));
-    expect(screen.getByRole("alert")).toHaveTextContent(/every remote URL changes and listeners must subscribe again/i);
+    expect(screen.getByRole("alert")).toHaveTextContent(/every remote feed URL changes/i);
     expect(puts()).toHaveLength(0);
     await user.click(screen.getByRole("button", { name: "Change server" }));
     await waitFor(() =>
@@ -171,7 +222,7 @@ describe("Culvert settings", () => {
     const field = await screen.findByLabelText("Relay server");
     fireEvent.change(field, { target: { value: "https://other.example.com" } });
     await user.click(screen.getByRole("button", { name: "Save server" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(/every remote URL changes and listeners must subscribe again/i);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/every remote feed URL changes/i);
     await user.click(screen.getByRole("button", { name: "Change server" }));
     await waitFor(() =>
       expect(puts().at(-1)).toEqual({ path: "/api/v1/culvert", body: { server_url: "https://other.example.com", confirm: true } })

@@ -81,11 +81,11 @@ Apps that read season tags can group a book's chapters and order them by episode
 
 ## Authenticated feeds
 
-The feed is open by default: anyone with the URL can read it. Turning on "Require a key" for a feed, in Settings > Publishing > Feeds, puts a 64-hex key on every feed and media URL: `?key=<key>` on the RSS, MP3, transcript, chapters, and text URLs, and `/media/<id>-v<generation>-<key>.jpg` for artwork. Podcast apps can drop query strings from image URLs, so artwork carries both tokens in the path. With the toggle on, a request without a valid key gets a 401. Protected responses use `Cache-Control: private, no-store`, so a shared cache cannot keep serving a revoked key.
+The feed is open by default: anyone with the URL can read it. Turning on "Require a key" for a feed, in Settings > Publishing > Feeds, puts a 64-hex key on every feed and media URL. The RSS, MP3, transcript, chapters, and text URLs take `?key=<key>`, and artwork uses `/media/<id>-v<generation>-<key>.jpg`. Podcast apps can drop query strings from image URLs, so artwork carries both tokens in the path. With the toggle on, a request without a valid key gets a 401. Protected responses use `Cache-Control: private, no-store`, so a shared cache cannot keep serving a revoked key.
 
 The Feed page shows the subscribe URL with the key included. Regenerating the key changes every protected URL, so existing subscriptions need the new feed URL. Disabling authentication removes the key from generated URLs. The same controls sit behind `GET`/`POST /api/v1/feed-auth` and `POST /api/v1/feed-auth/regenerate`. Regeneration returns 409 while authentication is off and is rate limited to 3 per hour. Re-enabling reuses the stored key.
 
-With [Culvert](culvert.md) on, every feed requires a key and the switch cannot be turned off. Each feed then also has a Remote URL beside the Local one, each with Copy and QR.
+With [Culvert](culvert.md) (Beta) on, every feed requires a key and the switch cannot be turned off. A relayed request needs the feed's key, and the relay operator and Cloudflare can see it in transit. Each feed then also has a Remote URL beside the Local one, each with Copy and QR.
 
 ## Feed artwork
 
