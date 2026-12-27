@@ -77,6 +77,7 @@ beforeEach(() => {
     if (path.startsWith("/api/v1/jobs")) return Promise.resolve([]);
     if (path === "/health/live") return Promise.resolve({ version: "test", uptime_seconds: 0 });
     if (path === "/api/v1/reference/slots" || path === "/api/v1/feeds") return Promise.resolve([]);
+    if (path === "/api/v1/feed-rules") return Promise.resolve({ rules: [] });
     return Promise.resolve({});
   });
 });
@@ -117,6 +118,8 @@ describe("SettingsRoute saves", () => {
       if (path === "/api/v1/settings/ocr/languages") return Promise.resolve({ languages: ["en"], default: "en" });
       if (path === "/api/v1/tts/models") return Promise.resolve({ active: null, models: [] });
       if (path.startsWith("/api/v1/jobs")) return Promise.resolve([]);
+      if (path === "/api/v1/feeds") return Promise.resolve([]);
+      if (path === "/api/v1/feed-rules") return Promise.resolve({ rules: [] });
       return Promise.resolve({});
     });
     renderSettings();
@@ -167,6 +170,8 @@ describe("SettingsRoute saves", () => {
       if (path === "/api/v1/settings/ocr/languages") return Promise.resolve({ languages: ["en"], default: "en" });
       if (path === "/api/v1/tts/models") return Promise.resolve({ active: null, models: [] });
       if (path.startsWith("/api/v1/jobs")) return Promise.resolve([]);
+      if (path === "/api/v1/feeds") return Promise.resolve([]);
+      if (path === "/api/v1/feed-rules") return Promise.resolve({ rules: [] });
       return Promise.resolve({});
     });
     renderSettings();

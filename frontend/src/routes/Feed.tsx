@@ -426,7 +426,7 @@ export default function Feed() {
                 title={ep.title ?? ep.source_filename ?? sourceDomain(ep.original_url)}
                 currentFeedId={ep.feed?.id}
                 feeds={feeds}
-                isChapter={ep.source_type === "upload" && ep.original_url.includes("#chapter=")}
+                isChapter={ep.book_id != null}
                 pending={moveM.isPending}
                 error={moveError}
                 onMove={(feed) => moveM.mutate({ id: ep.id, feed })}

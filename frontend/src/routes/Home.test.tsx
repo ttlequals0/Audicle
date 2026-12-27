@@ -46,6 +46,8 @@ beforeEach(() => {
     }
     if (path.startsWith("/api/v1/jobs")) return Promise.resolve([]);
     if (path === "/api/v1/books") return Promise.resolve([]);
+    if (path === "/api/v1/feeds") return Promise.resolve([]);
+    if (path === "/api/v1/feed-rules") return Promise.resolve({ rules: [] });
     return Promise.resolve({});
   });
   postFormMock.mockResolvedValue({ job_id: "j", episode_id: "e", chapters_detected: null });
@@ -177,6 +179,8 @@ describe("Home job rows", () => {
         booksFetches += 1;
         return Promise.resolve([]);
       }
+      if (path === "/api/v1/feeds") return Promise.resolve([]);
+      if (path === "/api/v1/feed-rules") return Promise.resolve({ rules: [] });
       return Promise.resolve({});
     });
   }
@@ -255,6 +259,8 @@ describe("Home book responses", () => {
         return Promise.resolve([book]);
       }
       if (path === "/api/v1/books/nb") return Promise.resolve(book);
+      if (path === "/api/v1/feeds") return Promise.resolve([]);
+      if (path === "/api/v1/feed-rules") return Promise.resolve({ rules: [] });
       return Promise.resolve({});
     });
   });

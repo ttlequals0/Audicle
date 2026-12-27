@@ -33,6 +33,7 @@ const episode = (id: string, title: string, feed: ReturnType<typeof ref>, over =
   source_type: "url",
   source_filename: null,
   voice_label: null,
+  book_id: null,
   feed,
   ...over,
 });
@@ -161,6 +162,7 @@ describe("Feed page with several feeds", () => {
         source_type: "upload",
         source_filename: "book.epub",
         original_url: "upload://abc/book.epub#chapter=7",
+        book_id: "abc",
       }),
     ];
     const user = userEvent.setup();

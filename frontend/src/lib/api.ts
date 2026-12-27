@@ -226,6 +226,8 @@ export interface Episode {
   source_filename: string | null;
   // Which reference voice narrated the episode (0.31.x); null for older episodes.
   voice_label: string | null;
+  // Set for book-chapter episodes; null otherwise.
+  book_id: string | null;
   feed: FeedRef | null;
 }
 
