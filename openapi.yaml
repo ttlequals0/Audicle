@@ -4163,6 +4163,14 @@ components:
         cookies_unreadable:
           type: boolean
           title: Cookies Unreadable
+        invalid:
+          type: boolean
+          title: Invalid
+          default: false
+        invalid_reason:
+          type: string
+          title: Invalid Reason
+          default: ''
       type: object
       required:
       - id

@@ -58,6 +58,9 @@ class RuleOut(BaseModel):
     cookies: str
     # True when a key is loaded and cannot open the stored jar (wrong key or tampered).
     cookies_unreadable: bool
+    # True when the stored rule fails validation: extraction skips it, and a save that carries it is refused until it is fixed or removed.
+    invalid: bool = False
+    invalid_reason: str = ""
 
 
 class ProxyOut(BaseModel):

@@ -58,6 +58,8 @@ def test_put_round_trips_and_normalizes(client: TestClient) -> None:
             "custom_template": "",
             "cookies": "",
             "cookies_unreadable": False,
+            "invalid": False,
+            "invalid_reason": "",
         }
     ]
     assert got["rules"][0]["id"]

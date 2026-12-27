@@ -12,7 +12,9 @@ proxy can change without re-pinning every row. Built-in rules live in
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
+import logging
 import re
 import secrets
 import sqlite3
@@ -24,7 +26,10 @@ from app.core.masking import MASK_SENTINEL
 from app.services import secrets_crypto, settings_store
 from app.services.source_fallbacks import PROXY_KEYS, SourceFallback, build_registry
 
+logger = logging.getLogger("app.source_fallbacks_store")
+
 _KEY = secrets_crypto.SOURCE_FALLBACKS_KEY
+_invalid_warned: set[str] = set()
 _DEFAULT_PROXY = "googlebot"
 _DEFAULT_MIN_CHARS = 3000
 # A bare host after lowercasing: letters/digits/dots/hyphens only (no scheme, path,
@@ -61,7 +66,7 @@ def _normalize_rule(raw: dict[str, Any]) -> dict[str, str]:
         # "" -> use the global default (resolved by build_registry).
         "proxy": str(raw.get("proxy") or "").strip(),
         "custom_template": str(raw.get("custom_template", "")).strip(),
-        #         # Absent, null and the mask all mean "keep the stored jar"; only "" clears it.
+        # Absent, null and the mask all mean "keep the stored jar"; only "" clears it.
         "cookies": MASK_SENTINEL if cookies is None else str(cookies).strip(),
     }
 
@@ -134,13 +139,22 @@ def _validate(config: dict[str, Any]) -> dict[str, Any]:
     return {"default_proxy": default_proxy, "min_chars": min_chars, "rules": [_validate_rule(r) for r in rules_in]}
 
 
-def _warn_key(raw: dict[str, Any], index: int) -> str:
-    """One warning per rule, naming its host and never the value."""
-    return f"{_KEY} rule {raw.get('id') or index} ({str(raw.get('host', ''))[:80]})"
+def _warn_key(raw: dict[str, Any], sealed: str) -> str:
+    """One warning per jar, naming its host and never the value; the envelope's digest keeps the key stable when an id is assigned."""
+    digest = hashlib.sha256(sealed.encode()).hexdigest()[:12]
+    return f"{_KEY} rule for {str(raw.get('host', ''))[:80]} ({digest})"
 
 
-def _load(conn: sqlite3.Connection) -> dict[str, Any]:
-    """The config with readable jars decrypted; each rule says whether a jar is stored and whether the loaded key cannot open it."""
+def _warn_invalid(label: str, reason: str) -> None:
+    key = f"{label}: {reason}"
+    if key not in _invalid_warned:
+        _invalid_warned.add(key)
+        logger.warning("a stored site override is invalid and is skipped for extraction (%s): %s", label, reason)
+
+
+def _read(conn: sqlite3.Connection) -> dict[str, Any]:
+    """The config with readable jars decrypted. Each rule says whether a jar is stored and whether the loaded
+    key cannot open it; a rule that fails validation carries ``invalid_reason`` instead of failing the config."""
     blob = secrets_crypto.load_blob(conn)
     if blob is None:
         return _defaults()
@@ -148,22 +162,33 @@ def _load(conn: sqlite3.Connection) -> dict[str, Any]:
         default_proxy, min_chars = _validate_globals(blob)
         if not isinstance(blob.get("rules") or [], list):
             raise ValueError("rules must be a list")
-        rules = []
-        for index, raw in enumerate(secrets_crypto.blob_rules(blob)):
-            if not isinstance(raw, dict):
-                raise ValueError("each rule must be an object")
-            sealed = raw.get("cookies")
-            sealed = sealed if isinstance(sealed, str) else ""
-            plain = secrets_crypto.decode_secret(conn, sealed, _warn_key(raw, index))
-            rule: dict[str, Any] = _validate_rule({**raw, "cookies": plain or ""})
-            rule["cookies_stored"] = bool(sealed)
-            # With no key loaded a jar is merely locked, not unreadable.
-            rule["cookies_unreadable"] = bool(sealed) and plain is None and secrets_crypto.is_available()
-            rules.append(rule)
     except ValueError:
         # A corrupt stored blob must never break extraction.
         return _defaults()
+    rules = []
+    for index, raw in enumerate(secrets_crypto.blob_rules(blob)):
+        if not isinstance(raw, dict):
+            _warn_invalid(f"rule {index + 1}", "not an object")
+            continue
+        sealed = raw.get("cookies")
+        sealed = sealed if isinstance(sealed, str) else ""
+        plain = secrets_crypto.decode_secret(conn, sealed, _warn_key(raw, sealed))
+        try:
+            rule: dict[str, Any] = _validate_rule({**raw, "cookies": plain or ""})
+        except ValueError as exc:
+            rule = {**_normalize_rule({**raw, "cookies": ""}), "invalid_reason": str(exc)}
+            _warn_invalid(rule["host"] or f"rule {index + 1}", str(exc))
+        rule["cookies_stored"] = bool(sealed)
+        # With no key a jar is merely locked, not unreadable.
+        rule["cookies_unreadable"] = bool(sealed) and plain is None and secrets_crypto.is_available()
+        rules.append(rule)
     return {"default_proxy": default_proxy, "min_chars": min_chars, "rules": rules}
+
+
+def _load(conn: sqlite3.Connection) -> dict[str, Any]:
+    """What extraction uses: the valid rules only."""
+    config = _read(conn)
+    return {**config, "rules": [r for r in config["rules"] if not r.get("invalid_reason")]}
 
 
 def load(conn: sqlite3.Connection) -> dict[str, Any]:
@@ -197,11 +222,17 @@ def _ensure_ids(conn: sqlite3.Connection) -> None:
 
 
 def load_view(conn: sqlite3.Connection) -> dict[str, Any]:
-    """The config as the API returns it: ids stored, each jar masked and flagged unreadable only when a loaded key cannot open it."""
+    """The config as the API returns it: ids stored, each jar masked and flagged unreadable only when a loaded key cannot open it,
+    and an invalid stored rule kept in the list, flagged with its reason, so the editor can fix or remove it."""
     _ensure_ids(conn)
-    config = _load(conn)
+    config = _read(conn)
     rules = [
-        {**{k: v for k, v in rule.items() if k != "cookies_stored"}, "cookies": MASK_SENTINEL if rule["cookies_stored"] else ""}
+        {
+            **{k: v for k, v in rule.items() if k not in ("cookies_stored", "invalid_reason")},
+            "cookies": MASK_SENTINEL if rule["cookies_stored"] else "",
+            "invalid": bool(rule.get("invalid_reason")),
+            "invalid_reason": rule.get("invalid_reason", ""),
+        }
         for rule in config["rules"]
     ]
     return {**config, "rules": rules}
