@@ -263,13 +263,14 @@ Submitting the same URL to the same feed keeps the existing behaviour: 409 unles
 
 ## Site override rules
 
-`GET /source-fallbacks` returns `default_proxy`, `min_chars` and the `rules`. `PUT` replaces them. Each rule has `id`, `host`, `proxy`, `custom_template`, `cookies` and `cookies_unreadable`.
+`GET /source-fallbacks` returns `default_proxy`, `min_chars` and the `rules`. `PUT` replaces them. Each rule has `id`, `host`, `proxy`, `custom_template`, `cookies`, `cookies_unreadable`, `invalid` and `invalid_reason`.
 
 - `id` is a short hex string the server assigns when a rule is saved without one. It stays with the rule across saves, and no two rules in a config share one. Send it back on every save of an existing rule. Rules saved before ids existed get one on the first `GET`.
 - `cookies` is never returned in clear. It is the mask `********` when a jar is stored, otherwise an empty string. In a request, the mask, `null` or leaving the field out means unchanged, an empty string deletes the jar, and any other value is a new jar and needs an encryption key (`409` without one).
 - An unchanged jar stays with the stored rule that has the same `id`, even when rules are removed or reordered. It also stays with that rule's host. If the host differs from the stored one, the save returns `400` and stores nothing: send the cookies again, or an empty string. A host change with a new value or an empty string is fine.
 - A rule that is unchanged and has no `id`, or an `id` that is not stored, takes the one stored rule with its host when exactly one is left. Otherwise the save returns `400` (ambiguous cookie jar: resend the rule with its `id` or with the cookie value) and stores nothing. A rule with no stored host is new and has no jar.
-- `cookies_unreadable` is true only when an encryption key is loaded and cannot open the stored jar. With no key the jar is reported as stored and not flagged.
+- `cookies_unreadable` is true only when an encryption key is loaded and cannot open the stored jar. With no key the jar is reported as stored and not flagged. Send new cookies to replace an unreadable jar, or an empty string to delete it.
+- `invalid` is true for a stored rule that fails validation, and `invalid_reason` says why (otherwise `false` and an empty string). Extraction skips an invalid rule and keeps the rest. `GET` still returns it, and a `PUT` that includes it returns `400` with the reason and stores nothing. A `PUT` that leaves it out removes it.
 
 Errors use `{error, status, details?}`. `details.code` is a stable machine-readable value. `crypto_unavailable` is a `409` for any save that needs an encryption key when none exists. `relay_address_exists` is the `409` from `PUT /culvert` for a server change that would replace an existing address. The `error` text is for people and can change.
 
