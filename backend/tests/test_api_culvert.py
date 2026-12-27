@@ -402,3 +402,69 @@ def test_a_failed_settings_write_leaves_the_address_unchanged(env: Path, monkeyp
         with pytest.raises(RuntimeError):
             client.put(CULVERT, json={"server_url": "https://relay.example.test", "confirm": True})
         assert _ident() == before
+
+
+BAD_URL = "http://relay.example.test/path"
+
+
+def _bad_env_client(env: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
+    monkeypatch.setenv("CULVERT_SERVER_URL", BAD_URL)
+    get_settings.cache_clear()
+    return _client(env)
+
+
+def test_enabling_with_an_invalid_current_url_is_refused_and_the_app_keeps_serving(
+    env: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with _bad_env_client(env, monkeypatch) as client:
+        refused = client.put(CULVERT, json={"enabled": True})
+        assert refused.status_code == 400 and "https URL" in refused.json()["error"]
+        state = client.get(CULVERT)
+        assert state.status_code == 200 and state.json()["enabled"] is False
+        assert not identity.identity_exists(settings_db(get_settings()))
+        assert client.get("/health/live").status_code == 200
+
+
+def test_enabling_with_a_valid_url_in_the_same_request_stores_it(
+    env: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with _bad_env_client(env, monkeypatch) as client:
+        done = client.put(CULVERT, json={"enabled": True, "server_url": "https://relay.example.test"})
+        assert done.status_code == 200
+        assert done.json()["enabled"] is True and done.json()["server_url"] == "https://relay.example.test"
+
+
+def test_a_case_only_change_is_stored_without_reset_or_confirm(env: Path) -> None:
+    with _client(env) as client:
+        client.put(CULVERT, json={"server_url": "https://relay.example.test"})
+        _enable(client)
+        before = _ident()
+        done = client.put(CULVERT, json={"server_url": "https://RELAY.example.test"})
+        assert done.status_code == 200 and done.json()["server_url"] == "https://RELAY.example.test"
+        assert _ident() == before
+
+
+def test_the_backstop_rolls_back_a_state_the_app_cannot_load(
+    env: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.api.v1 import culvert as culvert_api
+
+    with _bad_env_client(env, monkeypatch) as client:
+        monkeypatch.setattr(culvert_api, "valid_setting_url", lambda value: True)
+        refused = client.put(CULVERT, json={"enabled": True})
+        assert refused.status_code == 400
+        assert client.get(CULVERT).json()["enabled"] is False
+        assert not identity.identity_exists(settings_db(get_settings()))
+
+
+def test_the_generic_settings_route_cannot_write_the_culvert_keys(env: Path) -> None:
+    with _client(env) as client:
+        for key, value in (("CULVERT_ENABLED", True), ("CULVERT_SERVER_URL", "https://relay.example.test")):
+            assert client.put(f"{API}/settings", json={key: value}).status_code == 400
+
+
+def test_an_enabled_environment_with_a_bad_url_fails_at_startup(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.config import Settings
+
+    with pytest.raises(ValueError, match="CULVERT_SERVER_URL must be an https URL"):
+        Settings(CULVERT_ENABLED=True, CULVERT_SERVER_URL=BAD_URL)

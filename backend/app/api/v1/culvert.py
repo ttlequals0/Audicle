@@ -14,7 +14,7 @@ from typing import Annotated, Any
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, ValidationError
 
 from app.api.deps import get_conn
 from app.api.v1.feed import require_confirm
@@ -29,6 +29,7 @@ logger = logging.getLogger("app.api.culvert")
 router = APIRouter(tags=["culvert"])
 
 _DEFAULT_PORTS = {"https": 443, "http": 80}
+_BAD_SERVER_URL = "server_url must be an https URL with a host and no path"
 
 _IDENTITY_MESSAGES = {
     identity.IdentityState.PARTIAL: (
@@ -101,15 +102,17 @@ async def put_culvert(
     conn: Annotated[sqlite3.Connection, Depends(get_conn)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> CulvertOut:
-    if body.server_url is not None and not valid_setting_url(body.server_url):
-        raise HTTPException(
-            status_code=400, detail="server_url must be an https URL with a host and no path"
-        )
     db = settings_db(settings)
     current = culvert_state(settings, db)
     enabled = current.enabled if body.enabled is None else body.enabled
     server_url = current.server_url if body.server_url is None else body.server_url
-    moved = not _same_server(server_url, current.server_url)
+    if (body.server_url is not None or enabled) and not valid_setting_url(server_url):
+        raise HTTPException(status_code=400, detail=_BAD_SERVER_URL)
+    current_valid = valid_setting_url(current.server_url)
+    moved = current_valid and not _same_server(server_url, current.server_url)
+    store_url = body.server_url is not None and (
+        body.server_url != current.server_url or not current_valid
+    )
 
     # One transaction: a failed settings write must not leave the address rotated.
     with db.settings_transaction() as txn:
@@ -129,11 +132,16 @@ async def put_culvert(
                 raise HTTPException(status_code=409, detail=_IDENTITY_MESSAGES[result.state])
         runtime_settings.apply(
             txn,
-            {"CULVERT_ENABLED": enabled, **({"CULVERT_SERVER_URL": server_url} if moved else {})},
+            {"CULVERT_ENABLED": enabled, **({"CULVERT_SERVER_URL": server_url} if store_url else {})},
             manage_transaction=False,
         )
         if enabled:
             feeds.apply_culvert_auth_rule(txn)
+        # Never commit a state the app cannot load.
+        try:
+            runtime_settings.validated_overlay(settings, runtime_settings.get_all(txn))
+        except ValidationError as exc:
+            raise HTTPException(status_code=400, detail=_BAD_SERVER_URL) from exc
     if enabled or moved or current.enabled:
         status.request_reconnect(db)
     logger.info("culvert updated", extra={"enabled": enabled, "relay_moved": moved})
