@@ -1,12 +1,19 @@
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
 import FeedsWidget from "./FeedsSettings";
 import { ApiError } from "../lib/api";
 import { feedRow, renderWithClient } from "../test/feedFixtures";
 
-const { apiMock, postFormMock } = vi.hoisted(() => ({ apiMock: vi.fn(), postFormMock: vi.fn() }));
+const { apiMock, postFormMock, authState } = vi.hoisted(() => ({
+  apiMock: vi.fn(),
+  postFormMock: vi.fn(),
+  authState: { status: { password_set: true } as { password_set: boolean } | null },
+}));
+
+vi.mock("../lib/auth", () => ({ useAuth: () => ({ status: authState.status }) }));
 
 vi.mock("../lib/api", async () => ({
   ...(await vi.importActual<typeof import("../lib/api")>("../lib/api")),
@@ -45,10 +52,16 @@ let auth: { enabled: boolean; key: string | null; keyed_feed_url: string | null 
 const calls = (method: string) =>
   apiMock.mock.calls.filter(([, init]) => (init as { method?: string } | undefined)?.method === method);
 
-const renderWidget = () => renderWithClient(<FeedsWidget />);
+const renderWidget = () =>
+  renderWithClient(
+    <MemoryRouter>
+      <FeedsWidget />
+    </MemoryRouter>
+  );
 
 beforeEach(() => {
   feeds = [defaultFeed, tech];
+  authState.status = { password_set: true };
   auth = { enabled: false, key: null, keyed_feed_url: null };
   apiMock.mockImplementation((path: string, init?: { method?: string; body?: string }) => {
     if (path === "/api/v1/feeds" && !init?.method) return Promise.resolve(feeds);
@@ -77,7 +90,34 @@ async function openFeed(user: ReturnType<typeof userEvent.setup>, title: string)
   await user.click(await screen.findByRole("button", { name: `Edit feed ${title}` }));
 }
 
+const WARNING = /Feed keys are on, but this install has no admin password/;
+
 describe("Feeds settings", () => {
+  it("warns when a feed requires a key and no password is set", async () => {
+    authState.status = { password_set: false };
+    feeds = [defaultFeed, { ...tech, auth_enabled: true }];
+    renderWidget();
+    expect(await screen.findByText(WARNING)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Set a password" })).toHaveAttribute(
+      "href",
+      "/settings?category=system"
+    );
+  });
+
+  it("does not warn when a password is set", async () => {
+    feeds = [defaultFeed, { ...tech, auth_enabled: true }];
+    renderWidget();
+    await screen.findByText("Tech Reads");
+    expect(screen.queryByText(WARNING)).not.toBeInTheDocument();
+  });
+
+  it("does not warn when no feed requires a key", async () => {
+    authState.status = { password_set: false };
+    renderWidget();
+    await screen.findByText("Tech Reads");
+    expect(screen.queryByText(WARNING)).not.toBeInTheDocument();
+  });
+
   it("lists feeds with counts and marks the default", async () => {
     renderWidget();
     expect(await screen.findByText("Tech Reads")).toBeInTheDocument();

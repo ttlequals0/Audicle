@@ -1,6 +1,8 @@
 import { Fragment, ReactNode, useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
 import { api, ArtworkSource, Feed, FeedAuthStatus, FeedPatch, postForm } from "../lib/api";
+import { useAuth } from "../lib/auth";
 import { useCulvert } from "../lib/culvert";
 import { feedAuthKey, useFeeds, useInvalidateFeedData } from "../lib/feeds";
 import { useCopy } from "../lib/useCopy";
@@ -71,6 +73,9 @@ export default function FeedsWidget() {
   const [openId, setOpenId] = useState<string | null>(null);
   const feeds = feedsQ.data ?? [];
   const defaultFeed = feeds.find((f) => f.is_default);
+  const { status } = useAuth();
+  const culvertOn = useCulvert().data?.enabled === true;
+  const keyOpen = status?.password_set === false && (culvertOn || feeds.some((f) => f.auth_enabled));
 
   return (
     <div className="space-y-3">
@@ -78,6 +83,18 @@ export default function FeedsWidget() {
         Each feed is its own podcast with its own address and access key. A feed uses the default
         feed's value for any field you leave unset.
       </p>
+      {keyOpen && (
+        <p
+          className="rounded border border-warning/50 bg-warning/10 text-warning text-sm px-3 py-2"
+          role="status"
+        >
+          Feed keys are on, but this install has no admin password. Anyone who can open this page
+          can read the keys.{" "}
+          <Link to="/settings?category=system" className="underline">
+            Set a password
+          </Link>
+        </p>
+      )}
       {feedsQ.isLoading && <p className="text-mute text-sm" role="status">Loading feeds...</p>}
       {feedsQ.isError && (
         <div className="text-danger text-sm" role="alert">
