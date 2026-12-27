@@ -311,6 +311,13 @@ class Settings(BaseSettings):
     AUDICLE_APP_LAUNCHER_SECRET: str = ""
     AUDICLE_MAC_APP: bool = False
 
+    # Writable locations that default to folders inside the installed package.
+    # Env-only. Empty keeps the packaged location (the Docker layout); the Mac app
+    # points them at a user folder because a signed bundle is read-only.
+    REFERENCE_DIR: Path | None = None
+    PROMPTS_DIR: Path | None = None
+    CORRECTIONS_DIR: Path | None = None
+
     # Cleanup prompt + pronunciation corrections.
     MAX_PROMPT_LENGTH_BYTES: int = 10240
     MAX_CORRECTIONS_ENTRIES: int = 500

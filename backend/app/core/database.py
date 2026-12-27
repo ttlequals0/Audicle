@@ -32,6 +32,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+from app.core import paths
 from app.services import lexicon
 
 logger = logging.getLogger("app.core.database")
@@ -422,7 +423,7 @@ def _legacy_corrections_path() -> Path:
     """Where the pre-0.12.0 bind-mounted pronunciation dictionary lives, read once
     by the import migration. A function (not a constant) so tests can patch it."""
 
-    return Path(__file__).parent.parent / "corrections" / "pronunciation.json"
+    return paths.corrections_dir() / "pronunciation.json"
 
 
 def _m011_import_corrections_to_db(conn: sqlite3.Connection) -> None:

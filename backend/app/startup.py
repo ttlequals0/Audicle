@@ -15,7 +15,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from app.config import Settings
-from app.core import database
+from app.core import database, paths
 from app.core.paths import default_artwork_path
 from app.services import runtime_settings, setup_token
 from app.utils.logging import apply_format, apply_level, setup_logging
@@ -149,9 +149,9 @@ def _seed_defaults(settings: Settings, logger: logging.Logger) -> None:
 
     defaults = _APP_DIR / "defaults"
     for src, dst in (
-        (defaults / "script.txt", _APP_DIR / "prompts" / "script.txt"),
-        (defaults / "summary.txt", _APP_DIR / "prompts" / "summary.txt"),
-        (defaults / "pronunciation.json", _APP_DIR / "corrections" / "pronunciation.json"),
+        (defaults / "script.txt", paths.prompts_dir() / "script.txt"),
+        (defaults / "summary.txt", paths.prompts_dir() / "summary.txt"),
+        (defaults / "pronunciation.json", paths.corrections_dir() / "pronunciation.json"),
         (_APP_DIR / "assets" / "default-artwork.jpg", default_artwork_path(settings)),
     ):
         _seed_if_missing(src, dst, logger)

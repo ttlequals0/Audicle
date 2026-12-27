@@ -18,6 +18,7 @@ import sqlite3
 from pathlib import Path
 
 from app.config import Settings
+from app.core import paths
 from app.services import runtime_settings, settings_store
 
 NUM_SLOTS = 5
@@ -25,9 +26,9 @@ _LABELS_KEY = "reference_slot_labels"
 
 
 def voices_dir() -> Path:
-    """``backend/app/reference/voices`` -- next to the legacy ``voice.wav``."""
+    """``<reference dir>/voices`` -- next to the legacy ``voice.wav``."""
 
-    return Path(__file__).resolve().parent.parent / "reference" / "voices"
+    return paths.reference_dir() / "voices"
 
 
 def slot_path(slot: int) -> Path:

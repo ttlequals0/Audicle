@@ -13,6 +13,7 @@ work lives under `[Unreleased]`.
 - `AUDICLE_APP_LAUNCHER_SECRET` and `AUDICLE_MAC_APP` for the Mac app, and an `is_mac_app` field on `GET /api/v1/auth/status`.
 - `TTS_VRAM_LIMIT_PERCENT` (default 90, 0 turns it off). When GPU memory use is at or above this share of the card after a chunk, the wrapper restarts before the next chunk, but only when use has also grown by at least 5 percent of the card since the wrapper started. The job waits for it and carries on. It is editable with the other wrapper memory limits in Settings.
 - The wrapper's chunk log and `/health` now report GPU memory: allocated, reserved, used and total, in MB.
+- `REFERENCE_DIR`, `PROMPTS_DIR` and `CORRECTIONS_DIR` set where Audicle keeps voice clips, cleanup prompts and the pronunciation file. They are for installs where the app folder is read-only, such as the Mac app. Empty keeps today's folders, so Docker installs need no change.
 
 ### Changed
 

@@ -221,6 +221,11 @@ The quality gates. WHISPER_BACKEND selects where ASR runs.
 | `LOG_FORMAT` | `json` | yes |
 | `DATA_DIR` | `/data` | env-only |
 | `MIGRATION_BACKUP_RETENTION_DAYS` | `30` | yes |
+| `REFERENCE_DIR` | `` | env-only |
+| `PROMPTS_DIR` | `` | env-only |
+| `CORRECTIONS_DIR` | `` | env-only |
+
+`REFERENCE_DIR`, `PROMPTS_DIR` and `CORRECTIONS_DIR` move the voice clips (`voices/slot1.wav` to `slot5.wav`), the cleanup prompts and the pronunciation file. Empty keeps the folders inside the app, which is what Docker uses. Set them when the app folder is read-only.
 
 ## Security
 

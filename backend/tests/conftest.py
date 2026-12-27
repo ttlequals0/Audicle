@@ -92,6 +92,8 @@ def _default_voice_slot(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None
     d = tmp_path / "_voice_slots"
     d.mkdir()
     (d / "slot1.wav").write_bytes(b"RIFFFAKEWAVE")
+    # Tests of the real resolver restore it from here.
+    monkeypatch.setattr(voices, "real_voices_dir", voices.voices_dir, raising=False)
     monkeypatch.setattr(voices, "voices_dir", lambda: d)
 
 

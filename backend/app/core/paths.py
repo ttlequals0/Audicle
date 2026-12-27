@@ -9,7 +9,23 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from app.config import Settings
+from app.config import Settings, get_settings
+
+APP_DIR = Path(__file__).resolve().parent.parent
+
+
+def reference_dir() -> Path:
+    """Voice clips live under ``<reference>/voices``; legacy ``voice.wav`` sits beside them."""
+
+    return get_settings().REFERENCE_DIR or APP_DIR / "reference"
+
+
+def prompts_dir() -> Path:
+    return get_settings().PROMPTS_DIR or APP_DIR / "prompts"
+
+
+def corrections_dir() -> Path:
+    return get_settings().CORRECTIONS_DIR or APP_DIR / "corrections"
 
 
 def media_dir(settings: Settings) -> Path:
