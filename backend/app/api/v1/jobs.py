@@ -21,7 +21,7 @@ from app.api.deps import get_conn, require_voice_loaded
 from app.api.v1.feed_ref import FeedRef, ref_by_id, refs_by_id
 from app.api.v1.submit import SubmitResponse
 from app.config import Settings, get_settings
-from app.services import file_extraction, ssrf
+from app.services import books, file_extraction, ssrf
 from app.services import jobs as jobs_service
 
 router = APIRouter(tags=["jobs"])
@@ -121,8 +121,13 @@ async def requeue_job(
     if job is None:
         raise HTTPException(status_code=404, detail="job not found")
 
-    # An episode moved since the job ran keeps its current feed.
-    feed_id = jobs_service.existing_feed_id(conn, job.episode_id) or job.feed_id
+    # Current placement wins over the feed recorded when the job was created.
+    chapter = books.chapter_for_episode(conn, job.episode_id)
+    feed_id = (
+        jobs_service.existing_feed_id(conn, job.episode_id)
+        or (chapter[0].feed_id if chapter else None)
+        or job.feed_id
+    )
     if file_extraction.is_upload_source(job.url):
         if not _EPISODE_ID_RE.fullmatch(job.episode_id):
             raise HTTPException(status_code=409, detail="the uploaded source id is invalid")

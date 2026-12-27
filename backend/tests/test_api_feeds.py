@@ -602,3 +602,126 @@ def test_jobs_list_carries_the_feed(env: Path) -> None:
         _submit(client, "https://site.test/jl", feed=feed["id"])
         items = client.get(f"{API}/jobs").json()
     assert items[0]["feed"]["id"] == feed["id"]
+
+
+# --- adopted chapters and stale job feeds ---------------------------------
+
+
+def _upload_book(client: TestClient, **form: str):
+    return client.post(
+        f"{API}/upload",
+        files={"file": ("a.epub", simple_epub(), "application/epub+zip")},
+        data={"split_chapters": "true", **form},
+    )
+
+
+def _deleted_book_in(env: Path, client: TestClient, feed_id: str) -> list[str]:
+    """Upload a book into ``feed_id``, publish two chapters, delete the book row."""
+
+    book = _upload_book(client, feed=feed_id).json()
+    conn = _db(env)
+    ids = [c.episode_id for c in books.get_chapters(conn, book["book_id"])]
+    conn.close()
+    for ep_id in ids[:2]:
+        _publish(env, ep_id, feed_id)
+    assert client.delete(f"{API}/books/{book['book_id']}").status_code == 204
+    return ids
+
+
+def _episode_feeds(env: Path, ids: list[str]) -> set[str]:
+    conn = _db(env)
+    try:
+        marks = ",".join("?" for _ in ids)
+        return {
+            r["feed_id"]
+            for r in conn.execute(f"SELECT feed_id FROM episodes WHERE id IN ({marks})", ids)
+        }
+    finally:
+        conn.close()
+
+
+def test_book_reupload_without_feed_keeps_adopted_chapters_in_their_feed(env: Path) -> None:
+    with _client(env) as client:
+        private = _make_feed(client, "Private")
+        ids = _deleted_book_in(env, client, private["id"])
+        again = _upload_book(client)
+        assert again.status_code == 201, again.text
+        assert again.json()["feed"]["id"] == private["id"]
+    assert _episode_feeds(env, ids[:2]) == {private["id"]}
+
+
+def test_book_reupload_with_other_explicit_feed_is_409_and_moves_nothing(env: Path) -> None:
+    with _client(env) as client:
+        private = _make_feed(client, "Private")
+        other = _make_feed(client, "Other")
+        ids = _deleted_book_in(env, client, private["id"])
+        clash = _upload_book(client, feed=other["id"])
+        assert clash.status_code == 409
+        assert clash.json()["feed"]["id"] == private["id"]
+        assert client.get(f"{API}/books").json() == []
+        assert _upload_book(client, feed=_default_id(client)).status_code == 409
+        same = _upload_book(client, feed=private["slug"])
+        assert same.status_code == 201
+        assert same.json()["feed"]["id"] == private["id"]
+    assert _episode_feeds(env, ids[:2]) == {private["id"]}
+
+
+def test_book_reupload_with_adopted_chapters_in_two_feeds_is_409(env: Path) -> None:
+    with _client(env) as client:
+        a = _make_feed(client, "A")
+        b = _make_feed(client, "B")
+        ids = _deleted_book_in(env, client, a["id"])
+        conn = _db(env)
+        conn.execute("UPDATE episodes SET feed_id = ? WHERE id = ?", (b["id"], ids[1]))
+        conn.close()
+        assert _upload_book(client).status_code == 409
+        assert _upload_book(client, feed=a["id"]).status_code == 409
+    assert _episode_feeds(env, ids[:2]) == {a["id"], b["id"]}
+
+
+def test_requeue_chapter_job_lands_in_the_books_current_feed(env: Path) -> None:
+    with _client(env) as client:
+        default_id = _default_id(client)
+        target = _make_feed(client, "Target")
+        book = _upload_book(client).json()
+        assert client.post(
+            f"{API}/books/{book['book_id']}/chapters", json={"chapters": [1, 2]}
+        ).status_code == 201
+        conn = _db(env)
+        ids = [c.episode_id for c in books.get_chapters(conn, book["book_id"])][:2]
+        conn.execute("UPDATE jobs SET status = 'done' WHERE episode_id = ?", (ids[0],))
+        conn.execute("UPDATE jobs SET status = 'failed' WHERE episode_id = ?", (ids[1],))
+        conn.close()
+        _publish(env, ids[0], default_id)
+        moved = client.patch(f"{API}/episodes/{ids[0]}", json={"feed": target["id"]})
+        assert moved.status_code == 200
+        conn = _db(env)
+        stale = conn.execute(
+            "SELECT feed_id FROM jobs WHERE episode_id IN (?, ?)", ids
+        ).fetchall()
+        conn.close()
+        assert {r["feed_id"] for r in stale} == {target["id"]}  # terminal jobs moved too
+        conn = _db(env)
+        failed = conn.execute("SELECT id FROM jobs WHERE episode_id = ?", (ids[1],)).fetchone()
+        conn.execute("UPDATE jobs SET feed_id = ? WHERE id = ?", (default_id, failed["id"]))
+        conn.close()
+        again = client.post(f"{API}/jobs/{failed['id']}/requeue")
+        assert again.status_code == 201, again.text
+        assert again.json()["feed"]["id"] == target["id"]
+
+
+def test_move_leaves_no_job_row_on_the_old_feed(env: Path) -> None:
+    with _client(env) as client:
+        default_id = _default_id(client)
+        target = _make_feed(client, "Target")
+        job = _submit(client, "https://site.test/old").json()
+        _publish(env, job["episode_id"], default_id, "https://site.test/old")
+        conn = _db(env)
+        conn.execute("UPDATE jobs SET status = 'done' WHERE id = ?", (job["job_id"],))
+        conn.close()
+        client.patch(f"{API}/episodes/{job['episode_id']}", json={"feed": target["id"]})
+    conn = _db(env)
+    rows = conn.execute(
+        "SELECT feed_id FROM jobs WHERE episode_id = ?", (job["episode_id"],)
+    ).fetchall()
+    assert {r["feed_id"] for r in rows} == {target["id"]}

@@ -567,12 +567,8 @@ def move_episode(conn: sqlite3.Connection, episode_id: str, feed_id: str) -> lis
             )
         }
         conn.execute(f"UPDATE episodes SET feed_id = ? WHERE id IN ({placeholders})", [feed_id, *ids])
-        # An in-flight job would otherwise create or refresh the episode in the old feed.
-        conn.execute(
-            f"UPDATE jobs SET feed_id = ? WHERE episode_id IN ({placeholders}) "
-            "AND status IN ('staging', 'queued', 'processing')",
-            [feed_id, *ids],
-        )
+        # Every job row follows, so a requeue or a late finalize never lands in the old feed.
+        conn.execute(f"UPDATE jobs SET feed_id = ? WHERE episode_id IN ({placeholders})", [feed_id, *ids])
         for touched_id in (touched | {feed_id}) - {None}:
             feed_revision.bump(conn, touched_id)
         conn.execute("COMMIT")
