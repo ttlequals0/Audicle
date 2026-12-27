@@ -16,7 +16,7 @@ export default function CopyRow({
       <label className="label">{label}</label>
       <div className="flex items-center gap-2">
         <input
-          className="field flex-1 font-mono text-xs"
+          className="field flex-1 min-h-11 font-mono text-xs"
           aria-label={label}
           readOnly
           value={value}

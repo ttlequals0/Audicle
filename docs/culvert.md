@@ -14,6 +14,10 @@ With Culvert off, Audicle behaves as before and `remote_feed_url` is empty.
 
 ## Turn it on
 
+<p align="center">
+  <img src="screenshots/settings-culvert-desktop.png" alt="Settings, Culvert section, desktop" width="600">
+</p>
+
 1. Open Settings > Services > Culvert.
 2. Read the notice, then choose Turn on Culvert.
 3. Wait for the status to read Connected. The worker notices the switch within 30 seconds. The public address appears below the status.
