@@ -5,19 +5,21 @@ import {
   api,
   ApiError,
   postForm,
-  readCsrf,
-  FeedAuthStatus,
-  LlmConnectionTestResponse,
-  LlmModelsResponse,
   SettingsPayload,
   SidecarSettingsPayload,
-  VoiceSlot,
 } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { useHealthLive } from "../lib/useHealthLive";
 import { useUnsavedChanges } from "../lib/useUnsavedChanges";
 import CollapsibleSection from "../components/CollapsibleSection";
+import FeedRulesWidget from "../components/FeedRulesSettings";
+import FeedsWidget from "../components/FeedsSettings";
 import { SettingsSearchContext } from "../components/SettingsSearchContext";
+import StatusMessage from "../components/StatusMessage";
+import ModelField from "../components/ModelField";
+import SecuritySection from "../components/SecuritySection";
+import Toggle from "../components/Toggle";
+import VoicesWidget from "../components/VoicesWidget";
 
 /**
  * Operator-facing setting groups, plus the prompt
@@ -47,16 +49,6 @@ const GROUPS: Record<string, string[]> = {
     "LLM_RETRY_COUNT",
     "LLM_PRONUNCIATION_CONCURRENCY",
     "PRONUNCIATION_SCOPE",
-  ],
-  Feed: [
-    "FEED_TITLE",
-    "FEED_DESCRIPTION",
-    "FEED_AUTHOR",
-    "FEED_EMAIL",
-    "FEED_LANGUAGE",
-    "FEED_CATEGORY",
-    "FEED_EXPLICIT",
-    "FEED_ARTWORK_URL",
   ],
   Connections: [
     "BASE_URL",
@@ -222,7 +214,7 @@ const GROUPS: Record<string, string[]> = {
     "JOB_TIMEOUT_PER_CHUNK_SECONDS",
     "JOB_TIMEOUT_CEILING_MULTIPLIER",
   ],
-  Retention: ["RETENTION_DAYS", "RETENTION_SWEEP_HOUR_UTC", "MIGRATION_BACKUP_RETENTION_DAYS"],
+  Retention: ["RETENTION_SWEEP_HOUR_UTC", "MIGRATION_BACKUP_RETENTION_DAYS"],
   Logging: ["LOG_LEVEL", "LOG_FORMAT"],
   RSS: ["RSS_CACHE_MAX_AGE_SECONDS"],
   Operations: ["QUEUE_POLL_INTERVAL_SECONDS"],
@@ -249,7 +241,8 @@ const STANDALONE_SECTIONS = [
   "Site overrides",
   "Voices",
   "End chime",
-  "Authenticated feeds",
+  "Feeds",
+  "Feed rules",
   "Admin access",
   "System info",
   "Sidecar settings",
@@ -289,7 +282,7 @@ const CATEGORIES: { name: string; description: string; entries: string[] }[] = [
     // The podcast as subscribers receive it.
     name: "Publishing",
     description: "Podcast details, artwork and subscribers",
-    entries: ["Feed", "Artwork", "Chapters", "RSS", "Authenticated feeds", "Retention"],
+    entries: ["Feeds", "Feed rules", "Artwork", "Chapters", "RSS", "Retention"],
   },
   {
     // The services this app talks to. Named "Services" rather than
@@ -326,12 +319,12 @@ const SECTION_SUMMARIES: Record<string, string> = {
   "Audio output": "Set MP3 encoding, loudness and silence handling.",
   "End chime": "Upload or preview the sound at the end of each episode.",
   "TTS delivery": "Set retry budgets and wrapper restart behavior.",
-  Feed: "Set your podcast title, description, author and cover image.",
+  Feeds: "Create feeds and set each one's title, cover, access key and retention.",
+  "Feed rules": "Send articles from a website to a feed automatically.",
   Artwork: "Configure fallback artwork, image sizes and quality.",
   Chapters: "Control chapter detection and target chapter length.",
   RSS: "Set how long podcast apps can cache the feed.",
-  "Authenticated feeds": "Manage the access key used by podcast subscribers.",
-  Retention: "Choose when old episodes and backups are deleted.",
+  Retention: "Choose when old backups are deleted and when the cleanup runs.",
   LLM: "Choose your AI provider, model and API credentials.",
   Connections: "Set public URLs and connect extraction and speech services.",
   Timeouts: "Set request time limits for upstream services.",
@@ -406,16 +399,6 @@ function settingLabel(key: string): string {
   );
 }
 
-function feedbackRole(message: string): "alert" | "status" {
-  return /failed|error|cannot|incorrect|unable|invalid|must be/i.test(message) ? "alert" : "status";
-}
-
-function FeedbackMsg({ msg, as: Tag = "span" }: { msg: string | null; as?: "span" | "p" }) {
-  if (!msg) return null;
-  const role = feedbackRole(msg);
-  return <Tag className={`text-sm ${role === "alert" ? "text-danger" : "text-accent"}`} role={role}>{msg}</Tag>;
-}
-
 const SIDECAR_GROUPS = [
   {
     key: "render",
@@ -481,7 +464,8 @@ const WIDGET_SEARCH_TERMS: Record<string, string[]> = {
   "Site overrides": ["domain", "default strategy", "teaser threshold", "proxy template", "cookie jar", "subscriber login", "test URL"],
   Voices: ["reference voice slots", "audition sample text", "upload", "replace", "rename"],
   "End chime": ["CHIME_ENABLED", "upload clip", "preview"],
-  "Authenticated feeds": ["FEED_AUTH_ENABLED", "FEED_AUTH_KEY", "feed URL", "regenerate key", "copy"],
+  Feeds: ["title", "description", "author", "email", "language", "category", "artwork", "explicit", "retention days", "FEED_TITLE", "FEED_AUTH_ENABLED", "FEED_AUTH_KEY", "RETENTION_DAYS", "authenticated feed", "access key", "feed URL", "regenerate key", "recreate", "delete feed", "default feed", "inherit"],
+  "Feed rules": ["host", "domain", "website", "assign", "route", "source"],
   "Pronunciation corrections": ["word", "spoken", "override", "spell", "case sensitive", "lexicon", "export"],
   "Admin access": ["current password", "new password", "change password", "remove password"],
 };
@@ -528,7 +512,7 @@ const PASSWORD_MANAGER_IGNORE = {
 
 // One terse help line per group, rendered above the group's fields.
 const GROUP_NOTES: Record<string, string> = {
-  Feed: "Changes appear when the podcast app next refreshes the feed.",
+  Retention: "How long episodes are kept is set per feed, under Feeds.",
   "TTS backend":
     "The wrapper runs locally. The openai-api backend uses another speech server and its voices. " +
     "Choose its voice with TTS API voice. TTS API extra body adds JSON fields to each speech request sent to a remote server, for example {\"speed\": 1.1}. " +
@@ -570,9 +554,21 @@ const MASKED_KEYS = new Set([
   "WHISPER_API_KEY",
 ]);
 // Allowlisted so the backend overlay reads them, but written only through the
-// dedicated AuthenticatedFeedsWidget -- keep them out of the generic form's
-// draft so "save all" never PUTs them (the backend rejects that path).
-const ENDPOINT_MANAGED_KEYS = new Set(["FEED_AUTH_ENABLED", "FEED_AUTH_KEY"]);
+// feeds API (the Feeds widget). Keep them out of the generic form's draft so
+// "save all" never PUTs them; PUT /settings only keeps them as aliases for the default feed.
+const ENDPOINT_MANAGED_KEYS = new Set([
+  "FEED_TITLE",
+  "FEED_DESCRIPTION",
+  "FEED_AUTHOR",
+  "FEED_EMAIL",
+  "FEED_LANGUAGE",
+  "FEED_CATEGORY",
+  "FEED_EXPLICIT",
+  "FEED_ARTWORK_URL",
+  "FEED_AUTH_ENABLED",
+  "FEED_AUTH_KEY",
+  "RETENTION_DAYS",
+]);
 const PROVIDER_OPTIONS = ["openai-compatible", "anthropic", "openrouter", "ollama"];
 // Keep in sync with the EXTRACTION_ENGINE Literal in backend/app/config.py. The
 // backend rejects any other value on PUT, so this list only drives the dropdown.
@@ -659,30 +655,6 @@ function WebhookTest() {
       </button>
       {msg && <span className={`text-sm ${msg.ok ? "text-accent" : "text-danger"}`} role={msg.ok ? "status" : "alert"}>{msg.text}</span>}
     </div>
-  );
-}
-
-function Toggle({
-  id,
-  checked,
-  onChange,
-  label,
-}: {
-  id: string;
-  checked: boolean;
-  onChange: (v: boolean) => void;
-  label?: string;
-}) {
-  return (
-    <button
-      type="button"
-      id={id}
-      role="switch"
-      aria-checked={checked}
-      aria-label={label ?? settingLabel(id)}
-      className="toggle"
-      onClick={() => onChange(!checked)}
-    />
   );
 }
 
@@ -956,7 +928,8 @@ export default function SettingsRoute() {
       fallbacksQ.data !== undefined ? <SourceFallbacksTable initial={fallbacksQ.data} /> : null,
     Voices: <VoicesWidget />,
     "End chime": <ChimeWidget />,
-    "Authenticated feeds": <AuthenticatedFeedsWidget />,
+    Feeds: <FeedsWidget />,
+    "Feed rules": <FeedRulesWidget />,
     "Admin access": authStatus ? (
       <SecuritySection passwordSet={authStatus.password_set} onChanged={refreshAuth} />
     ) : null,
@@ -1236,6 +1209,7 @@ export default function SettingsRoute() {
                   ) : isBool ? (
                     <Toggle
                       id={key}
+                      label={settingLabel(key)}
                       checked={draft[key] === "true"}
                       onChange={(v) => updateDraft(key, v ? "true" : "false")}
                     />
@@ -1251,9 +1225,6 @@ export default function SettingsRoute() {
                         updateDraft(key, e.target.value)
                       }
                     />
-                  )}
-                  {key === "FEED_ARTWORK_URL" && (
-                    <ArtworkPreview value={draft[key] ?? ""} />
                   )}
                 </div>
               );
@@ -1313,38 +1284,6 @@ export default function SettingsRoute() {
   );
 }
 
-// Live preview of the feed cover. An empty value previews the locally-seeded
-// /media/default.jpg branding art. The published feed falls back to the same
-// branding cover served from DEFAULT_ARTWORK_URL (a stable external .jpg) when
-// no FEED_ARTWORK_URL is set; the preview uses the local copy so it always
-// renders in-app without depending on the external URL.
-function ArtworkPreview({ value }: { value: string }) {
-  const src = value.trim() || "/media/default.jpg";
-  const [failed, setFailed] = useState(false);
-  useEffect(() => setFailed(false), [src]);
-  return (
-    <div className="mt-2 flex items-center gap-3">
-      {failed ? (
-        <div
-          className="artwork-preview grid place-items-center text-xs text-mute bg-surface"
-        >
-          No image
-        </div>
-      ) : (
-        <img
-          src={src}
-          alt="feed cover preview"
-          className="artwork-preview"
-          onError={() => setFailed(true)}
-        />
-      )}
-      <span className="text-sm text-mute">
-        {value.trim() ? "Custom cover" : "Default cover"}
-      </span>
-    </div>
-  );
-}
-
 function formatUptime(seconds: number | undefined): string {
   if (seconds === undefined) return "loading";
   const d = Math.floor(seconds / 86400);
@@ -1355,248 +1294,6 @@ function formatUptime(seconds: number | undefined): string {
   if (h) parts.push(`${h}h`);
   parts.push(`${m}m`);
   return parts.join(" ");
-}
-
-function ModelField({
-  value,
-  provider,
-  draft,
-  onChange,
-}: {
-  value: string;
-  provider: string;
-  draft: Record<string, string>;
-  onChange: (v: string) => void;
-}) {
-  const qc = useQueryClient();
-  // The backend lists models for the SAVED provider/base URL (it resolves them
-  // from runtime settings, not the request), so the key is provider-only.
-  // Saving settings invalidates this query; "refresh" flushes the server cache.
-  const modelsQ = useQuery({
-    queryKey: ["llm-models", provider],
-    queryFn: () =>
-      api<LlmModelsResponse>(
-        `/api/v1/llm/models?provider=${encodeURIComponent(provider)}`
-      ),
-    enabled: provider !== "",
-    staleTime: 60_000,
-  });
-  const refreshM = useMutation({
-    mutationFn: () =>
-      api<LlmModelsResponse>(
-        `/api/v1/llm/models/refresh?provider=${encodeURIComponent(provider)}`,
-        { method: "POST" }
-      ),
-    onSuccess: (data) => qc.setQueryData(["llm-models", provider], data),
-  });
-
-  const models = modelsQ.data?.models ?? [];
-  const ids = models.map((m) => m.id);
-  // Stored value not in the live list: keep it selectable (orphan option) so a
-  // saved model that the endpoint no longer reports isn't silently dropped.
-  const isOrphan = value !== "" && !ids.includes(value);
-  const [freeText, setFreeText] = useState(false);
-  const testConfigKey = JSON.stringify({
-    provider,
-    openaiBaseUrl: draft.OPENAI_BASE_URL,
-    ollamaBaseUrl: draft.OLLAMA_BASE_URL,
-    openaiKey: draft.OPENAI_API_KEY,
-    anthropicKey: draft.ANTHROPIC_API_KEY,
-    openrouterKey: draft.OPENROUTER_API_KEY,
-  });
-  const testM = useMutation({
-    mutationFn: (_configKey: string) => {
-      const baseUrl =
-        provider === "ollama" ? draft.OLLAMA_BASE_URL : draft.OPENAI_BASE_URL;
-      const keyName =
-        provider === "anthropic"
-          ? "ANTHROPIC_API_KEY"
-          : provider === "openrouter"
-            ? "OPENROUTER_API_KEY"
-            : "OPENAI_API_KEY";
-      const draftKey = draft[keyName];
-      return api<LlmConnectionTestResponse>("/api/v1/llm/test", {
-        method: "POST",
-        body: JSON.stringify({
-          provider,
-          base_url: baseUrl || null,
-          api_key: draftKey ?? "",
-        }),
-      });
-    },
-  });
-
-  const testControl = (
-    <>
-      <button
-        type="button"
-        className="btn-ghost"
-        disabled={testM.isPending || provider === ""}
-        onClick={() => testM.mutate(testConfigKey)}
-      >
-        {testM.isPending ? "Testing..." : "Test provider"}
-      </button>
-      {testM.data && testM.variables === testConfigKey && (
-        <span className={`text-sm ${testM.data.ok ? "text-accent" : "text-danger"}`} role={testM.data.ok ? "status" : "alert"}>
-          {testM.data.detail}
-        </span>
-      )}
-      {testM.isError && testM.variables === testConfigKey && (
-        <span className="text-sm text-danger" role="alert">Provider test failed.</span>
-      )}
-    </>
-  );
-
-  if (freeText) {
-    return (
-      <div className="flex flex-wrap items-center gap-2">
-        <input
-          id="LLM_MODEL"
-          className="field flex-1 min-w-[12rem]"
-          value={value}
-          placeholder="Model ID"
-          onChange={(e) => onChange(e.target.value)}
-        />
-        <button type="button" className="btn-ghost" onClick={() => setFreeText(false)}>
-          Choose from list
-        </button>
-        {testControl}
-      </div>
-    );
-  }
-
-  return (
-    <div className="flex flex-wrap items-center gap-2">
-      <select
-        id="LLM_MODEL"
-        className="field flex-1 min-w-[12rem]"
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-      >
-        <option value="">(none)</option>
-        {isOrphan && <option value={value}>{value} (saved)</option>}
-        {models.map((m) => (
-          <option key={m.id} value={m.id}>
-            {m.name}
-          </option>
-        ))}
-      </select>
-      <button
-        type="button"
-        className="btn-ghost"
-        disabled={refreshM.isPending || provider === ""}
-        onClick={() => refreshM.mutate()}
-        title="Refresh model list from provider"
-      >
-        {refreshM.isPending ? "..." : "refresh"}
-      </button>
-      <button type="button" className="btn-ghost" onClick={() => setFreeText(true)}>
-        Custom model
-      </button>
-      {testControl}
-    </div>
-  );
-}
-
-function SecuritySection({
-  passwordSet,
-  onChanged,
-}: {
-  passwordSet: boolean;
-  onChanged: () => void;
-}) {
-  const [current, setCurrent] = useState("");
-  const [next, setNext] = useState("");
-  const [msg, setMsg] = useState<string | null>(null);
-
-  const m = useMutation({
-    mutationFn: (clear: boolean) => {
-      const body: Record<string, string> = { new_password: clear ? "" : next };
-      if (passwordSet) body.current_password = current;
-      return api("/api/v1/auth/password", { method: "PUT", body: JSON.stringify(body) });
-    },
-    onSuccess: (_data, clear) => {
-      setMsg(clear ? "Password removed" : "Password saved");
-      setCurrent("");
-      setNext("");
-      onChanged();
-      setTimeout(() => setMsg(null), 2500);
-    },
-    onError: (e) => {
-      if (e instanceof ApiError) {
-        if (e.status === 401) setMsg("Current password is incorrect");
-        else if (e.status === 400)
-          setMsg(
-            typeof e.detail === "object" && e.detail && "detail" in e.detail
-              ? String((e.detail as { detail: unknown }).detail)
-              : "Invalid request"
-          );
-        else setMsg(`error ${e.status}`);
-      } else {
-        setMsg((e as Error).message);
-      }
-    },
-  });
-
-  return (
-    <section className="space-y-3">
-      {!passwordSet && (
-        <p className="text-danger text-sm">
-          No password is set. Set one below to restrict admin access.
-        </p>
-      )}
-      {passwordSet && (
-        <div>
-          <label className="label" htmlFor="cur-pw">
-            Current password
-          </label>
-          <input
-            id="cur-pw"
-            className="field"
-            type="password"
-            autoComplete="current-password"
-            value={current}
-            onChange={(e) => setCurrent(e.target.value)}
-          />
-        </div>
-      )}
-      <div>
-        <label className="label" htmlFor="new-pw">
-          {passwordSet ? "New password (minimum 8 characters)" : "Password (minimum 8 characters)"}
-        </label>
-        <input
-          id="new-pw"
-          className="field"
-          type="password"
-          autoComplete="new-password"
-          value={next}
-          onChange={(e) => setNext(e.target.value)}
-        />
-      </div>
-      <div className="flex items-center gap-3 flex-wrap">
-        <button
-          className="btn-primary"
-          disabled={m.isPending || next.length < 8}
-          onClick={() => m.mutate(false)}
-        >
-          {passwordSet ? "Change password" : "Set password"}
-        </button>
-        {passwordSet && (
-          <button
-            className="btn-ghost btn-danger"
-            disabled={m.isPending}
-            onClick={() => {
-              if (confirm("Remove the password and reopen the admin UI to anyone?"))
-                m.mutate(true);
-            }}
-          >
-            Remove password
-          </button>
-        )}
-      <FeedbackMsg msg={msg} />
-      </div>
-    </section>
-  );
 }
 
 function ReadOnlyRow({ label, value }: { label: string; value: string }) {
@@ -1671,7 +1368,7 @@ function PromptEditor({ initial }: { initial: string }) {
         >
           {reset.isPending ? "Resetting..." : "Reset to default"}
         </button>
-        <FeedbackMsg msg={msg} />
+        <StatusMessage msg={msg} />
       </div>
     </section>
   );
@@ -1847,7 +1544,7 @@ function CorrectionsTable({ initial }: { initial: Record<string, CorrectionEntry
         >
           {reset.isPending ? "Clearing..." : "Clear all"}
         </button>
-        <FeedbackMsg msg={msg} />
+        <StatusMessage msg={msg} />
       </div>
     </section>
   );
@@ -2100,7 +1797,7 @@ function SourceFallbacksTable({ initial }: { initial: SourceFallbacksConfig }) {
         <button className="btn-primary" disabled={m.isPending} onClick={() => m.mutate()}>
           {m.isPending ? "Saving..." : "Save site overrides"}
         </button>
-        <FeedbackMsg msg={msg} />
+        <StatusMessage msg={msg} />
       </div>
 
       <div className="space-y-1 pt-2">
@@ -2161,230 +1858,6 @@ function LexiconLookup() {
         Look up
       </button>
       {result && <span className="text-sm text-mute" role="status" aria-live="polite">{result}</span>}
-    </div>
-  );
-}
-
-const VOICE_ACCEPT = ".wav,.mp3,.m4a,.aac,.flac,.ogg,.oga,.opus,audio/*";
-
-function VoiceUploadButton({
-  replace,
-  onPick,
-}: {
-  replace: boolean;
-  onPick: (file: File) => void;
-}) {
-  return (
-    <label className="btn-ghost cursor-pointer">
-      {replace ? "Replace" : "Upload"}
-      <input
-        type="file"
-        accept={VOICE_ACCEPT}
-        className="sr-only"
-        onChange={(e) => {
-          const f = e.target.files?.[0];
-          if (f) onPick(f);
-          e.target.value = "";
-        }}
-      />
-    </label>
-  );
-}
-
-// One card per voice slot: badge, name (a rename input), duration, an inline player
-// for the stored clip, then Replace / Audition / Clear. Clear is omitted (onClear
-// undefined) for the last filled slot, so at least one voice always stays loaded.
-function VoiceRow({
-  badge,
-  name,
-  filled,
-  durationSecs,
-  previewUrl,
-  onUpload,
-  onAudition,
-  auditioning,
-  onClear,
-}: {
-  badge: string;
-  name: ReactNode;
-  filled: boolean;
-  durationSecs: number | null;
-  previewUrl: string;
-  onUpload: (file: File) => void;
-  onAudition: () => void;
-  auditioning: boolean;
-  onClear?: () => void;
-}) {
-  return (
-    <div className="card p-3 space-y-2">
-      <div className="flex items-center gap-2">
-        <span className="format-badge">{badge}</span>
-        {name}
-        <span className="text-sm text-mute shrink-0">
-          {filled ? `${durationSecs ?? "?"}s` : "empty"}
-        </span>
-      </div>
-      {filled && (
-        <audio controls src={previewUrl} className="w-full" aria-label={`Preview reference voice slot ${badge}`} />
-      )}
-      <div className="flex flex-wrap gap-2">
-        <VoiceUploadButton replace={filled} onPick={onUpload} />
-        {filled && (
-          <button className="btn-ghost" disabled={auditioning} onClick={onAudition}>
-            {auditioning ? "Auditioning..." : "Audition"}
-          </button>
-        )}
-        {filled && onClear && (
-          <button className="btn-ghost btn-danger" onClick={onClear}>
-            Clear
-          </button>
-        )}
-      </div>
-    </div>
-  );
-}
-
-// Voices section: five slots, each with the same controls -- inline preview of the
-// stored clip, audition (a TTS sample), replace, and clear. Uploads accept any common
-// audio format; the backend transcodes non-WAV to WAV with ffmpeg.
-function VoicesWidget() {
-  const qc = useQueryClient();
-  const slotsQ = useQuery({
-    queryKey: ["voice-slots"],
-    queryFn: () => api<VoiceSlot[]>("/api/v1/reference/slots"),
-    staleTime: 60_000,
-  });
-  const [msg, setMsg] = useState<string | null>(null);
-  const [auditionUrl, setAuditionUrl] = useState<string | null>(null);
-  const [auditioning, setAuditioning] = useState<string | null>(null);
-  const [sample, setSample] = useState(
-    "But I must explain to you how all this mistaken idea of denouncing of a pleasure and praising pain was born and I will give you a complete account of the system, and expound the actual teachings of the great explorer of the truth, the master-builder of human happiness.",
-  );
-  // Bumped after any upload/clear so the inline preview <audio> refetches the
-  // changed clip instead of replaying the browser-cached one.
-  const [bust, setBust] = useState(0);
-
-  useEffect(
-    () => () => {
-      if (auditionUrl) URL.revokeObjectURL(auditionUrl);
-    },
-    [auditionUrl]
-  );
-
-  const sendForm = async (path: string, method: string, fd?: FormData): Promise<Response> => {
-    const headers: Record<string, string> = {};
-    const csrf = readCsrf();
-    if (csrf) headers["X-CSRF-Token"] = csrf;
-    return fetch(path, { method, body: fd, credentials: "include", headers });
-  };
-
-  const invalidate = () => {
-    setBust((b) => b + 1);
-    qc.invalidateQueries({ queryKey: ["voice-slots"] });
-  };
-
-  const upload = async (path: string, f: File, ok: string) => {
-    setMsg("Uploading...");
-    const fd = new FormData();
-    fd.append("voice", f);
-    const r = await sendForm(path, "POST", fd);
-    setMsg(r.ok ? ok : `upload failed (${r.status})`);
-    if (r.ok) invalidate();
-  };
-
-  const audition = async (key: string, path: string) => {
-    if (sample.trim().length < 4) {
-      setMsg("Audition sample text must be at least 4 characters");
-      return;
-    }
-    setAuditioning(key);
-    setMsg(null);
-    const fd = new FormData();
-    fd.append("sample_text", sample);
-    const r = await sendForm(path, "POST", fd);
-    setAuditioning(null);
-    if (!r.ok) {
-      setMsg(`audition failed (${r.status})`);
-      return;
-    }
-    setAuditionUrl(URL.createObjectURL(await r.blob()));
-  };
-
-  const clearSlot = async (slot: number) => {
-    if (!confirm(`Clear voice slot ${slot}?`)) return;
-    try {
-      await api(`/api/v1/reference/slots/${slot}`, { method: "DELETE" });
-      invalidate();
-    } catch (e) {
-      const status = e instanceof ApiError ? e.status : 0;
-      setMsg(
-        status === 409
-          ? "cannot clear the only loaded voice; add another slot first"
-          : `slot ${slot} clear failed`,
-      );
-    }
-  };
-
-  const renameSlot = async (slot: number, label: string) => {
-    const fd = new FormData();
-    fd.append("label", label);
-    const r = await sendForm(`/api/v1/reference/slots/${slot}/label`, "PUT", fd);
-    setMsg(r.ok ? `slot ${slot} renamed` : `rename failed (${r.status})`);
-    if (r.ok) qc.invalidateQueries({ queryKey: ["voice-slots"] });
-  };
-
-  const slots = slotsQ.data ?? [];
-  const filledCount = slots.filter((s) => s.filled).length;
-
-  return (
-    <div className="space-y-3">
-      <p className="text-sm text-mute">
-        A random filled slot narrates each episode unless you choose a voice on Home.
-        Keep at least one slot loaded. Upload WAV, MP3, M4A, FLAC or OGG.
-      </p>
-      <div>
-        <label className="label" htmlFor="voice-sample">
-          Audition sample text
-        </label>
-        <textarea
-          id="voice-sample"
-          className="field min-h-[120px] resize-y"
-          value={sample}
-          onChange={(e) => setSample(e.target.value)}
-        />
-      </div>
-      <FeedbackMsg msg={msg} as="p" />
-      {auditionUrl && (
-        <audio src={auditionUrl} controls autoPlay className="w-full" aria-label="Generated voice audition" />
-      )}
-
-      {slots.map((s) => (
-        <VoiceRow
-          key={s.slot}
-          badge={String(s.slot)}
-          name={
-            <input
-              className="field flex-1"
-              defaultValue={s.label ?? ""}
-              placeholder={`Slot ${s.slot} label`}
-              aria-label={`Name for reference voice slot ${s.slot}`}
-              onBlur={(e) => {
-                if ((e.target.value ?? "") !== (s.label ?? "")) renameSlot(s.slot, e.target.value);
-              }}
-            />
-          }
-          filled={s.filled}
-          durationSecs={s.duration_secs}
-          previewUrl={`/api/v1/reference/slots/${s.slot}/preview?v=${bust}`}
-          onUpload={(f) => upload(`/api/v1/reference/slots/${s.slot}`, f, `slot ${s.slot} saved`)}
-          onAudition={() =>
-            audition(`slot-${s.slot}`, `/api/v1/reference/slots/${s.slot}/audition`)
-          }
-          auditioning={auditioning === `slot-${s.slot}`}
-          // The last filled slot has no Clear -- at least one voice must stay loaded.
-          onClear={s.filled && filledCount > 1 ? () => clearSlot(s.slot) : undefined}
-        />
-      ))}
     </div>
   );
 }
@@ -2458,7 +1931,7 @@ function ChimeWidget() {
         <label className="label mb-0" htmlFor="CHIME_ENABLED">
           Enabled
         </label>
-        <Toggle id="CHIME_ENABLED" checked={enabled} onChange={(v) => toggleM.mutate(v)} />
+        <Toggle id="CHIME_ENABLED" label={settingLabel("CHIME_ENABLED")} checked={enabled} onChange={(v) => toggleM.mutate(v)} />
       </div>
       {data?.present && !enabled && (
         <p className="text-sm text-danger">
@@ -2470,7 +1943,7 @@ function ChimeWidget() {
           The chime is enabled. Upload a clip to hear it at the end of each episode.
         </p>
       )}
-      <FeedbackMsg msg={msg} as="p" />
+      <StatusMessage msg={msg} as="p" />
       {data?.present && (
         <audio
           src={`/api/v1/chime/preview?v=${bust}`}
@@ -2502,146 +1975,6 @@ function ChimeWidget() {
           </>
         )}
       </div>
-    </div>
-  );
-}
-
-// A read-only value with a copy-to-clipboard button. Selects on focus so the
-// keyboard path works when the clipboard API is blocked (non-HTTPS origin).
-function CopyRow({
-  label,
-  value,
-  copied,
-  onCopy,
-}: {
-  label: string;
-  value: string;
-  copied: boolean;
-  onCopy: () => void;
-}) {
-  return (
-    <div className="space-y-1">
-      <label className="label">{label}</label>
-      <div className="flex items-center gap-2">
-        <input
-          className="field flex-1 font-mono text-xs"
-          aria-label={label}
-          readOnly
-          value={value}
-          onFocus={(e) => e.target.select()}
-        />
-        <button className="btn-ghost shrink-0" onClick={onCopy}>
-          {copied ? "Copied" : "Copy"}
-        </button>
-      </div>
-    </div>
-  );
-}
-
-// Authenticated feeds: an optional global key required on every feed/media URL.
-// The key is server-generated on enable; the operator copies the keyed feed URL
-// to re-subscribe apps. Enabling or regenerating breaks existing subscriptions.
-function AuthenticatedFeedsWidget() {
-  const qc = useQueryClient();
-  const authQ = useQuery({
-    queryKey: ["feed-auth"],
-    queryFn: () => api<FeedAuthStatus>("/api/v1/feed-auth"),
-  });
-  const [copied, setCopied] = useState<string | null>(null);
-  const [msg, setMsg] = useState<string | null>(null);
-
-  // Both mutations also invalidate ["settings"] so the Feed page's copy button
-  // (which reads settings.feed_url) picks up the newly keyed/keyless URL.
-  const toggleM = useMutation({
-    mutationFn: (enabled: boolean) =>
-      api<FeedAuthStatus>("/api/v1/feed-auth", {
-        method: "POST",
-        body: JSON.stringify({ enabled }),
-      }),
-    onSuccess: (d) => {
-      qc.setQueryData(["feed-auth"], d);
-      qc.invalidateQueries({ queryKey: ["settings"] });
-    },
-    onError: (e) => setMsg(`failed${e instanceof ApiError ? ` (${e.status})` : ""}`),
-  });
-
-  const regenM = useMutation({
-    mutationFn: () =>
-      api<FeedAuthStatus>("/api/v1/feed-auth/regenerate", { method: "POST" }),
-    onSuccess: (d) => {
-      qc.setQueryData(["feed-auth"], d);
-      qc.invalidateQueries({ queryKey: ["settings"] });
-      setMsg("Key rotated. Subscribe again in each app using the new URL.");
-    },
-    onError: (e) => setMsg(`rotate failed${e instanceof ApiError ? ` (${e.status})` : ""}`),
-  });
-
-  const copy = async (field: string, value: string) => {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopied(field);
-      setTimeout(() => setCopied((c) => (c === field ? null : c)), 1500);
-    } catch {
-      setMsg("Copy failed. Select the field and copy manually.");
-    }
-  };
-
-  const regenerate = () => {
-    if (!confirm("Rotate the feed key? Every subscribed app must re-subscribe with the new URL.")) {
-      return;
-    }
-    setMsg(null);
-    regenM.mutate();
-  };
-
-  const data = authQ.data;
-  const enabled = Boolean(data?.enabled);
-
-  return (
-    <div className="space-y-3">
-      <p className="text-sm text-mute">
-        Require a key on feed and media URLs. When disabled, anyone with the URL can subscribe.
-      </p>
-      <div className="flex items-center justify-between gap-3 py-1">
-        <label className="label mb-0" htmlFor="FEED_AUTH_ENABLED">
-          Enabled
-        </label>
-        <Toggle
-          id="FEED_AUTH_ENABLED"
-          checked={enabled}
-          onChange={(v) => {
-            setMsg(null);
-            toggleM.mutate(v);
-          }}
-        />
-      </div>
-      {enabled && (
-        <p className="text-sm text-danger">
-          Subscribe again using the feed URL below. Apps with the old URL cannot access the feed.
-        </p>
-      )}
-      {enabled && data?.keyed_feed_url && (
-        <CopyRow
-          label="Feed URL"
-          value={data.keyed_feed_url}
-          copied={copied === "url"}
-          onCopy={() => copy("url", data.keyed_feed_url!)}
-        />
-      )}
-      {enabled && data?.key && (
-        <CopyRow
-          label="key"
-          value={data.key}
-          copied={copied === "key"}
-          onCopy={() => copy("key", data.key!)}
-        />
-      )}
-      <FeedbackMsg msg={msg} as="p" />
-      {enabled && (
-        <button className="btn-ghost btn-danger" onClick={regenerate} disabled={regenM.isPending}>
-          {regenM.isPending ? "Rotating..." : "Regenerate key"}
-        </button>
-      )}
     </div>
   );
 }

@@ -4,8 +4,9 @@ Share an article link from any app -> the shortcut logs in (password mode),
 submits the URL to /api/v1/submit, and notifies that it was queued.
 Fire-and-forget: it does not poll for processing completion.
 
-After importing the signed shortcut, edit the two Text actions at the top to set
-your server URL and admin password (see ios-shortcut/README.md).
+After importing the signed shortcut, edit the Text actions at the top to set
+your server URL and admin password, and optionally a feed slug (see
+ios-shortcut/README.md).
 """
 import os
 import plistlib
@@ -91,7 +92,7 @@ actions.append(act("is.workflow.actions.getitemfromlist", {
 }))
 actions.append(act("is.workflow.actions.setvariable", {"WFVariableName": "articleUrl"}))
 
-# Editable config: edit these two Text actions in the Shortcuts app after import.
+# Editable config: edit these Text actions in the Shortcuts app after import.
 actions.append(act("is.workflow.actions.gettext", {
     "WFTextActionText": plain_text("https://YOUR-AUDICLE-HERE.example.com"),
 }))
@@ -101,6 +102,12 @@ actions.append(act("is.workflow.actions.gettext", {
     "WFTextActionText": plain_text("YOUR-PASSWORD-HERE"),
 }))
 actions.append(act("is.workflow.actions.setvariable", {"WFVariableName": "password"}))
+
+# Optional feed slug or id. Blank lets the server choose (feed rule, else default feed).
+actions.append(act("is.workflow.actions.gettext", {
+    "WFTextActionText": plain_text(""),
+}))
+actions.append(act("is.workflow.actions.setvariable", {"WFVariableName": "feed"}))
 
 # ============================================================
 # IF urls has any value -> do the work
@@ -153,7 +160,8 @@ actions.append(act("is.workflow.actions.conditional", {
     "WFControlFlowMode": 2,
 }))
 
-# ---- Submit: POST {server}/api/v1/submit {"url": articleUrl} + X-CSRF-Token ----
+# ---- Submit: POST {server}/api/v1/submit {"url": articleUrl, "feed": feed} + X-CSRF-Token ----
+# An empty feed string means "no explicit feed" to the server.
 actions.append(act("is.workflow.actions.downloadurl", {
     "WFURL": text_with_vars([("", "server"), ("/api/v1/submit", None)]),
     "WFHTTPMethod": "POST",
@@ -162,6 +170,10 @@ actions.append(act("is.workflow.actions.downloadurl", {
         {"WFItemType": 0,
          "WFKey": {"Value": {"string": "url"}, "WFSerializationType": "WFTextTokenString"},
          "WFValue": text_with_vars([("", "articleUrl")]),
+        },
+        {"WFItemType": 0,
+         "WFKey": {"Value": {"string": "feed"}, "WFSerializationType": "WFTextTokenString"},
+         "WFValue": text_with_vars([("", "feed")]),
         },
     ]}, "WFSerializationType": "WFDictionaryFieldValue"},
     "WFHTTPHeaders": {"Value": {"WFDictionaryFieldValueItems": [

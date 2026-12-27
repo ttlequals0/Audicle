@@ -3018,6 +3018,11 @@ components:
           - type: integer
           - type: 'null'
           title: Episode Number
+        book_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Book Id
         feed:
           anyOf:
           - $ref: '#/components/schemas/FeedRef'

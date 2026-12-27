@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, DragEvent, FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, DragEvent, FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError, Book, JobRow, JobStatus, postForm, SettingsPayload, VoiceSlot } from "../lib/api";
 import { fileExt, formatBytes, formatDateTime, statusTag } from "../lib/format";
@@ -7,6 +7,7 @@ import ActionMenu from "../components/ActionMenu";
 import BooksSection from "../components/BooksSection";
 import SectionToggle from "../components/SectionToggle";
 import { pollIntervalMs } from "../lib/polling";
+import { feedConflict, matchRule, urlHost, useFeedRules, useFeeds } from "../lib/feeds";
 
 interface SubmitResponse {
   job_id: string;
@@ -49,6 +50,8 @@ export default function Home() {
   const [error, setError] = useState<string | null>(null);
   // Reference-voice choice for this submission: "random" (default), "last", or a slot id.
   const [voice, setVoice] = useState("random");
+  // Target feed: "auto" lets the server pick (existing episode, host rule, else default).
+  const [pickedFeed, setPickedFeed] = useState("auto");
   const [split, setSplit] = useState(false);
   // Split fallbacks queued fine, so they leave the file list and report here.
   const [splitNotes, setSplitNotes] = useState<string[]>([]);
@@ -58,6 +61,7 @@ export default function Home() {
   // toggles are remembered across reloads.
   const [recentOpen, setRecentOpen] = usePersistentOpen("home.recents.open", false);
   const [voiceOpen, setVoiceOpen] = usePersistentOpen("home.voice.open", false);
+  const [feedOpen, setFeedOpen] = usePersistentOpen("home.feed.open", false);
   const qc = useQueryClient();
 
   // Effective upload cap (MB) from the operator-tunable UPLOAD_MAX_MB setting, so
@@ -103,6 +107,27 @@ export default function Home() {
     if (!files.some(canSplit)) setSplit(false);
   }, [files]);
 
+  const feedsQ = useFeeds();
+  const rulesQ = useFeedRules();
+  const feeds = feedsQ.data ?? [];
+  const rules = rulesQ.data ?? [];
+  // One feed and no rules: nothing to choose, so the picker stays out of the way.
+  const showFeedPicker = feeds.length > 1 || rules.length > 0;
+  // Uploads have no host, so only a typed link can hit a rule.
+  const ruleFeed = useMemo(
+    () => (mode === "url" ? matchRule(urlHost(url), rulesQ.data ?? []) : null),
+    [mode, url, rulesQ.data]
+  );
+  const autoLabel = ruleFeed ? `Auto (${ruleFeed.title})` : "Auto";
+  // If the picked feed is deleted meanwhile, fall back to Auto so the label,
+  // the select and the submitted value cannot disagree.
+  const feed =
+    pickedFeed !== "auto" && feedsQ.data && !feedsQ.data.some((f) => f.id === pickedFeed)
+      ? "auto"
+      : pickedFeed;
+  const feedChoiceLabel =
+    feed === "auto" ? autoLabel : (feeds.find((f) => f.id === feed)?.title ?? autoLabel);
+
   const configuredMb = Number(
     settingsQ.data?.values.UPLOAD_MAX_MB ?? settingsQ.data?.defaults.UPLOAD_MAX_MB
   );
@@ -111,10 +136,9 @@ export default function Home() {
   const maxUploadBytes = maxUploadMb * 1024 * 1024;
 
   const onError = (e: unknown) => {
-    if (e instanceof ApiError) {
-      setError(
-        typeof e.detail === "object" && e.detail ? JSON.stringify(e.detail) : String(e.detail)
-      );
+    const conflict = feedConflict(e);
+    if (conflict) {
+      setError(`${conflict.message} It is in the feed "${conflict.feed.title}". Move it from the Feed page.`);
     } else {
       setError((e as Error).message);
     }
@@ -124,7 +148,7 @@ export default function Home() {
     mutationFn: (input: string) =>
       api<SubmitResponse>("/api/v1/submit", {
         method: "POST",
-        body: JSON.stringify({ url: input, voice }),
+        body: JSON.stringify({ url: input, voice, ...(feed !== "auto" ? { feed } : {}) }),
       }),
     onSuccess: () => {
       setUrl("");
@@ -152,6 +176,7 @@ export default function Home() {
         const fd = new FormData();
         fd.append("file", f);
         fd.append("voice", voice);
+        if (feed !== "auto") fd.append("feed", feed);
         if (split && canSplit(f)) fd.append("split_chapters", "true");
         try {
           const res = await postForm<UploadResponse>("/api/v1/upload", fd);
@@ -535,6 +560,28 @@ export default function Home() {
               No voice loaded. Add a voice in Settings to get started.
             </p>
           )}
+          {showFeedPicker && (
+            <div>
+              <SectionToggle expanded={feedOpen} onToggle={() => setFeedOpen(!feedOpen)}>
+                Feed: {feedChoiceLabel}
+              </SectionToggle>
+              {feedOpen && (
+                <select
+                  className="field mt-2"
+                  value={feed}
+                  onChange={(e) => setPickedFeed(e.target.value)}
+                  aria-label="Feed"
+                >
+                  <option value="auto">Feed: {autoLabel}</option>
+                  {feeds.map((f) => (
+                    <option key={f.id} value={f.id}>
+                      Feed: {f.title}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+          )}
           {effectiveTtsBackend === "wrapper" && (
             <div>
               <SectionToggle expanded={voiceOpen} onToggle={() => setVoiceOpen(!voiceOpen)}>
@@ -760,6 +807,8 @@ function progressSuffix(j: JobRow): string {
 /** Turn an upload failure into something worth showing next to a filename. */
 function uploadFailureMessage(e: unknown): string {
   if (!(e instanceof ApiError)) return (e as Error).message;
+  const conflict = feedConflict(e);
+  if (conflict) return `already in the feed "${conflict.feed.title}". Move it from the Feed page`;
   if (e.status === 409) return "already in the feed";
   const detail = e.detail;
   if (typeof detail === "string") return detail;

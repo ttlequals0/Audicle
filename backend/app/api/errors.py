@@ -16,6 +16,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.services.feeds import UnknownFeedError
 from app.services.jobs import FeedConflictError
 
 logger = logging.getLogger("app.api.errors")
@@ -70,6 +71,10 @@ def register(app: FastAPI) -> None:
                 "feed": {"id": exc.feed_id, "slug": exc.slug, "title": exc.title},
             },
         )
+
+    @app.exception_handler(UnknownFeedError)
+    async def _unknown_feed_handler(request: Request, exc: UnknownFeedError) -> JSONResponse:
+        return envelope(status=404, error="feed not found")
 
     @app.exception_handler(Exception)
     async def _unhandled_handler(request: Request, exc: Exception) -> JSONResponse:

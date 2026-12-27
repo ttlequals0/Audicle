@@ -6,7 +6,7 @@
 
 Self-hosted Podcasting 2.0 service that turns saved articles into a personal podcast feed.
 
-Paste a URL or upload a document (PDF including scanned, DOCX, EPUB, Markdown, text, HTML, or an image), wait a few minutes, and get an episode with cloned-voice narration, chapters, artwork, an LLM-written episode summary, and a WebVTT transcript. EPUB and PDF books can be split into one episode per chapter. Subscribe in Pocket Casts, Overcast, or Apple Podcasts like any other show.
+Paste a URL or upload a document (PDF including scanned, DOCX, EPUB, Markdown, text, HTML, or an image), wait a few minutes, and get an episode with cloned-voice narration, chapters, artwork, an LLM-written episode summary, and a WebVTT transcript. EPUB and PDF books can be split into one episode per chapter. One install can publish several feeds, each with its own URL, artwork, key and retention. Subscribe in Pocket Casts, Overcast, or Apple Podcasts like any other show.
 
 *Your reading list, as a podcast you own.*
 
@@ -91,7 +91,7 @@ The full index is [docs/README.md](docs/README.md). Start with these:
 | [Configuration](docs/configuration.md) | Every settings category, what saves where |
 | [Environment variables](docs/environment-variables.md) | Every variable, runtime-editable ones flagged |
 | [Voices and TTS](docs/voices-and-tts.md) | Voice cloning, running Chatterbox or Whisper on other hosts |
-| [Feeds and Podcasting 2.0](docs/feeds-and-podcasting.md) | RSS feed, authenticated feeds, chapters, artwork, retention |
+| [Feeds and Podcasting 2.0](docs/feeds-and-podcasting.md) | RSS feeds, multiple feeds, authenticated feeds, chapters, artwork, retention |
 | [Releasing](docs/releasing.md) | Versioning, build, CVE gate, ship |
 | [Deployment runbook](docs/DEPLOYMENT.md) | Health checks, logs, rollback, disk |
 

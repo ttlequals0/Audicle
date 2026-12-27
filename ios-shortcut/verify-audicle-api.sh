@@ -2,6 +2,8 @@
 # Prove the server-side auth + submit flow the iOS shortcut depends on:
 #   POST /api/v1/auth/login  -> sets audicle_session + audicle_csrf cookies, returns csrf_token
 #   POST /api/v1/submit       -> with the session cookie + X-CSRF-Token header
+#   GET  /api/v1/feeds        -> lists feeds (the shortcut's optional feed field)
+#   POST /api/v1/submit       -> accepts a "feed" slug
 #
 # Run this against your live server BEFORE blaming the shortcut. If this passes
 # but the shortcut fails, the problem is iOS Shortcuts cookie handling, not the
@@ -76,5 +78,33 @@ elif [[ "$SUBMIT_CODE" == "401" || "$SUBMIT_CODE" == "403" ]]; then
   exit 1
 else
   echo "FAIL: unexpected status $SUBMIT_CODE" >&2
+  exit 1
+fi
+
+echo "== 3. feeds =="
+FEEDS_RESP="$(curl -sS -b "$JAR" -w $'\n%{http_code}' "$SERVER/api/v1/feeds")"
+FEEDS_CODE="$(printf '%s' "$FEEDS_RESP" | tail -n1)"
+FEEDS_BODY="$(printf '%s' "$FEEDS_RESP" | sed '$d')"
+echo "  http $FEEDS_CODE"
+FEED_SLUG="$(printf '%s' "$FEEDS_BODY" | python3 -c 'import sys,json; d=json.load(sys.stdin); print(d[0]["slug"] if isinstance(d,list) and d else "")' 2>/dev/null || true)"
+if [[ "$FEEDS_CODE" != "200" || -z "$FEED_SLUG" ]]; then
+  echo "FAIL: GET /feeds returned $FEEDS_CODE with no feed (server older than multiple feeds?)" >&2
+  exit 1
+fi
+echo "PASS: GET /feeds ok, default feed slug=$FEED_SLUG"
+
+echo "== 4. submit with feed =="
+FEED_RESP="$(curl -sS -b "$JAR" -w $'\n%{http_code}' \
+  -H 'Content-Type: application/json' \
+  -H "X-CSRF-Token: $CSRF" \
+  -d "$(python3 -c 'import json,sys; print(json.dumps({"url": sys.argv[1], "feed": sys.argv[2]}))' "$TEST_URL" "$FEED_SLUG")" \
+  "$SERVER/api/v1/submit")"
+FEED_CODE="$(printf '%s' "$FEED_RESP" | tail -n1)"
+echo "  http $FEED_CODE"
+echo "  response: $(printf '%s' "$FEED_RESP" | sed '$d')"
+if [[ "$FEED_CODE" == "201" || "$FEED_CODE" == "409" ]]; then
+  echo "PASS: submit accepts feed (409 means the URL already has an episode)"
+else
+  echo "FAIL: submit with feed returned $FEED_CODE (400 or 422 means the field was rejected)" >&2
   exit 1
 fi

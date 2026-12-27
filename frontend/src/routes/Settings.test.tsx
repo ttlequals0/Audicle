@@ -76,6 +76,8 @@ beforeEach(() => {
     if (path === "/api/v1/tts/models") return Promise.resolve({ active: null, models: [] });
     if (path.startsWith("/api/v1/jobs")) return Promise.resolve([]);
     if (path === "/health/live") return Promise.resolve({ version: "test", uptime_seconds: 0 });
+    if (path === "/api/v1/reference/slots" || path === "/api/v1/feeds") return Promise.resolve([]);
+    if (path === "/api/v1/feed-rules") return Promise.resolve({ rules: [] });
     return Promise.resolve({});
   });
 });
@@ -116,6 +118,8 @@ describe("SettingsRoute saves", () => {
       if (path === "/api/v1/settings/ocr/languages") return Promise.resolve({ languages: ["en"], default: "en" });
       if (path === "/api/v1/tts/models") return Promise.resolve({ active: null, models: [] });
       if (path.startsWith("/api/v1/jobs")) return Promise.resolve([]);
+      if (path === "/api/v1/feeds") return Promise.resolve([]);
+      if (path === "/api/v1/feed-rules") return Promise.resolve({ rules: [] });
       return Promise.resolve({});
     });
     renderSettings();
@@ -166,6 +170,8 @@ describe("SettingsRoute saves", () => {
       if (path === "/api/v1/settings/ocr/languages") return Promise.resolve({ languages: ["en"], default: "en" });
       if (path === "/api/v1/tts/models") return Promise.resolve({ active: null, models: [] });
       if (path.startsWith("/api/v1/jobs")) return Promise.resolve([]);
+      if (path === "/api/v1/feeds") return Promise.resolve([]);
+      if (path === "/api/v1/feed-rules") return Promise.resolve({ rules: [] });
       return Promise.resolve({});
     });
     renderSettings();
@@ -270,5 +276,22 @@ describe("SettingsRoute saves", () => {
     }));
     await waitFor(() => expect(screen.queryByRole("button", { name: "Save settings" })).not.toBeInTheDocument());
     expect(field).toHaveValue('{"speed": 1.1}');
+  });
+});
+
+describe("SettingsRoute publishing", () => {
+  it("offers Feeds and Feed rules, and no longer the single-feed form or key widget", async () => {
+    renderSettings(createClient(), "publishing");
+    expect(await screen.findByRole("button", { name: /^Feeds/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Feed rules/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Authenticated feeds/ })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Feed title")).not.toBeInTheDocument();
+  });
+
+  it("finds Feeds by a per-feed action in search", async () => {
+    const user = userEvent.setup();
+    renderSettings(createClient(), "publishing");
+    await user.type(await screen.findByLabelText("Search settings"), "recreate");
+    expect(await screen.findByText(/1 matching section/)).toBeInTheDocument();
   });
 });
