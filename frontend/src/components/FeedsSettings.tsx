@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, Feed, FeedAuthStatus, FeedPatch } from "../lib/api";
 import { errorMessage, FEEDS_KEY, FEED_RULES_KEY, useFeeds } from "../lib/feeds";
@@ -105,7 +105,7 @@ export default function FeedsWidget() {
                 {feed.title}
                 {feed.is_default && <span className="format-badge ml-2 normal-case">Default</span>}
               </div>
-              <div className="text-xs text-mute">
+              <div className="text-xs text-mute break-all">
                 {feed.episode_count} episode{feed.episode_count === 1 ? "" : "s"}, /{feed.slug}
               </div>
             </div>
@@ -218,6 +218,8 @@ function FeedEditor({
   const { patch, error: patchError } = buildPatch(base, draft);
   const dirty = Object.keys(patch).length > 0;
   useUnsavedChanges(dirty);
+  // A failed save's message describes the old draft; drop it once the draft changes.
+  useEffect(() => setMsg((m) => (m && !m.ok ? null : m)), [draft]);
 
   const setField = (key: FieldKey, next: FieldState) =>
     setDraft((d) => ({ ...d, fields: { ...d.fields, [key]: next } }));

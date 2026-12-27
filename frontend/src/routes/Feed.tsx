@@ -152,6 +152,14 @@ export default function Feed() {
     onError: (e) => setMoveError(errorMessage(e, "move failed")),
   });
 
+  // Return focus to the row's actions menu so keyboard users keep their place.
+  const closeMove = (id: string) => {
+    setMoveId(null);
+    document
+      .querySelector<HTMLElement>(`#episode-${id} button[aria-label^="Redo actions"]`)
+      ?.focus();
+  };
+
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(feedUrl);
@@ -180,9 +188,9 @@ export default function Feed() {
 
   return (
     <div>
-      <div className="flex items-baseline justify-between mb-3">
-        <h1 className="text-2xl font-black tracking-tight">Feed</h1>
-        <div className="text-xs text-mute">
+      <div className="flex items-baseline justify-between gap-3 mb-3">
+        <h1 className="text-2xl font-black tracking-tight shrink-0">Feed</h1>
+        <div className="text-xs text-mute min-w-0 text-right">
           {q ? `${total} matching` : `${total} episode${total === 1 ? "" : "s"}`}
           {activeFeed ? ` in ${activeFeed.title}` : ""}
         </div>
@@ -278,16 +286,17 @@ export default function Feed() {
         {episodes.map((ep) => (
           <article
             key={ep.id}
+            id={`episode-${ep.id}`}
             className="card p-4"
             aria-label={`Episode ${ep.title ?? ep.source_filename ?? sourceDomain(ep.original_url)}`}
           >
             <div className="flex gap-3">
               <EpisodeArtwork ep={ep} />
               <div className="flex-1 min-w-0">
-                <div className="flex items-start gap-2 mb-1">
+                <div className="flex flex-wrap items-start gap-2 mb-1">
                   {ep.source_type === "upload" ? (
                     // No real link for an uploaded document; render the title as text.
-                    <span className="text-sm font-bold leading-snug line-clamp-2 flex-1">
+                    <span className="text-sm font-bold leading-snug line-clamp-2 flex-1 min-w-[10rem] sm:min-w-0">
                       {ep.title ?? ep.source_filename ?? "Uploaded document"}
                     </span>
                   ) : (
@@ -295,7 +304,7 @@ export default function Feed() {
                       href={ep.original_url}
                       target="_blank"
                       rel="noreferrer"
-                      className="text-sm font-bold leading-snug hover:text-accent line-clamp-2 flex-1"
+                      className="text-sm font-bold leading-snug hover:text-accent line-clamp-2 flex-1 min-w-[10rem] sm:min-w-0"
                     >
                       {ep.title ?? ep.original_url}
                     </a>
@@ -303,7 +312,7 @@ export default function Feed() {
                   {multiFeed && ep.feed && (
                     <button
                       type="button"
-                      className="format-badge normal-case hover:text-fg"
+                      className="format-badge normal-case hover:text-fg order-last max-w-full min-w-0 truncate text-left sm:order-none sm:max-w-[50%] sm:shrink"
                       aria-pressed={feedFilter === ep.feed.id}
                       aria-label={`Feed ${ep.feed.title}: filter by this feed`}
                       onClick={() => toggleFeed(ep.feed!.id)}
@@ -430,7 +439,7 @@ export default function Feed() {
                 pending={moveM.isPending}
                 error={moveError}
                 onMove={(feed) => moveM.mutate({ id: ep.id, feed })}
-                onClose={() => setMoveId(null)}
+                onClose={() => closeMove(ep.id)}
               />
             )}
           </article>
