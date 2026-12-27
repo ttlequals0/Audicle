@@ -26,6 +26,8 @@ from app.api.v1.feed_auth import (
 )
 from app.api.v1.feed_ref import FeedRef, feed_settings, require_feed, to_ref
 from app.config import Settings, get_settings
+from app.culvert.state import build_remote_address, settings_db
+from app.culvert.urls import RemoteAddress, remote_feed_url
 from app.services import episodes, feed, feed_revision, feeds
 
 router = APIRouter(tags=["feeds"])
@@ -48,6 +50,10 @@ class FeedOut(BaseModel):
     inherited: list[str] = Field(description="Fields currently following the default feed.")
     episode_count: int
     feed_url: str = Field(description="Subscribe URL; carries the key when auth is on.")
+    remote_feed_url: str | None = Field(
+        default=None,
+        description="Address through Culvert; set only while Culvert is on with an address.",
+    )
     created_at: str
 
 
@@ -105,8 +111,16 @@ class FeedRulesOut(BaseModel):
     rules: list[FeedRuleOut]
 
 
+def _remote_address(settings: Settings) -> RemoteAddress | None:
+    return build_remote_address(settings, settings_db(settings))
+
+
 def _feed_out(
-    conn: sqlite3.Connection, settings: Settings, row: feeds.Feed, counts: dict[str, int]
+    conn: sqlite3.Connection,
+    settings: Settings,
+    row: feeds.Feed,
+    counts: dict[str, int],
+    address: RemoteAddress | None,
 ) -> FeedOut:
     resolved = feeds.effective(row, feeds.get_default(conn))
     current = feed_settings(conn, settings, row)
@@ -130,6 +144,9 @@ def _feed_out(
         else [f for f in feeds.INHERITABLE if getattr(row, f) is None],
         episode_count=counts.get(row.id, 0),
         feed_url=feed.self_feed_url(current, key or None),
+        remote_feed_url=None
+        if address is None
+        else remote_feed_url(address, row.slug, key or None),
         created_at=row.created_at,
     )
 
@@ -145,7 +162,8 @@ async def list_feeds(
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> list[FeedOut]:
     counts = episodes.published_counts_by_feed(conn)
-    return [_feed_out(conn, settings, row, counts) for row in feeds.list_feeds(conn)]
+    address = _remote_address(settings)
+    return [_feed_out(conn, settings, row, counts, address) for row in feeds.list_feeds(conn)]
 
 
 @router.post("/feeds", status_code=201, response_model=FeedOut, summary="Create a feed")
@@ -159,7 +177,7 @@ async def create_feed(
         created = feeds.create(conn, settings, title=body.title, **fields)
     except (feeds.SlugConflictError, feeds.InvalidFeedValueError) as exc:
         raise _guard_feed_errors(exc) from exc
-    return _feed_out(conn, settings, created, {})
+    return _feed_out(conn, settings, created, {}, _remote_address(settings))
 
 
 @router.get("/feeds/{feed_id}", response_model=FeedOut, summary="Read one feed")
@@ -169,7 +187,9 @@ async def get_feed(
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> FeedOut:
     row = require_feed(conn, feed_id)
-    return _feed_out(conn, settings, row, episodes.published_counts_by_feed(conn))
+    return _feed_out(
+        conn, settings, row, episodes.published_counts_by_feed(conn), _remote_address(settings)
+    )
 
 
 @router.patch("/feeds/{feed_id}", response_model=FeedOut, summary="Update a feed")
@@ -200,7 +220,13 @@ async def patch_feed(
     except Exception:
         conn.rollback()
         raise
-    return _feed_out(conn, settings, updated, episodes.published_counts_by_feed(conn))
+    return _feed_out(
+        conn,
+        settings,
+        updated,
+        episodes.published_counts_by_feed(conn),
+        _remote_address(settings),
+    )
 
 
 @router.delete("/feeds/{feed_id}", status_code=204, summary="Delete a feed and its episodes")
