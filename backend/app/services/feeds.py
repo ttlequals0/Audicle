@@ -273,13 +273,17 @@ def resolve_artwork(feed: Feed, default: Feed) -> Artwork:
     return Artwork("builtin")
 
 
-def artwork_path(artwork: Artwork, key: str | None = None) -> str:
-    """The server path of an uploaded cover; the key rides the path, never a query string."""
+def artwork_path(feed_id: str, artwork: Artwork, key: str | None = None) -> str:
+    """The path feed ``feed_id`` links its uploaded cover at; the key rides the path.
+
+    The stem names the requesting feed and the version of the file served, and
+    ``key`` is that same feed's own key, so no feed's output carries another's key.
+    """
 
     owner = artwork.owner
     if owner is None:
         raise ValueError("artwork has no uploaded file")
-    stem = f"{owner.id}-{owner.artwork_version}"
+    stem = f"{feed_id}-{owner.artwork_version}"
     return f"/media/feed-art/{f'{stem}-{key}' if key else stem}.jpg"
 
 
@@ -323,9 +327,9 @@ def as_settings(base: Settings, feed: Feed, default: Feed) -> Settings:
             update[key] = value
     artwork = resolve_artwork(feed, default)
     if artwork.owner is not None:
-        enabled, owner_key = effective_auth(artwork.owner, default)
+        enabled, own_key = effective_auth(feed, default)
         update["FEED_ARTWORK_URL"] = base.BASE_URL.rstrip("/") + artwork_path(
-            artwork, owner_key if enabled else None
+            feed.id, artwork, own_key if enabled else None
         )
     return base.model_copy(update=update)
 

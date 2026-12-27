@@ -202,7 +202,6 @@ def test_episode_cover_still_wins_over_the_feed_image(env: Path) -> None:
 
 def test_key_enforcement_on_the_image_route(env: Path) -> None:
     with _client(env) as client:
-        default_id = _default_id(client)
         feed = _make_feed(client)
         other = _make_feed(client, "Third Show")
         fid = feed["id"]
@@ -221,18 +220,66 @@ def test_key_enforcement_on_the_image_route(env: Path) -> None:
         wrong_version = re.sub(r"-[0-9a-f]{16}-", "-" + "0" * 16 + "-", f"{stem}-{key}.jpg")
         assert client.get(wrong_version).status_code == 404
 
-        # An inheriting feed links the default feed's image with the default feed's key.
-        default_key = client.put(f"{API}/feeds/{default_id}/auth", json={"enabled": True}).json()["key"]
-        _upload(client, default_id, _image(color=(9, 9, 9)))
-        client.delete(f"{API}/feeds/{fid}/artwork")
-        _publish(env, "epart4", other["id"])
-        client.put(f"{API}/feeds/{other['id']}/auth", json={"enabled": False})
-        out = client.get(f"{API}/feeds/{other['id']}").json()
-        assert out["artwork_source"] == "default_feed_upload"
-        channel, _ = _rss_images(client, out["slug"])
-        assert channel.endswith(f"-{default_key}.jpg")
+
+def _two_keyed_feeds(client: TestClient, env: Path) -> tuple[dict, str, str, str, str]:
+    default_id = _default_id(client)
+    inheritor = _make_feed(client, "Inheritor")
+    key_a = client.put(f"{API}/feeds/{default_id}/auth", json={"enabled": True}).json()["key"]
+    key_b = client.put(f"{API}/feeds/{inheritor['id']}/auth", json={"enabled": True}).json()["key"]
+    assert key_a != key_b
+    up = _upload(client, default_id, _image())
+    assert up.status_code == 200
+    _publish(env, "epinh1", inheritor["id"])
+    return inheritor, default_id, key_a, key_b, up.json()["artwork_image_url"]
+
+
+def test_no_output_of_one_feed_contains_another_feeds_key(env: Path) -> None:
+    with _client(env) as client:
+        inheritor, _, key_a, key_b, _ = _two_keyed_feeds(client, env)
+        rss = client.get(f"/rss/{inheritor['slug']}.xml?key={key_b}").text
+        api = client.get(f"{API}/feeds/{inheritor['id']}").text
+        assert key_a not in rss
+        assert key_a not in api
+        assert key_b in rss
+        channel, item = _rss_images(client, inheritor["slug"], key_b)
+        assert channel == item
+        assert channel.endswith(f"/media/feed-art/{inheritor['id']}-{channel.split('-')[-2]}-{key_b}.jpg")
+        assert inheritor["id"] in channel
+
+
+def test_inheriting_feed_image_is_scoped_to_the_inheriting_feeds_key(env: Path) -> None:
+    with _client(env) as client:
+        inheritor, _, key_a, key_b, a_url = _two_keyed_feeds(client, env)
+        channel, _ = _rss_images(client, inheritor["slug"], key_b)
+        b_path = _path(channel)
+        assert client.get(b_path).status_code == 200
+        bare = b_path.removesuffix(f"-{key_b}.jpg") + ".jpg"
+        assert client.get(bare).status_code == 401
+        assert client.get(bare.removesuffix(".jpg") + f"-{key_a}.jpg").status_code == 401
+        a_stem = a_url.removesuffix(".jpg")
+        assert client.get(f"{a_stem}-{key_a}.jpg").status_code == 200
+        assert client.get(f"{a_stem}-{key_b}.jpg").status_code == 401
+
+
+def test_inheriting_feed_with_auth_off_links_a_keyless_image(env: Path) -> None:
+    with _client(env) as client:
+        inheritor, _, key_a, _, _ = _two_keyed_feeds(client, env)
+        client.put(f"{API}/feeds/{inheritor['id']}/auth", json={"enabled": False})
+        channel, _ = _rss_images(client, inheritor["slug"])
+        assert key_a not in channel
+        assert not re.search(r"-[0-9a-f]{64}\.jpg$", channel)
         assert client.get(_path(channel)).status_code == 200
-        assert client.get(re.sub(r"-[0-9a-f]{64}\.jpg$", ".jpg", _path(channel))).status_code == 401
+
+
+def test_default_upload_change_moves_the_inheriting_feeds_image_url(env: Path) -> None:
+    with _client(env) as client:
+        inheritor, default_id, _, key_b, _ = _two_keyed_feeds(client, env)
+        old, _ = _rss_images(client, inheritor["slug"], key_b)
+        _upload(client, default_id, _image(color=(7, 7, 7)))
+        new, _ = _rss_images(client, inheritor["slug"], key_b)
+        assert new != old
+        assert client.get(_path(old)).status_code == 404
+        assert client.get(_path(new)).status_code == 200
 
 
 def test_unknown_feed_art_is_401_when_any_feed_is_protected_else_404(env: Path) -> None:
