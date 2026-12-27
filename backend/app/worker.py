@@ -17,6 +17,7 @@ from datetime import UTC, datetime, timedelta
 from app.config import RUNTIME_SETTING_BOUNDS, Settings, clamp_to_bounds, get_settings
 from app.core import database
 from app.services import (
+    feeds,
     jobs,
     pipeline,
     reachability,
@@ -163,12 +164,20 @@ def _maybe_run_retention_sweep(settings: Settings, last_sweep_day: str | None) -
         ).isoformat()
         if last_sweep_day is not None and last_sweep_day >= due_day:
             return last_sweep_day
-        # RETENTION_DAYS <= 0 means "keep forever": skip the automatic episode/job
-        # purge. The wipe-all-on-zero contract (year-9999 cutoff) is reserved for
-        # the explicit operator-initiated POST /api/v1/purge?older_than_days=0
-        # &confirm=true, so the env knob can't silently delete everything daily.
+        # A feed's retention_days <= 0 means "keep forever": skip its automatic
+        # episode purge. The wipe-all-on-zero contract (year-9999 cutoff) is reserved
+        # for the explicit operator-initiated POST /api/v1/purge?older_than_days=0
+        # &confirm=true, so the knob can't silently delete everything daily.
+        with database.connection(overlaid.DATA_DIR) as conn:
+            default_feed = feeds.get_default(conn)
+            feed_windows = [
+                (feed.id, feeds.effective(feed, default_feed).retention_days)
+                for feed in feeds.list_feeds(conn)
+            ]
+        for feed_id, days in feed_windows:
+            if days and days > 0:
+                retention.purge_older_than(overlaid, older_than_days=days, feed_id=feed_id)
         if overlaid.RETENTION_DAYS > 0:
-            retention.purge_older_than(overlaid, older_than_days=overlaid.RETENTION_DAYS)
             retention.purge_expired_jobs(overlaid, older_than_days=overlaid.RETENTION_DAYS)
         retention.sweep_orphan_media(overlaid)
         database.prune_backups(

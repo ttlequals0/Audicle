@@ -44,8 +44,11 @@ _MAX_OLDER_THAN_DAYS = MAX_OLDER_THAN_DAYS  # backwards-compat alias
 def purge_older_than(
     settings: Settings,
     older_than_days: int,
+    feed_id: str | None = None,
 ) -> PurgeResult:
     """Delete episode rows + on-disk media older than ``older_than_days``.
+
+    ``feed_id`` limits the purge to that feed's episodes; ``None`` covers every feed.
 
     ``older_than_days=0`` is the explicit "wipe everything" contract used by
     the purge endpoint: it removes every row unconditionally (including any
@@ -66,13 +69,15 @@ def purge_older_than(
         cutoff = datetime.now(UTC) - timedelta(days=older_than_days)
         cutoff_iso = cutoff.strftime("%Y-%m-%dT%H:%M:%SZ")
 
+    feed_clause = "" if feed_id is None else " AND feed_id = ?"
+    feed_params: tuple[str, ...] = () if feed_id is None else (feed_id,)
     candidate_conn = database.connect(database.db_path(settings.DATA_DIR))
     try:
         candidates = candidate_conn.execute(
             "SELECT id FROM episodes WHERE pub_date < ? "
             "AND id NOT IN (SELECT episode_id FROM jobs "
-            "WHERE status IN ('staging', 'queued', 'processing'))",
-            (cutoff_iso,),
+            "WHERE status IN ('staging', 'queued', 'processing'))" + feed_clause,
+            (cutoff_iso, *feed_params),
         ).fetchall()
     finally:
         candidate_conn.close()
@@ -87,10 +92,11 @@ def purge_older_than(
             try:
                 conn.execute("BEGIN IMMEDIATE")
                 row = conn.execute(
-                    "SELECT audio_path, artwork_path FROM episodes WHERE id = ? AND pub_date < ? "
+                    "SELECT audio_path, artwork_path, feed_id FROM episodes "
+                    "WHERE id = ? AND pub_date < ? "
                     "AND id NOT IN (SELECT episode_id FROM jobs "
-                    "WHERE status IN ('staging', 'queued', 'processing'))",
-                    (episode_id, cutoff_iso),
+                    "WHERE status IN ('staging', 'queued', 'processing'))" + feed_clause,
+                    (episode_id, cutoff_iso, *feed_params),
                 ).fetchone()
                 if row is None:
                     conn.execute("COMMIT")
@@ -100,7 +106,8 @@ def purge_older_than(
                     (episode_id,),
                 ).fetchall()
                 conn.execute("DELETE FROM episodes WHERE id = ?", (episode_id,))
-                feed_revision.bump(conn)
+                if row["feed_id"]:
+                    feed_revision.bump(conn, row["feed_id"])
                 conn.execute("COMMIT")
             except Exception:
                 if conn.in_transaction:
@@ -128,6 +135,7 @@ def purge_older_than(
         extra={
             "event": "retention_sweep_complete",
             "older_than_days": older_than_days,
+            "feed_id": feed_id,
             "cutoff": "wipe_all" if older_than_days == 0 else cutoff_iso,
             "rows_deleted": len(deleted_ids),
             "files_removed": files_removed,
