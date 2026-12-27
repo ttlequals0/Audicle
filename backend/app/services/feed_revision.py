@@ -73,6 +73,21 @@ def bump(conn: sqlite3.Connection, feed_id: str, settings: Settings | None = Non
         )
 
 
+def bump_with_inheritors(
+    conn: sqlite3.Connection,
+    feed_id: str,
+    settings: Settings | None = None,
+    *,
+    inheritors: bool = True,
+) -> None:
+    """Bump a feed; ``inheritors`` also bumps every other feed, which inherit from the
+    default feed, so pass it only when the default feed changed."""
+
+    bump(conn, feed_id, settings)
+    if inheritors:
+        bump_all(conn, skip=feed_id)
+
+
 def bump_all(conn: sqlite3.Connection, *, skip: str | None = None) -> None:
     """Bump every feed but ``skip``; each one's stale fingerprint is refreshed on its next request."""
 

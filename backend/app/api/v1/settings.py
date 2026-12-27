@@ -214,7 +214,7 @@ async def put_settings_overrides(
                 continue
             _validate_value(key, value, settings)
             updates[key] = value
-            proposed[key] = runtime_settings._serialize(value)
+            proposed[key] = runtime_settings.serialize(value)
 
         try:
             effective = runtime_settings.validated_overlay(settings, proposed)
@@ -240,8 +240,7 @@ async def put_settings_overrides(
             for key in updates
         ):
             default_id = feeds.get_default(conn).id
-            feed_revision.bump(conn, default_id, effective)
-            feed_revision.bump_all(conn, skip=default_id)
+            feed_revision.bump_with_inheritors(conn, default_id, effective)
         conn.commit()
     except feeds.SlugConflictError as exc:
         conn.rollback()
@@ -291,10 +290,7 @@ def _masked_response(
     for key, value in stored.items():
         # Feed-backed keys always have a value (the default feed's); only a value
         # that differs from the environment default counts as an override.
-        if (
-            key in runtime_settings.FEED_BACKED_KEYS
-            and value == runtime_settings._serialize(getattr(env_defaults, key))
-        ):
+        if runtime_settings.is_env_default(key, value, env_defaults):
             continue
         if key in runtime_settings.MASKED_KEYS:
             values[key] = runtime_settings.MASK_SENTINEL if value else ""

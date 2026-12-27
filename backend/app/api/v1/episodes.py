@@ -23,7 +23,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.api.deps import get_conn
-from app.api.v1.feed_ref import FeedRef, refs_by_id, require_feed
+from app.api.v1.feed_ref import FeedRef, refs_by_id, require_feed, to_ref
 from app.config import Settings, get_settings
 from app.core import database
 from app.core.paths import file_size_or_zero, media_dir
@@ -160,7 +160,7 @@ async def move_episode(
         moved = feeds.move_episode(conn, episode_id, target.id)
     return MoveEpisodeResponse(
         id=episode_id,
-        feed=FeedRef(id=target.id, slug=target.slug, title=target.title),
+        feed=to_ref(target),
         moved_episode_ids=moved,
     )
 

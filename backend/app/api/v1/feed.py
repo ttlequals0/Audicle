@@ -49,11 +49,11 @@ def recreate_feed(
     return FeedRecreateResponse(podcast_guid=guid, guid_epoch=epoch)
 
 
-def require_confirm(confirm: bool) -> None:
+def require_confirm(confirm: bool, action: str = "disruptive") -> None:
     if not confirm:
         raise HTTPException(
             status_code=400,
-            detail="confirm=true is required to acknowledge the disruptive action",
+            detail=f"confirm=true is required to acknowledge the {action} action",
         )
 
 

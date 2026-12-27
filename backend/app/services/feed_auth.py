@@ -1,8 +1,7 @@
 """Optional per-feed key auth for the public feed + media surface.
 
 When a feed has auth on, every public URL of that feed requires the feed's own
-key. RSS, mp3, vtt, and txt carry it as ``?key=``; cover
-art embeds it in the path token (``/media/<episode_id>-<key>.jpg``) because
+key. RSS, mp3, vtt, and txt carry it as ``?key=``; cover art embeds it in the path token (``/media/<episode_id>-<key>.jpg``) because
 podcast apps and CDNs reject image URLs that end in a query string. The key is
 64 lowercase hex chars (``secrets.token_hex(32)``); hex has no hyphens, so the
 cover token splits unambiguously on the last hyphen.

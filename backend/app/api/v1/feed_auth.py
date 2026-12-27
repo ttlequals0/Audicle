@@ -1,11 +1,12 @@
 """``GET/POST /api/v1/feed-auth`` -- manage the optional authenticated-feeds key.
 
 These act on the default feed, whose auth state the runtime-settings bridge
-exposes as ``FEED_AUTH_ENABLED``/``FEED_AUTH_KEY``, but a server-generated secret with lazy generation, rotation,
-and 409-while-disabled semantics does not fit the generic settings form, so it
-gets these purpose-built endpoints. The key is returned in the clear -- the
-operator must read it to build the keyed subscribe URL. Admin session + CSRF come
-from the router-level ``require_admin`` gate in ``router.py``.
+exposes as ``FEED_AUTH_ENABLED``/``FEED_AUTH_KEY``. A server-generated secret with
+lazy generation, rotation, and 409-while-disabled semantics does not fit the
+generic settings form, so it gets these purpose-built endpoints. The key is
+returned in the clear -- the operator must read it to build the keyed subscribe
+URL. Admin session + CSRF come from the router-level ``require_admin`` gate in
+``router.py``.
 """
 
 from __future__ import annotations
@@ -69,14 +70,13 @@ def set_enabled(
         if target is None:
             raise feeds.UnknownFeedError(feed_id)
         resolved = feeds.effective(target, feeds.get_default(conn))
-        feeds.update(conn, target.id, {"auth_enabled": enabled})
         if enabled and not resolved.auth_key:
             feeds.set_auth_key(conn, target.id, feed_auth.generate_key())
-        target = feeds.get(conn, feed_id) or target
+        target = feeds.update(conn, target.id, {"auth_enabled": enabled})
         current = feed_settings(conn, settings, target)
-        feed_revision.bump(conn, target.id, current)
-        if target.is_default:
-            feed_revision.bump_all(conn, skip=target.id)
+        feed_revision.bump_with_inheritors(
+            conn, target.id, current, inheritors=target.is_default
+        )
         conn.commit()
     except Exception:
         conn.rollback()

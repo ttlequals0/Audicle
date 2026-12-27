@@ -315,6 +315,15 @@ def create(conn: sqlite3.Connection, settings: Settings, *, title: str, **fields
     return created
 
 
+def _env_default(field: str) -> object:
+    """What a reset stores on the default feed, which has nothing to inherit from."""
+
+    if field == "auth_enabled":
+        return None  # stays NULL and is resolved against the environment on read
+    value = getattr(get_settings(), _FIELD_SETTINGS[field])
+    return (value or slug.DEFAULT_FEED_TITLE) if field == "title" else value
+
+
 def update(conn: sqlite3.Connection, feed_id: str, changes: dict[str, Any]) -> Feed:
     """Apply ``changes``; ``None`` returns a field to inherit (on the default feed,
     to the environment default, since that feed has nothing to inherit from;
@@ -322,21 +331,19 @@ def update(conn: sqlite3.Connection, feed_id: str, changes: dict[str, Any]) -> F
 
     feed = get(conn, feed_id)
     if feed is None:
-        raise LookupError(f"unknown feed {feed_id}")
+        raise UnknownFeedError(feed_id)
     unknown = set(changes) - {"title", *INHERITABLE}
     if unknown:
         raise InvalidFeedValueError(f"unknown feed fields: {sorted(unknown)}")
     assignments: dict[str, object] = {}
     for field, value in changes.items():
+        if value is None and feed.is_default:
+            value = _env_default(field)
         if field == "title":
-            if value is None and feed.is_default:
-                value = get_settings().FEED_TITLE or slug.DEFAULT_FEED_TITLE
             assignments["title"] = _clean_title(value)
             assignments["slug"] = slug.feed_slug(assignments["title"])
-            continue
-        if value is None and feed.is_default and field != "auth_enabled":
-            value = getattr(get_settings(), _FIELD_SETTINGS[field])
-        assignments[field] = _clean_field(field, value)
+        else:
+            assignments[field] = _clean_field(field, value)
     if "slug" in assignments:
         _validate_slug_free(conn, str(assignments["slug"]), feed_id)
     if assignments:
@@ -350,7 +357,7 @@ def update(conn: sqlite3.Connection, feed_id: str, changes: dict[str, Any]) -> F
             raise SlugConflictError(str(assignments.get("slug"))) from exc
     updated = get(conn, feed_id)
     if updated is None:
-        raise RuntimeError(f"feed {feed_id} missing after update")
+        raise UnknownFeedError(feed_id)
     return updated
 
 
@@ -390,7 +397,7 @@ def delete(conn: sqlite3.Connection, settings: Settings, feed_id: str) -> None:
 
     feed = get(conn, feed_id)
     if feed is None:
-        raise LookupError(f"unknown feed {feed_id}")
+        raise UnknownFeedError(feed_id)
     if feed.is_default:
         raise DefaultFeedError("the default feed cannot be deleted")
     placeholders = ",".join("?" for _ in _IN_FLIGHT)

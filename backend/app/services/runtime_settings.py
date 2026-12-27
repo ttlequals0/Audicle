@@ -313,16 +313,23 @@ def get_all(conn: sqlite3.Connection, default_feed: feeds.Feed | None = None) ->
     for key, column in feeds.SETTING_FIELDS.items():
         value = getattr(default, column)
         if value is not None:
-            stored[key] = _serialize(value)
+            stored[key] = serialize(value)
     stored[feeds.AUTH_KEY_SETTING] = default.auth_key
     return stored
+
+
+def is_env_default(key: str, value: str, env_settings: Settings) -> bool:
+    """Whether a feed-backed ``value`` equals the environment default, i.e. the field is
+    untouched rather than an operator override (the default feed's row always stores one)."""
+
+    return key in FEED_BACKED_KEYS and value == serialize(getattr(env_settings, key))
 
 
 def _field_value(key: str, value: Any) -> Any:
     """Coerce a raw settings value to the type the feed column takes."""
 
     field = Settings.model_fields[key]
-    return _coerce_for_field(_serialize(value), field.annotation)
+    return _coerce_for_field(serialize(value), field.annotation)
 
 
 def _write_feed_values(conn: sqlite3.Connection, updates: dict[str, Any | None]) -> None:
@@ -348,7 +355,7 @@ def set_value(conn: sqlite3.Connection, key: str, value: Any) -> None:
         _write_feed_values(conn, {key: value})
         conn.commit()
         return
-    serialized = _serialize(value)
+    serialized = serialize(value)
     conn.execute(
         """
         INSERT INTO runtime_settings (key, value, updated_at)
@@ -390,7 +397,7 @@ def apply(
                         value = excluded.value,
                         updated_at = excluded.updated_at
                     """,
-                    (key, _serialize(value)),
+                    (key, serialize(value)),
                 )
         if manage_transaction:
             conn.execute("COMMIT")
@@ -413,7 +420,7 @@ def set_if_absent(conn: sqlite3.Connection, key: str, value: Any) -> str:
         if key == feeds.AUTH_KEY_SETTING:
             conn.execute(
                 "UPDATE feeds SET auth_key = ? WHERE is_default = 1 AND auth_key = ''",
-                (_serialize(value),),
+                (serialize(value),),
             )
             conn.commit()
         return get_all(conn)[key]
@@ -422,11 +429,11 @@ def set_if_absent(conn: sqlite3.Connection, key: str, value: Any) -> str:
         INSERT OR IGNORE INTO runtime_settings (key, value, updated_at)
         VALUES (?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
         """,
-        (key, _serialize(value)),
+        (key, serialize(value)),
     )
     conn.commit()
     row = conn.execute("SELECT value FROM runtime_settings WHERE key = ?", (key,)).fetchone()
-    return row["value"] if row else _serialize(value)
+    return row["value"] if row else serialize(value)
 
 
 def delete(conn: sqlite3.Connection, key: str) -> None:
@@ -501,7 +508,7 @@ def _coerce_for_field(value: str, annotation: Any) -> Any:
     return value
 
 
-def _serialize(value: Any) -> str:
+def serialize(value: Any) -> str:
     if isinstance(value, bool | int | float):
         return json.dumps(value)
     if isinstance(value, str):

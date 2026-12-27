@@ -183,3 +183,16 @@ def test_moving_a_chapter_locks_on_the_book_id(
             == 200
         )
         assert locked == ["plain-episode"]
+
+
+def test_a_feed_vanishing_mid_request_is_404_not_500(
+    env: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def _gone(*args, **kwargs):
+        raise feeds.UnknownFeedError("gone")
+
+    with _client(env) as client:
+        feed = _make_feed(client)
+        monkeypatch.setattr(feeds, "update", _gone)
+        response = client.patch(f"{API}/feeds/{feed['id']}", json={"author": "x"})
+    assert response.status_code == 404

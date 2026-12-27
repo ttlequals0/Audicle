@@ -202,9 +202,12 @@ async def patch_feed(
             # The feed URL changed, so subscribers see a new feed: rotate the channel guid.
             feeds.rotate_guids(conn, updated, settings.BASE_URL)
         if changes:
-            feed_revision.bump(conn, updated.id, feed_settings(conn, settings, updated))
-            if updated.is_default:
-                feed_revision.bump_all(conn, skip=updated.id)
+            feed_revision.bump_with_inheritors(
+                conn,
+                updated.id,
+                feed_settings(conn, settings, updated),
+                inheritors=updated.is_default,
+            )
         conn.commit()
     except (feeds.SlugConflictError, feeds.InvalidFeedValueError) as exc:
         conn.rollback()
@@ -228,11 +231,7 @@ async def delete_feed(
         bool, Query(description="Must be true to acknowledge the destructive action.")
     ] = False,
 ) -> None:
-    if not confirm:
-        raise HTTPException(
-            status_code=400,
-            detail="confirm=true is required to acknowledge the destructive action",
-        )
+    require_confirm(confirm, "destructive")
     row = require_feed(conn, feed_id)
     try:
         feeds.delete(conn, settings, row.id)
