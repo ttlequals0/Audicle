@@ -51,7 +51,7 @@ Local URLs gain a key too, so a subscription made before you turned Culvert on n
 
 Settings > Services > Culvert > Relay server takes an HTTPS URL with a host and no path, such as `https://relay.example.com`.
 
-A different relay needs a new address. If you already have an address, Audicle shows a warning first: every remote URL changes and listeners must subscribe again. Only after you confirm does it change the server. The API behaves the same way: `PUT /api/v1/culvert` with a new `server_url` returns 409 unless `confirm` is `true`.
+A different relay needs a new address. If you already have an address, Audicle shows a warning first: every remote URL changes and listeners must subscribe again. It changes the server only after you confirm. The API behaves the same way: `PUT /api/v1/culvert` with a new `server_url` returns 409 unless `confirm` is `true`.
 
 ## Limits
 
