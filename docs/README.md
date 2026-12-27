@@ -12,7 +12,7 @@ The [project README](../README.md) has the overview, screenshots, and a quick in
 - [Environment variables](environment-variables.md) - every variable, grouped, with the runtime-editable ones flagged
 - [Voices and TTS](voices-and-tts.md) - reference voice slots, models and languages, the end-of-episode chime, and running Chatterbox or Whisper on another host
 - [LLM providers](llm-providers.md) - the four providers, their keys, and what the LLM is used for
-- [Feeds and Podcasting 2.0](feeds-and-podcasting.md) - the RSS feed, authenticated feeds, chapters, artwork, iTunes categories, retention
+- [Feeds and Podcasting 2.0](feeds-and-podcasting.md) - the RSS feed, multiple feeds and feed rules, authenticated feeds, chapters, artwork, iTunes categories, retention
 - [API and webhooks](api-and-webhooks.md) - the REST surface and the episode webhooks
 - [Paywalled articles](paywalls.md) - bypass strategies, the render sidecar, registration walls, subscriber cookie jars
 - [Glossary](glossary.md) - every term the app uses, defined and linked to the page that covers it
