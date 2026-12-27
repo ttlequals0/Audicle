@@ -259,9 +259,10 @@ Use the TTS wrapper controls in Settings or `PUT /api/v1/settings/sidecars`. The
 | `WHISPER_MODEL` | `base` | faster-whisper model size |
 | `TTS_MEMORY_SOFT_LIMIT_MB` | `8000` | RSS above this runs cleanup after a chunk; 0 disables |
 | `TTS_MEMORY_HARD_LIMIT_MB` | `14000` | Still above this after cleanup restarts the wrapper between chunks; 0 disables |
+| `TTS_VRAM_LIMIT_PERCENT` | `90` | Device VRAM use at or above this percent after cleanup restarts the wrapper between chunks, but only when use has also grown by at least 5 percent of the card since the wrapper started; 0 disables |
 | `MALLOC_ARENA_MAX` | `2` (compose) | Caps glibc arenas, bounding allocator growth |
 
-The memory limits are the [memory ladder](how-it-works.md#the-wrappers-memory-ladder).
+The memory limits are the [memory ladder](how-it-works.md#the-wrappers-memory-ladder). The VRAM limit reads device-wide use, so it counts other processes on the GPU. On a GPU out-of-memory error the wrapper returns 503 and restarts itself.
 
 ## Renderer settings
 

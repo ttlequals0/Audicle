@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import pytest
 from app.services import asr_verify
+from app.services.number_words import SCALES
 
 
 def _div(expected: str, transcript: str) -> float:
@@ -44,33 +46,40 @@ def test_divergence_both_empty_is_zero() -> None:
     assert _div("", "") == 0.0
 
 
-def test_normalize_words_keeps_internal_apostrophes() -> None:
-    assert asr_verify.normalize_words("Don't stop, it's fine.") == ["don't", "stop", "it's", "fine"]
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Don't stop, it's fine.", ["don't", "stop", "it's", "fine"]),
+        # Spaced acronyms from TTS normalization join: ASR hears the word.
+        ("F O R T R A N", ["fortran"]),
+        ("the B N F report", ["the", "bnf", "report"]),
+        ("the U S economy", ["the", "us", "economy"]),
+        # Isolated "a"/"I" are runs of 1 and stay.
+        ("I saw a bird", ["i", "saw", "a", "bird"]),
+        # Digit lists are real content and must not fuse.
+        ("scores 7 8 9", ["scores", "7", "8", "9"]),
+        ("45,155", ["4", "5", "1", "5", "5"]),
+        ("forty five thousand one hundred fifty five", ["4", "5", "1", "5", "5"]),
+        ("twenty twenty five", ["2", "0", "2", "5"]),
+        ("zero zero", ["0", "0"]),
+        ("four eight seven nine", ["4", "8", "7", "9"]),
+        ("58s of v4 glm5", ["5", "8", "s", "of", "v", "4", "glm5"]),
+        ("word12", ["word12"]),
+        ("$3.50 and 5% at 2 cents", ["3", "5", "0", "and", "5", "at", "2"]),
+        ("the point is made", ["the", "point", "is", "made"]),
+        ("buy 5 point rugs", ["buy", "5", "point", "rugs"]),
+        ("zero point four eight", ["0", "4", "8"]),
+        ("five dollars", ["5"]),
+        ("dollars 5", ["dollars", "5"]),
+        ("one trillion", ["1", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0"]),
+    ],
+)
+def test_normalize_words(text: str, expected: list[str]) -> None:
+    assert asr_verify.normalize_words(text) == expected
 
 
-def test_normalize_words_collapses_spaced_acronyms() -> None:
-    # _normalize_dotted_acronyms feeds TTS spaced letters ("F O R T R A N");
-    # ASR hears the joined word, so compare them joined.
-    assert asr_verify.normalize_words("F O R T R A N") == ["fortran"]
-    assert asr_verify.normalize_words("the B N F report") == ["the", "bnf", "report"]
-
-
-def test_normalize_words_collapses_two_letter_acronyms() -> None:
-    # _normalize_dotted_acronyms spaces acronyms of 2+ letters ("A.I." -> "A I",
-    # "U.S." -> "U S"); ASR hears the joined word, so 2-letter runs join too.
-    assert asr_verify.normalize_words("the U S economy") == ["the", "us", "economy"]
+def test_two_letter_acronyms_do_not_diverge() -> None:
     assert _div("A I will change the U S economy", "AI will change the US economy") == 0.0
-
-
-def test_normalize_words_keeps_isolated_single_letter_words() -> None:
-    # Isolated "a"/"I" are runs of 1 -- legitimate prose, left alone.
-    assert asr_verify.normalize_words("I saw a bird") == ["i", "saw", "a", "bird"]
-
-
-def test_normalize_words_keeps_single_digits() -> None:
-    # The acronym normalizer only ever emits letters; digit lists ("scores
-    # 7 8 9") are real content and must not fuse into one token.
-    assert asr_verify.normalize_words("scores 7 8 9") == ["scores", "7", "8", "9"]
 
 
 def test_worst_run_catches_localized_garbage_that_passes_global() -> None:
@@ -197,3 +206,45 @@ def test_analysis_reports_the_longest_of_several_runs() -> None:
 def test_analysis_identical_text_has_no_run_words() -> None:
     result = asr_verify.analyze("two words", "two words")
     assert (result.run_expected, result.run_heard) == ([], [])
+
+
+@pytest.mark.parametrize(
+    ("expected", "heard"),
+    [
+        (
+            "zero point four eight seven nine dollars zero point four six seven eight dollars "
+            "zero point zero two zero one dollars",
+            "0 4879 0 4678 0 0201",
+        ),
+        (
+            "one point one forty five thousand one hundred fifty five zero point zero zero two nine",
+            "1 1 45 155 0 0029",
+        ),
+        ("eight hundred forty one thousand four hundred thirty six", "841 436"),
+        ("one hundred twenty seven thousand eight hundred", "127,800"),
+        ("twenty twenty five", "20 25"),
+    ],
+)
+def test_spelled_numbers_match_digit_transcripts(expected: str, heard: str) -> None:
+    assert _div(expected, heard) < 0.15
+
+
+def test_different_numbers_still_diverge() -> None:
+    assert _div("four eight seven nine", "1 2 3 4") > 0.5
+    assert _div("eight hundred forty one thousand", "") == 1.0
+
+
+def test_scale_names_match_their_powers() -> None:
+    for i, name in enumerate(SCALES):
+        if i:
+            assert asr_verify._SCALE_VALUES[name] == 1000**i
+
+
+def test_large_scale_words_match_digits() -> None:
+    assert asr_verify.normalize_words("one trillion") == asr_verify.normalize_words("1000000000000")
+
+
+def test_spoken_word_count_keeps_numbers_whole() -> None:
+    assert asr_verify.spoken_word_count("404") == 1
+    assert asr_verify.spoken_word_count("error 404 was returned") == 4
+    assert asr_verify.spoken_word_count("F O R T R A N rocks") == 2
