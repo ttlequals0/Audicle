@@ -91,6 +91,39 @@ describe("Feeds settings", () => {
     expect(badge.closest(".truncate")).toBeNull();
   });
 
+  it("offers local and remote URLs only when the feed has a remote URL", async () => {
+    const user = userEvent.setup();
+    feeds = [defaultFeed, { ...tech, remote_feed_url: "https://relay.example.com/r/abc/tech-reads.xml?key=k" }];
+    renderWidget();
+    await openFeed(user, "Tech Reads");
+    expect(await screen.findByRole("button", { name: "Copy local feed URL for Tech Reads" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Copy remote feed URL for Tech Reads" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "QR code for remote Tech Reads" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "QR code for local Tech Reads" })).toBeInTheDocument();
+  });
+
+  it("keeps the single URL row without a remote URL", async () => {
+    const user = userEvent.setup();
+    renderWidget();
+    await openFeed(user, "Tech Reads");
+    expect(await screen.findByRole("button", { name: "Copy feed URL for Tech Reads" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /remote feed URL/ })).not.toBeInTheDocument();
+  });
+
+  it("shows the key switch on and disabled while Culvert is on", async () => {
+    const user = userEvent.setup();
+    const base = apiMock.getMockImplementation()!;
+    apiMock.mockImplementation((path: string, init?: { method?: string; body?: string }) =>
+      path === "/api/v1/culvert" ? Promise.resolve({ enabled: true }) : base(path, init)
+    );
+    renderWidget();
+    await openFeed(user, "Tech Reads");
+    const toggle = await screen.findByRole("switch", { name: "Require a key for Tech Reads" });
+    await waitFor(() => expect(toggle).toBeDisabled());
+    expect(toggle).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByText("Culvert is on, so every feed requires a key.")).toBeInTheDocument();
+  });
+
   it("does not fetch the access key of a feed with access off", async () => {
     const user = userEvent.setup();
     renderWidget();

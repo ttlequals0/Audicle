@@ -55,6 +55,8 @@ dependencies = [
     "onnxruntime>=1.28.0",
     "opencv-python-headless>=4.10",
     "pypdfium2>=4.30",
+    # Culvert relay client (sync websocket); already locked via uvicorn[standard].
+    "websockets>=16.0",
 ]
 
 # Offline base-lexicon build only (scripts/build_base_lexicon.py). Heavy/optional;

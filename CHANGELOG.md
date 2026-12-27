@@ -15,6 +15,8 @@ work lives under `[Unreleased]`.
 - `TTS_VRAM_LIMIT_PERCENT` (default 90, 0 turns it off). When GPU memory use is at or above this share of the card after a chunk, the wrapper restarts before the next chunk, but only when use has also grown by at least 5 percent of the card since the wrapper started. The job waits for it and carries on. It is editable with the other wrapper memory limits in Settings.
 - The wrapper's chunk log and `/health` now report GPU memory: allocated, reserved, used and total, in MB.
 - Audiobook export: `POST /api/v1/books/{id}/m4b` builds one `.m4b` per book from the published chapter audio, with chapter markers, title, author and cover. `GET /books/{id}/m4b` reports status and staleness, and `GET /books/{id}/m4b/download` serves the file to an admin session. The bitrate is the `M4B_BITRATE_KBPS` setting (default 64, mono, 16 to 320), under Settings > Voice > Audio output. A failed rebuild keeps the last good file: it stays downloadable and the status reports the error and `download_available`. The Books list on Home has Build audiobook, Rebuild and Download audiobook, an out-of-date note, and a Details panel with size, length and skipped chapters. A book with no cover of its own uses the artwork its feed uses: an uploaded image is read from disk, and an artwork URL is fetched with the same safety checks as episode artwork.
+- Culvert settings (Settings > Services > Culvert). An optional relay gives each feed a public address with no open port. It has a switch, a relay server field and a live status, and shows the public address once connected. Changing the server while you have an address warns first, because every remote URL changes. Turning Culvert on turns feed keys on for every feed, and the key switch stays on and disabled while it is on. See `docs/culvert.md`.
+- With Culvert connected, each feed lists a Local and a Remote URL with Copy and QR, in Settings > Publishing > Feeds and on the Feed page. `GET /feeds` returns `remote_feed_url`, null while Culvert is off or not connected.
 
 ### Changed
 
@@ -35,6 +37,8 @@ work lives under `[Unreleased]`.
 - The `render` image build failed at the browser install step. Upstream renamed the Camoufox browser to Camoucat and its builds from 159.0-beta.48 ship `camoucat-bin`, which the locked Camoufox 0.5.6 package cannot launch, so the image now installs the pinned browser build 159.0-beta.43 (the one in 0.64.6) instead of the latest. The build check now asks the package where the executable should be rather than looking for a fixed file name.
 - With ASR verification on, text full of numbers failed the check on correct audio. The narration spells numbers out ("zero point zero nine") and Whisper writes digits ("0.09"), and the two were compared as different words. Each chunk was then synthesized three times. On one 412-chunk article this stretched the job to 8 hours and ended in a GPU out-of-memory failure. Numbers are now compared digit by digit on both sides.
 - A GPU out-of-memory error in the wrapper failed the job after a few retries against the same full GPU. The wrapper now restarts itself, and the job waits for it and resumes at the same chunk.
+- A feed's uploaded cover linked the local address in the feed fetched through Culvert, and the relay refused the image path. The cover now links the relay address and the relay serves it, with the feed's own key.
+- The read-only feed URL and key fields in Settings > Publishing > Feeds were 42 px tall. They are now 44 px.
 
 ### Security
 

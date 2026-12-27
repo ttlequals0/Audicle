@@ -68,8 +68,12 @@ def render(
     feed_guid_epoch: int = 0,
     feed_auth_key: str | None = None,
     season_names: dict[int, str] | None = None,
+    self_slug: str | None = None,
 ) -> bytes:
     """Render the full RSS document (channel + items + PC2 tags) as bytes.
+
+    ``self_slug`` replaces the slug in the self link (a relayed request names the
+    feed by its slug hash); the caller passes the relay address as ``BASE_URL``.
 
     ``last_build`` is the timestamp the operator wants to advertise as
     ``<lastBuildDate>``; the caller derives it from the newest episode's
@@ -107,7 +111,12 @@ def render(
     # feed URL itself, which is the conventional rendering for podcast
     # players.
     # The self-link is the URL the client re-fetches, so it carries the key too.
-    fg.link(href=self_feed_url(settings, feed_auth_key), rel="self")
+    self_link = (
+        _append_key(f"{settings.BASE_URL.rstrip('/')}/rss/{self_slug}.xml", feed_auth_key)
+        if self_slug
+        else self_feed_url(settings, feed_auth_key)
+    )
+    fg.link(href=self_link, rel="self")
     fg.link(href=settings.BASE_URL, rel="alternate")
     # Channel artwork precedence: operator FEED_ARTWORK_URL when set, then the
     # branded DEFAULT_ARTWORK_URL (raw-GitHub .jpg), then the server-local

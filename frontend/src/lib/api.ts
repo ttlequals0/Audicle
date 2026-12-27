@@ -212,6 +212,8 @@ export interface Feed {
   episode_count: number;
   // Subscribe URL; carries the key when auth is on.
   feed_url: string;
+  // Address through Culvert; null unless Culvert is on and connected.
+  remote_feed_url: string | null;
   created_at: string;
 }
 

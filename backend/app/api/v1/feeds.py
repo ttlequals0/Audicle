@@ -29,6 +29,8 @@ from app.api.v1.feed_auth import (
 from app.api.v1.feed_ref import FeedRef, feed_settings, require_feed, to_ref
 from app.api.v1.uploads import read_upload_capped
 from app.config import Settings, get_settings
+from app.culvert.state import culvert_state_from, settings_db
+from app.culvert.urls import RemoteAddress, remote_feed_url
 from app.services import artwork, episodes, feed, feed_revision, feeds, runtime_settings
 
 router = APIRouter(tags=["feeds"])
@@ -61,6 +63,10 @@ class FeedOut(BaseModel):
     inherited: list[str] = Field(description="Fields currently following the default feed.")
     episode_count: int
     feed_url: str = Field(description="Subscribe URL; carries the key when auth is on.")
+    remote_feed_url: str | None = Field(
+        default=None,
+        description="Address through Culvert; set only while Culvert is on with an address.",
+    )
     created_at: str
 
 
@@ -118,8 +124,12 @@ class FeedRulesOut(BaseModel):
     rules: list[FeedRuleOut]
 
 
+def _remote_address(base: Settings, settings: Settings) -> RemoteAddress | None:
+    return culvert_state_from(base, settings_db(settings)).address
+
+
 def _feed_out(
-    base: Settings, default: feeds.Feed, row: feeds.Feed, episode_count: int
+    base: Settings, default: feeds.Feed, row: feeds.Feed, episode_count: int, address: RemoteAddress | None
 ) -> FeedOut:
     """``base`` is the settings overlay and ``default`` the default feed, both read once per request."""
 
@@ -153,6 +163,9 @@ def _feed_out(
         else [f for f in feeds.INHERITABLE if getattr(row, f) is None],
         episode_count=episode_count,
         feed_url=feed.self_feed_url(current, key or None),
+        remote_feed_url=None
+        if address is None
+        else remote_feed_url(address, row.slug, key or None),
         created_at=row.created_at,
     )
 
@@ -160,6 +173,13 @@ def _feed_out(
 def _overlay_and_default(conn: sqlite3.Connection, settings: Settings) -> tuple[Settings, feeds.Feed]:
     default = feeds.get_default(conn)
     return runtime_settings.validated_overlay(settings, runtime_settings.get_all(conn, default)), default
+
+
+def _one_feed_out(
+    conn: sqlite3.Connection, settings: Settings, row: feeds.Feed, episode_count: int
+) -> FeedOut:
+    base, default = _overlay_and_default(conn, settings)
+    return _feed_out(base, default, row, episode_count, _remote_address(base, settings))
 
 
 def _guard_feed_errors(exc: feeds.SlugConflictError | feeds.InvalidFeedValueError) -> HTTPException:
@@ -174,8 +194,10 @@ async def list_feeds(
 ) -> list[FeedOut]:
     counts = episodes.published_counts_by_feed(conn)
     base, default = _overlay_and_default(conn, settings)
+    address = _remote_address(base, settings)
     return [
-        _feed_out(base, default, row, counts.get(row.id, 0)) for row in feeds.list_feeds(conn)
+        _feed_out(base, default, row, counts.get(row.id, 0), address)
+        for row in feeds.list_feeds(conn)
     ]
 
 
@@ -190,7 +212,7 @@ async def create_feed(
         created = feeds.create(conn, settings, title=body.title, **fields)
     except (feeds.SlugConflictError, feeds.InvalidFeedValueError) as exc:
         raise _guard_feed_errors(exc) from exc
-    return _feed_out(*_overlay_and_default(conn, settings), created, 0)
+    return _one_feed_out(conn, settings, created, 0)
 
 
 @router.get("/feeds/{feed_id}", response_model=FeedOut, summary="Read one feed")
@@ -200,9 +222,7 @@ async def get_feed(
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> FeedOut:
     row = require_feed(conn, feed_id)
-    return _feed_out(
-        *_overlay_and_default(conn, settings), row, episodes.published_count_for_feed(conn, row.id)
-    )
+    return _one_feed_out(conn, settings, row, episodes.published_count_for_feed(conn, row.id))
 
 
 @router.patch("/feeds/{feed_id}", response_model=FeedOut, summary="Update a feed")
@@ -236,10 +256,8 @@ async def patch_feed(
     except Exception:
         conn.rollback()
         raise
-    return _feed_out(
-        *_overlay_and_default(conn, settings),
-        updated,
-        episodes.published_count_for_feed(conn, updated.id),
+    return _one_feed_out(
+        conn, settings, updated, episodes.published_count_for_feed(conn, updated.id)
     )
 
 
@@ -275,11 +293,7 @@ def _artwork_changed(
         raise
     if previous is not None and previous.artwork_version not in (None, updated.artwork_version):
         feeds.remove_artwork_file(settings, updated.id, previous.artwork_version)
-    return _feed_out(
-        *_overlay_and_default(conn, settings),
-        updated,
-        episodes.published_count_for_feed(conn, updated.id),
-    )
+    return _one_feed_out(conn, settings, updated, episodes.published_count_for_feed(conn, updated.id))
 
 
 @router.post(
@@ -317,11 +331,7 @@ async def delete_feed_artwork(
 ) -> FeedOut:
     row = require_feed(conn, feed_id)
     if row.artwork_version is None:
-        return _feed_out(
-            *_overlay_and_default(conn, settings),
-            row,
-            episodes.published_count_for_feed(conn, row.id),
-        )
+        return _one_feed_out(conn, settings, row, episodes.published_count_for_feed(conn, row.id))
     return _artwork_changed(
         conn, settings, row, lambda: feeds.clear_artwork(conn, row.id)
     )

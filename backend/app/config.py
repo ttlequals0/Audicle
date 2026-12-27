@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import logging
 import os
 from functools import lru_cache
 from pathlib import Path
@@ -14,6 +15,11 @@ from typing import Literal
 
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from app.culvert.urls import valid_setting_url
+
+logger = logging.getLogger("app.config")
+_culvert_url_warned = False
 
 # Hosts that ship with the "render" Site-override strategy (the headful render
 # sidecar that clicks expand-to-read gates). This is the single place to maintain
@@ -126,6 +132,12 @@ class Settings(BaseSettings):
     # /api/v1/feed-auth endpoints and the Settings widget, not the generic form.
     FEED_AUTH_ENABLED: bool = False
     FEED_AUTH_KEY: str = ""
+
+    # Culvert relay (optional, off by default): reach the feed from outside the
+    # network through an outbound WebSocket to a relay. The identity lives in the
+    # settings table, not here; only the switch and the relay address are settings.
+    CULVERT_ENABLED: bool = False
+    CULVERT_SERVER_URL: str = "https://culvert.minuspod.app"
 
     # LLM tunables.
     LLM_TEMPERATURE: float = 0.7
@@ -564,6 +576,20 @@ class Settings(BaseSettings):
             if legacy:
                 with contextlib.suppress(ValueError):
                     self.UPLOAD_MAX_MB = max(1, int(legacy) // (1024 * 1024))
+        return self
+
+    @model_validator(mode="after")
+    def _check_culvert_server_url(self) -> Settings:
+        """A bad relay URL stops the app only while Culvert is on; off, it is warned about once."""
+        global _culvert_url_warned
+        if valid_setting_url(self.CULVERT_SERVER_URL):
+            return self
+        message = "CULVERT_SERVER_URL must be an https URL with a host and no path"
+        if self.CULVERT_ENABLED:
+            raise ValueError(message)
+        if not _culvert_url_warned:
+            _culvert_url_warned = True
+            logger.warning("%s; Culvert is off, so the value is ignored", message)
         return self
 
     @field_validator("TTS_API_EXTRA_BODY")

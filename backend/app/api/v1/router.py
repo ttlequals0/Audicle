@@ -18,6 +18,7 @@ from app.api.v1 import auth as auth_routes
 from app.api.v1 import books as books_routes
 from app.api.v1 import chime as chime_routes
 from app.api.v1 import corrections as corrections_routes
+from app.api.v1 import culvert as culvert_routes
 from app.api.v1 import episodes as episodes_routes
 from app.api.v1 import feed as feed_routes
 from app.api.v1 import feed_auth as feed_auth_routes
@@ -54,6 +55,7 @@ admin.include_router(purge_routes.router)
 admin.include_router(feed_routes.router)
 admin.include_router(feed_auth_routes.router)
 admin.include_router(feeds_routes.router)
+admin.include_router(culvert_routes.router)
 admin.include_router(settings_routes.router)
 admin.include_router(episodes_routes.router)
 admin.include_router(jobs_routes.router)

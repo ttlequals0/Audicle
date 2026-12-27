@@ -16,7 +16,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from app.services.feeds import UnknownFeedError
+from app.services.feeds import CulvertAuthRequiredError, UnknownFeedError
 from app.services.jobs import FeedConflictError
 
 logger = logging.getLogger("app.api.errors")
@@ -71,6 +71,12 @@ def register(app: FastAPI) -> None:
                 "feed": {"id": exc.feed_id, "slug": exc.slug, "title": exc.title},
             },
         )
+
+    @app.exception_handler(CulvertAuthRequiredError)
+    async def _culvert_auth_handler(
+        request: Request, exc: CulvertAuthRequiredError
+    ) -> JSONResponse:
+        return envelope(status=409, error=str(exc))
 
     @app.exception_handler(UnknownFeedError)
     async def _unknown_feed_handler(request: Request, exc: UnknownFeedError) -> JSONResponse:

@@ -148,6 +148,15 @@ def _locate_feed(conn: sqlite3.Connection, request: Request) -> FeedScope:
     return FeedScope(feed, default)
 
 
+def _session_user(request: Request) -> object:
+    """The logged-in user id, or None; an app without SessionMiddleware (the
+    Culvert relay app) has no session, which reads as "not an admin"."""
+
+    if "session" not in request.scope:
+        return None
+    return request.session.get(SESSION_KEY_USER)
+
+
 def enforce_feed_key(
     request: Request,
     conn: sqlite3.Connection,
@@ -170,7 +179,7 @@ def enforce_feed_key(
     ]
     if not protected:
         return
-    if auth.session_is_current(conn, request.session.get(SESSION_KEY_USER)):
+    if auth.session_is_current(conn, _session_user(request)):
         return
     cover_stem = request.path_params.get("episode_id") or request.path_params.get("stem")
     _, cover_key = feed_auth.split_cover_token(cover_stem)

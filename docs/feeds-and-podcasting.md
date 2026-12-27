@@ -85,6 +85,8 @@ The feed is open by default: anyone with the URL can read it. Turning on "Requir
 
 The Feed page shows the subscribe URL with the key included. Regenerating the key changes every protected URL, so existing subscriptions need the new feed URL. Disabling authentication removes the key from generated URLs. The same controls sit behind `GET`/`POST /api/v1/feed-auth` and `POST /api/v1/feed-auth/regenerate`. Regeneration returns 409 while authentication is off and is rate limited to 3 per hour. Re-enabling reuses the stored key.
 
+With [Culvert](culvert.md) on, every feed requires a key and the switch cannot be turned off. Each feed then also has a Remote URL beside the Local one, each with Copy and QR.
+
 ## Feed artwork
 
 Each feed has its own show image. Open the feed in Settings > Publishing > Feeds and choose "Upload image", or call `POST /api/v1/feeds/{id}/artwork`. Audicle accepts JPEG and PNG files that are at least `ARTWORK_MIN_SOURCE_PX` (600 by default) on each side and no larger than `ARTWORK_MAX_DOWNLOAD_BYTES`. It crops the image to a square, scales it to `ARTWORK_SIZE_PX` (3000 by default), re-encodes it as a JPEG and drops the metadata. "Remove uploaded image" or `DELETE /api/v1/feeds/{id}/artwork` takes it away.

@@ -1361,6 +1361,100 @@ paths:
       - {}
       - AdminSession: []
         CsrfToken: []
+  /api/v1/culvert:
+    get:
+      tags:
+      - culvert
+      summary: Culvert state and status
+      operationId: get_culvert_api_v1_culvert_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CulvertOut'
+      security:
+      - {}
+      - AdminSession: []
+    put:
+      tags:
+      - culvert
+      summary: Enable, disable or move Culvert
+      operationId: put_culvert_api_v1_culvert_put
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CulvertPut'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CulvertOut'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+      security:
+      - {}
+      - AdminSession: []
+        CsrfToken: []
+  /api/v1/culvert/rotate:
+    post:
+      tags:
+      - culvert
+      summary: Rotate the instance secret
+      operationId: rotate_culvert_api_v1_culvert_rotate_post
+      responses:
+        '202':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CulvertOut'
+      security:
+      - {}
+      - AdminSession: []
+        CsrfToken: []
+  /api/v1/culvert/reset:
+    post:
+      tags:
+      - culvert
+      summary: Create a new address
+      operationId: reset_culvert_api_v1_culvert_reset_post
+      parameters:
+      - name: confirm
+        in: query
+        required: false
+        schema:
+          type: boolean
+          description: 'Must be true: every remote URL changes.'
+          default: false
+          title: Confirm
+        description: 'Must be true: every remote URL changes.'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CulvertOut'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+      security:
+      - {}
+      - AdminSession: []
+        CsrfToken: []
   /api/v1/settings:
     get:
       tags:
@@ -3117,6 +3211,69 @@ components:
       - reachable
       - detail
       title: ConnectionTestResponse
+    CulvertOut:
+      properties:
+        enabled:
+          type: boolean
+          title: Enabled
+        server_url:
+          type: string
+          title: Server Url
+        default_server_url:
+          type: string
+          title: Default Server Url
+        status:
+          additionalProperties: true
+          type: object
+          title: Status
+        rotation:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Rotation
+        identity_exists:
+          type: boolean
+          title: Identity Exists
+        feed_auth_enabled:
+          type: boolean
+          title: Feed Auth Enabled
+        remote_base:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Remote Base
+      type: object
+      required:
+      - enabled
+      - server_url
+      - default_server_url
+      - status
+      - rotation
+      - identity_exists
+      - feed_auth_enabled
+      - remote_base
+      title: CulvertOut
+    CulvertPut:
+      properties:
+        enabled:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Enabled
+        server_url:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Server Url
+        confirm:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Confirm
+      additionalProperties: false
+      type: object
+      title: CulvertPut
     DeleteEpisodeResponse:
       properties:
         id:
@@ -3396,6 +3553,13 @@ components:
           type: string
           title: Feed Url
           description: Subscribe URL; carries the key when auth is on.
+        remote_feed_url:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Remote Feed Url
+          description: Address through Culvert; set only while Culvert is on with
+            an address.
         created_at:
           type: string
           title: Created At

@@ -199,7 +199,7 @@ export default function Feed() {
                   {feedFilter === f.id ? ", showing" : ""}
                 </span>
               </button>
-              <FeedUrlActions title={f.title} url={f.feed_url} />
+              <FeedUrlActions title={f.title} url={f.feed_url} remoteUrl={f.remote_feed_url} />
             </li>
           ))}
         </ul>

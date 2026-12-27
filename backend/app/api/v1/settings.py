@@ -40,6 +40,10 @@ router = APIRouter(tags=["settings"])
 # endpoint; the generic form must not set them. See put_settings_overrides.
 _ENDPOINT_MANAGED_KEYS = frozenset({"FEED_AUTH_ENABLED", "FEED_AUTH_KEY"})
 
+# Read through the overlay, written only by /api/v1/culvert so enabling always
+# runs the auth rule and creates the identity.
+_CULVERT_KEYS = frozenset({"CULVERT_ENABLED", "CULVERT_SERVER_URL"})
+
 
 class SettingsResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -190,6 +194,12 @@ async def put_settings_overrides(
     # them, but they must only be written through /api/v1/feed-auth: that path
     # lazily mints a valid 64-hex key on enable. Writing them here would let a
     # caller enable auth with no/invalid key and fail-closed 401 the whole feed.
+    culvert_keys = sorted(_CULVERT_KEYS.intersection(payload))
+    if culvert_keys:
+        raise HTTPException(
+            status_code=400,
+            detail=f"{culvert_keys} are managed via /api/v1/culvert, not the settings form",
+        )
     managed = sorted(_ENDPOINT_MANAGED_KEYS.intersection(payload))
     if managed:
         raise HTTPException(

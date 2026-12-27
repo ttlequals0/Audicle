@@ -12,10 +12,12 @@ import asyncio
 import contextlib
 import logging
 import signal
+import threading
 from datetime import UTC, datetime, timedelta
 
 from app.config import RUNTIME_SETTING_BOUNDS, Settings, clamp_to_bounds, get_settings
 from app.core import database
+from app.culvert import lifecycle as culvert_lifecycle
 from app.services import (
     feeds,
     jobs,
@@ -347,6 +349,16 @@ async def run() -> None:
 
     await _crash_recovery(settings.DATA_DIR)
 
+    # Its own daemon thread and event loop: nothing in it may exit the process or touch this loop.
+    culvert_shutdown = threading.Event()
+    culvert_thread = threading.Thread(
+        target=culvert_lifecycle.culvert_loop,
+        args=(settings, culvert_shutdown),
+        name="culvert-lifecycle",
+        daemon=True,
+    )
+    culvert_thread.start()
+
     poll_interval = settings.QUEUE_POLL_INTERVAL_SECONDS
     with database.connection(settings.DATA_DIR) as conn:
         last_sweep_day = settings_store.get(conn, _RETENTION_SWEEP_DAY_KEY)
@@ -399,6 +411,8 @@ async def run() -> None:
                 await asyncio.wait_for(shutdown.wait(), timeout=poll_interval)
     finally:
         shutdown.set()
+        culvert_shutdown.set()
+        await asyncio.to_thread(culvert_lifecycle.stop_active)
         if m4b_task is not None:
             m4b_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
