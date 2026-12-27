@@ -1,6 +1,6 @@
 # Installation
 
-You need Docker with Compose. The app boots unconfigured and a fresh install needs no `.env`: Compose pulls the `latest` images. Set the LLM provider and model, feed metadata, and admin password, and upload a reference voice, from the Settings UI after it starts.
+You need Docker with Compose. The app boots unconfigured and a fresh install needs no `.env`: Compose pulls the `latest` images. The first visit opens a setup page for the admin password, LLM provider, reference voice and feed details (see First start).
 
 ```bash
 git clone https://github.com/ttlequals0/Audicle && cd Audicle
@@ -13,15 +13,15 @@ To control upgrades, copy `.env.example` to `.env` and set `BUILD_VERSION` to th
 
 Open the web UI. On a fresh install you land on the setup page (`/setup`) with five steps:
 
-1. Admin password. Required. You are signed in when it is saved.
+1. Admin password. You are signed in when it is saved. "Continue without a password" keeps open mode, where anyone who can reach the app can change its settings. It is not offered when a setup token is required.
 2. AI provider. Pick a provider, enter the key or base URL, choose a model and test the connection.
 3. Voice. Upload a reference clip into slot 1, or skip if your speech backend needs none.
 4. Feed. Set the title, author and optional artwork URL of the default feed.
 5. Feed access. Choose your own address or local network only.
 
-Every step except the password can be skipped and finished later in Settings. Progress comes from the server, so a reload resumes at the first step still open. The last screen shows the feed URL with Copy and QR, and Open Audicle ends setup.
+Every other step can be skipped and finished later in Settings. Progress comes from the server, so a reload resumes at the first step still open. The last screen shows the feed URL with Copy and QR, and Open Audicle ends setup.
 
-An install that already has a password, or that is already configured, is not sent to the setup page. While setup is unfinished, Settings shows a Finish setup link.
+An install that already has a password, or that is already configured, is not sent to the setup page. While setup is unfinished, Settings shows a Finish setup link and a Skip setup button. Skip setup marks setup complete, so the link stays gone after a reload.
 
 While no admin password exists, every admin route is open (convenience mode). Setting the first password is guarded by a setup token.
 

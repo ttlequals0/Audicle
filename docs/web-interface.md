@@ -52,9 +52,10 @@ Your episodes, with inline players, transcripts, and per-episode actions.
 The setup page (`/setup`) walks a fresh install through the admin password, AI provider, voice, feed and feed access, then shows the feed URL with Copy and QR. Open Audicle ends setup.
 
 - The setup token field appears on the password step only when the server requires one. The token is in the server log at first start, or in `AUDICLE_SETUP_TOKEN`.
-- Every step except the password has a Do this later in Settings button. Finished steps are marked, and any step can be revisited.
+- Continue without a password keeps open mode and unlocks the other steps. It is hidden when a setup token is required.
+- Every other step has a Do this later in Settings button. Finished steps are marked, and any step can be revisited.
 - Progress is read from the server, so a reload resumes at the first open step.
-- Only a fresh install is sent here. Otherwise Settings shows a Finish setup link until setup is complete, and you can dismiss it.
+- Only a fresh install is sent here. Otherwise Settings shows a Finish setup link until setup is complete. Skip setup next to it marks setup complete.
 - Once setup is complete, `/setup` redirects to Home.
 
 ## Settings
