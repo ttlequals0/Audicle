@@ -1,0 +1,26 @@
+name: Monitor Camoufox upstream
+
+# Weekly check: opens an issue when a newer Camoufox browser build exists than the render/Dockerfile pin.
+# Schedules run from the default branch. Also runnable from the Actions tab.
+on:
+  schedule:
+    - cron: "0 13 * * 1" # Mondays 13:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: camoufox-monitor
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check Camoufox for a newer launchable browser build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/check_camoufox.py
