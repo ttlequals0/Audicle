@@ -22,7 +22,6 @@ import fcntl
 import logging
 import os
 import sqlite3
-import stat
 import time
 import uuid
 from collections.abc import AsyncIterator, Callable, Iterator
@@ -100,7 +99,7 @@ def connection(
 
 
 @contextmanager
-def _flock_exclusive(data_dir: Path, filename: str) -> Iterator[None]:
+def flock_exclusive(data_dir: Path, filename: str) -> Iterator[None]:
     """Hold an exclusive fcntl.flock on ``data_dir/filename`` for the block.
 
     The lock lives on the kernel file descriptor, so it serializes across
@@ -125,7 +124,7 @@ def _flock_exclusive(data_dir: Path, filename: str) -> Iterator[None]:
 def migration_lock(data_dir: Path) -> Iterator[None]:
     """Serialize concurrent startups via fcntl.flock on .migration.lock."""
 
-    with _flock_exclusive(data_dir, LOCK_FILENAME):
+    with flock_exclusive(data_dir, LOCK_FILENAME):
         yield
 
 
@@ -139,7 +138,7 @@ def lexicon_sync_lock(data_dir: Path) -> Iterator[None]:
     its port (#126). Sync contends only with itself; startup never waits on it.
     """
 
-    with _flock_exclusive(data_dir, LEXICON_SYNC_LOCK_FILENAME):
+    with flock_exclusive(data_dir, LEXICON_SYNC_LOCK_FILENAME):
         yield
 
 
@@ -199,7 +198,7 @@ async def reference_lock_async(data_dir: Path) -> AsyncIterator[None]:
 
 
 def _backup_db(conn: sqlite3.Connection, path: Path, tag: str = "") -> Path | None:
-    """Write a verified, consistent SQLite snapshot before migrations; ``tag`` names the reason."""
+    """Write a verified, consistent SQLite snapshot, always mode 0600 (it can hold secrets); ``tag`` names the reason."""
 
     if not path.exists():
         return None
@@ -222,7 +221,7 @@ def _backup_db(conn: sqlite3.Connection, path: Path, tag: str = "") -> Path | No
             backup_conn.close()
         if result is None or result[0] != "ok":
             raise sqlite3.DatabaseError("backup integrity check failed")
-        os.chmod(temporary, stat.S_IMODE(path.stat().st_mode))
+        os.chmod(temporary, 0o600)
         os.replace(temporary, dest)
     except Exception:
         for artifact in (temporary, Path(f"{temporary}-wal"), Path(f"{temporary}-shm")):
@@ -234,6 +233,16 @@ def _backup_db(conn: sqlite3.Connection, path: Path, tag: str = "") -> Path | No
         "DB backup written before migrations",
         extra={"event": "db_backup", "path": str(dest)},
     )
+    return dest
+
+
+def snapshot(conn: sqlite3.Connection, tag: str) -> Path:
+    """Snapshot the database ``conn`` is open on, beside it and pruned like the migration backups."""
+
+    file = conn.execute("PRAGMA database_list").fetchone()["file"]
+    dest = _backup_db(conn, Path(file), tag)
+    if dest is None:
+        raise OSError("database file not found for snapshot")
     return dest
 
 
@@ -1046,16 +1055,6 @@ MIGRATIONS: list[tuple[str, Migration]] = [
     ("034_feeds", _m034_feeds),
     ("035_book_m4b", _m035_book_m4b),
 ]
-
-
-def snapshot(conn: sqlite3.Connection, tag: str) -> Path:
-    """Snapshot the database ``conn`` is open on, beside it and pruned like the migration backups."""
-
-    file = conn.execute("PRAGMA database_list").fetchone()["file"]
-    dest = _backup_db(conn, Path(file), tag)
-    if dest is None:
-        raise OSError("database file not found for snapshot")
-    return dest
 
 
 def run_migrations(data_dir: Path) -> list[str]:
