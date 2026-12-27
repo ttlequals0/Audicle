@@ -205,7 +205,21 @@ def _stored_config(conn: sqlite3.Connection) -> object:
         return {}
 
 
+def _keep_omitted_cookies(config: dict[str, Any]) -> dict[str, Any]:
+    """A rule with no ``cookies`` field (or null) is unchanged, like the mask; only "" clears."""
+    rules = config.get("rules")
+    if not isinstance(rules, list):
+        return config
+    kept = [
+        {**rule, "cookies": secrets_crypto.MASK_SENTINEL}
+        if isinstance(rule, dict) and rule.get("cookies") is None
+        else rule
+        for rule in rules
+    ]
+    return {**config, "rules": kept}
+
+
 def save(conn: sqlite3.Connection, config: dict[str, Any]) -> dict[str, Any]:
-    validated = _validate(config)
+    validated = _validate(_keep_omitted_cookies(config))
     settings_store.set_(conn, _KEY, json.dumps(_seal_cookies(conn, validated)))
     return validated

@@ -72,6 +72,20 @@ def test_saving_cookies_without_a_key_is_refused_and_nothing_is_written(env: Pat
     assert _blob(env) == before
 
 
+@pytest.mark.parametrize("omit", ["absent", "null"])
+def test_a_rule_without_a_cookies_field_keeps_its_stored_jar(env: Path, encrypted: str, omit: str) -> None:
+    database.run_migrations(env)
+    with database.connection(env) as conn:
+        sf.save(conn, {"rules": [_rule("a.example", COOKIES), _rule("b.example")]})
+        sealed = json.loads(_blob(env))["rules"][0]["cookies"]
+        bare = {"host": "a.example", "proxy": "none", "custom_template": ""}
+        sf.save(conn, {"rules": [bare if omit == "absent" else {**bare, "cookies": None}, _rule("b.example")]})
+        assert json.loads(_blob(env))["rules"][0]["cookies"] == sealed
+        assert sf.load(conn)["rules"][0]["cookies"] == COOKIES
+        sf.save(conn, {"rules": [_rule("a.example", ""), _rule("b.example")]})
+        assert json.loads(_blob(env))["rules"][0]["cookies"] == ""
+
+
 def test_the_api_answers_409_without_a_key_and_200_for_a_rule_with_no_cookies(env: Path) -> None:
     database.run_migrations(env)
     with database.connection(env) as conn:
