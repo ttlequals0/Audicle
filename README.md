@@ -71,9 +71,8 @@ You need Docker with Compose. The app boots unconfigured: set the LLM provider, 
 
 ```bash
 git clone https://github.com/ttlequals0/Audicle && cd Audicle
-cp .env.example .env
-# Set BUILD_VERSION in .env to the release tag you want to run.
 docker compose up -d
+# Optional: copy .env.example to .env and pin BUILD_VERSION to a release tag.
 ```
 
 The web UI is at `http://localhost:8000/`, and it installs as a PWA on a phone home screen. The Feed page shows the exact RSS URL to paste into a podcatcher.

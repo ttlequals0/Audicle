@@ -3,7 +3,7 @@
 # Needs Docker Compose 2.24 or newer for `!reset`.
 services:
   tts-wrapper:
-    image: ttlequals0/audicle-tts:${BUILD_VERSION:?set BUILD_VERSION}-cpu
+    image: ttlequals0/audicle-tts:${BUILD_VERSION:-latest}-cpu
     environment:
       - TTS_DEVICE=cpu
     deploy: !reset null

@@ -8,6 +8,7 @@ Audicle ships one channel. Every release publishes four stack images under its v
 |---|---|
 | `<version>` | An immutable release: `ttlequals0/audicle`, `ttlequals0/audicle-tts`, `ttlequals0/audicle-render`, and `ttlequals0/audicle-render-egress` all carry it |
 | `<version>-cpu` | The CPU-only wrapper build (`ttlequals0/audicle-tts` only), for deployments without a CUDA GPU |
+| `latest-cpu` | The CPU-only wrapper build of the newest released version on main (`ttlequals0/audicle-tts` only); repointed with `latest` |
 | `latest` | The newest released version on main; repointed after merge, never from an unmerged branch |
 
 Deployments should pin `<version>` (the stack passes it as `BUILD_VERSION`), so repointing `latest` never changes a running deployment.
@@ -74,7 +75,14 @@ Every release gets a CHANGELOG.md section. If a branch bumps the version more th
    a GitHub release whose notes come from CHANGELOG.md, rolling up every section
    since the previous tag so a branch that bumped the version more than once
    publishes all of them.
-9. Repoint `latest` for all four stack images to the just-merged version and push. This is the last step because `latest` represents main.
+9. Repoint `latest` for all four stack images, and `latest-cpu` for the CPU wrapper, to the just-merged version. This is the last step because `latest` represents main. A fresh install with no `.env` pulls these tags.
+
+   ```bash
+   for image in audicle audicle-tts audicle-render audicle-render-egress; do
+     docker buildx imagetools create -t ttlequals0/$image:latest ttlequals0/$image:X.Y.Z
+   done
+   docker buildx imagetools create -t ttlequals0/audicle-tts:latest-cpu ttlequals0/audicle-tts:X.Y.Z-cpu
+   ```
 
 ## Rolling back
 

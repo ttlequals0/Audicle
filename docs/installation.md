@@ -1,13 +1,23 @@
 # Installation
 
-You need Docker with Compose. The app boots unconfigured: only the image release tag is required in `.env`. Set the LLM provider and model, feed metadata, and admin password, and upload a reference voice, from the Settings UI after it starts.
+You need Docker with Compose. The app boots unconfigured and a fresh install needs no `.env`: Compose pulls the `latest` images. Set the LLM provider and model, feed metadata, and admin password, and upload a reference voice, from the Settings UI after it starts.
 
 ```bash
 git clone https://github.com/ttlequals0/Audicle && cd Audicle
-cp .env.example .env
-# Set BUILD_VERSION in .env to the release tag you want to run.
 docker compose up -d
 ```
+
+To control upgrades, copy `.env.example` to `.env` and set `BUILD_VERSION` to the release tag you want to run. A pinned tag never changes under you; `latest` moves with every release. On a host without a GPU, use `-f docker-compose.yml -f docker-compose.cpu.yml` for the CPU wrapper (`latest-cpu` by default).
+
+## First start
+
+While no admin password exists, every admin route is open (convenience mode). Setting the first password is guarded by a setup token.
+
+- No token is needed when you open the UI from the same machine, or from a private network address (10.x, 172.16-31.x, 192.168.x, link-local, and the IPv6 equivalents), and the request did not come through a reverse proxy.
+- A token is needed through a reverse proxy (any `X-Forwarded-*`, `Forwarded`, `X-Real-IP` or `Via` header), from any other address, and from everyone when `AUDICLE_SETUP_TOKEN_REQUIRED=true`.
+- Audicle generates the token on first start and prints it once in the app log (`docker compose logs app`) at WARNING. It is stored in the database and deleted when the password is set. It is never returned by the API.
+- To choose your own token, set `AUDICLE_SETUP_TOKEN`. It wins over the generated one. Remove it after setup.
+- The token only authorizes setting the first password. Send it in the `X-Audicle-Setup-Token` header; the setup page does this for you.
 
 The web UI is at `http://localhost:8000/`. It is an installable PWA: add it to a phone home screen.
 
