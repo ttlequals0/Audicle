@@ -79,12 +79,9 @@ async def put_culvert(
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> CulvertOut:
     try:
-        moved = control.update(
-            settings, enabled=body.enabled, server_url=body.server_url, confirm=body.confirm
-        )
+        control.update(settings, enabled=body.enabled, server_url=body.server_url, confirm=body.confirm)
     except control.CulvertUpdateError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
-    logger.info("culvert updated", extra={"enabled": body.enabled, "relay_moved": moved})
     return _view(settings, conn)
 
 

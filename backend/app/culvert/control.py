@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from urllib.parse import urlsplit
 
 from pydantic import ValidationError
@@ -11,6 +12,8 @@ from app.culvert import identity, status
 from app.culvert.state import culvert_state, settings_db
 from app.culvert.urls import valid_setting_url
 from app.services import feeds, runtime_settings
+
+logger = logging.getLogger("app.culvert.control")
 
 _DEFAULT_PORTS = {"https": 443, "http": 80}
 _BAD_SERVER_URL = "server_url must be an https URL with a host and no path"
@@ -61,14 +64,14 @@ def update(
     enabled: bool | None = None,
     server_url: str | None = None,
     confirm: bool | None = None,
-) -> bool:
-    """Apply the change in one settings transaction; returns whether the relay server moved."""
+) -> None:
+    """Apply the change in one settings transaction."""
     db = settings_db(settings)
     current = culvert_state(settings, db)
     want_enabled = current.enabled if enabled is None else enabled
     supplied = server_url is not None
     if not want_enabled and not current.enabled and not supplied:
-        return False
+        return
     new_url = current.server_url if server_url is None else server_url
     if (supplied or want_enabled) and not valid_setting_url(new_url):
         raise CulvertUpdateError(400, _BAD_SERVER_URL)
@@ -105,4 +108,4 @@ def update(
             raise CulvertUpdateError(400, _backstop_message(exc)) from exc
     if want_enabled or moved or current.enabled:
         status.request_reconnect(db)
-    return moved
+    logger.info("culvert updated", extra={"enabled": want_enabled, "relay_moved": moved})
