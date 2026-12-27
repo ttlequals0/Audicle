@@ -110,34 +110,8 @@ def test_cleanup_skips_empty_cache_without_cuda() -> None:
     assert calls == []
 
 
-class _FakeCuda:
-    def __init__(self, *, free_mb: int = 100, total_mb: int = 1000, available: bool = True,
-                 raises: bool = False) -> None:
-        self.free, self.total = free_mb * 1024 * 1024, total_mb * 1024 * 1024
-        self.available, self.raises = available, raises
-
-    def is_available(self) -> bool:
-        return self.available
-
-    def mem_get_info(self) -> tuple[int, int]:
-        if self.raises:
-            raise RuntimeError("cuda error")
-        return self.free, self.total
-
-    def memory_allocated(self) -> int:
-        return 300 * 1024 * 1024
-
-    def memory_reserved(self) -> int:
-        return 500 * 1024 * 1024
-
-
-class _FakeTorch:
-    def __init__(self, **kwargs) -> None:
-        self.cuda = _FakeCuda(**kwargs)
-
-
-def test_vram_stats_reports_device_wide_use() -> None:
-    assert memory.vram_stats(_FakeTorch(free_mb=100, total_mb=1000)) == {
+def test_vram_stats_reports_device_wide_use(fake_torch) -> None:
+    assert memory.vram_stats(fake_torch(free_mb=100, total_mb=1000)) == {
         "vram_allocated_mb": 300,
         "vram_reserved_mb": 500,
         "vram_used_mb": 900,
@@ -145,10 +119,10 @@ def test_vram_stats_reports_device_wide_use() -> None:
     }
 
 
-def test_vram_stats_none_without_torch_cuda_or_on_error() -> None:
-    assert memory.vram_stats(None) is None
-    assert memory.vram_stats(_FakeTorch(available=False)) is None
-    assert memory.vram_stats(_FakeTorch(raises=True)) is None
+def test_vram_stats_empty_without_torch_cuda_or_on_error(fake_torch) -> None:
+    assert memory.vram_stats(None) == {}
+    assert memory.vram_stats(fake_torch(available=False)) == {}
+    assert memory.vram_stats(fake_torch(raises=True)) == {}
 
 
 def test_over_vram_limit() -> None:
@@ -156,4 +130,4 @@ def test_over_vram_limit() -> None:
     assert memory.over_vram_limit(stats, 90)
     assert not memory.over_vram_limit(stats, 91)
     assert not memory.over_vram_limit(stats, 0)
-    assert not memory.over_vram_limit(None, 90)
+    assert not memory.over_vram_limit({}, 90)

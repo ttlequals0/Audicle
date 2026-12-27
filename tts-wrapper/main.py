@@ -414,6 +414,10 @@ def create_app(
         docs_url="/docs",
     )
     app.state.engine = chosen_engine
+
+    def _vram() -> dict[str, int]:
+        return vram_stats(getattr(app.state.engine, "torch_module", None))
+
     # asyncio.Lock can be constructed outside an event loop; it binds on first
     # acquire. Setting it here means ordering between app.state.engine and
     # app.state.lock is no longer split between module init and lifespan.
@@ -539,7 +543,7 @@ def create_app(
             # rather than waiting for the mid-job hard-limit restart.
             "rss_mb": current_rss,
             "restart_recommended": over_soft_limit(cfg.memory_soft_limit_mb, current_rss),
-            **(vram_stats(getattr(engine, "torch_module", None)) or {}),
+            **_vram(),
         }
         if not ok:
             # 503 body includes a diagnostic "error".
@@ -672,11 +676,10 @@ def create_app(
                         "episode_id": body.episode_id,
                         "chunk_index": body.chunk_index,
                         "cause": str(exc),
-                        **(vram_stats(getattr(engine, "torch_module", None)) or {}),
+                        **_vram(),
                     },
                 )
-                # The HTTPException response skips BackgroundTasks, so schedule
-                # the restart on the loop; the short delay lets the 503 go out.
+                # BackgroundTasks do not run on HTTPException; restart from the loop.
                 asyncio.get_running_loop().call_later(0.5, _request_restart)
                 raise HTTPException(
                     status_code=503,
@@ -755,7 +758,7 @@ def create_app(
         _atomic_write_bytes(wav_path, wav_bytes)
         duration = _wav_duration_seconds(wav_bytes)
 
-        vram = vram_stats(getattr(engine, "torch_module", None))
+        vram = _vram()
         logger.info(
             "Chunk synthesized",
             extra={
@@ -769,7 +772,7 @@ def create_app(
                 # Per-chunk RSS, so the growth curve over a long job is visible
                 # in the log rather than inferred after an OOM kill.
                 "rss_mb": rss_mb(),
-                **(vram or {}),
+                **vram,
             },
         )
 
@@ -780,41 +783,33 @@ def create_app(
         # Cleanup runs after the response is built but before it is returned, so
         # it never overlaps another chunk's inference.
         maybe_cleanup(cfg.memory_soft_limit_mb, getattr(engine, "torch_module", None))
-        restart_queued = over_hard_limit(cfg.memory_hard_limit_mb)
-        if restart_queued:
-            # Still too large after cleaning. Restart at this chunk boundary
-            # rather than wait for the kernel to do it mid-inference: the client
-            # gets this chunk's result, and only its next request meets a
-            # reloading wrapper, which the backend's connect budget absorbs.
+        request.app.state.chunks_served += 1
+        vram_after = _vram()
+        # The 20-chunk floor stops a restart loop when another process holds the GPU.
+        reason = (
+            "tts_memory_restart"
+            if over_hard_limit(cfg.memory_hard_limit_mb)
+            else "tts_vram_restart"
+            if request.app.state.chunks_served >= _VRAM_RESTART_MIN_CHUNKS
+            and over_vram_limit(vram_after, cfg.vram_limit_percent)
+            else None
+        )
+        if reason:
+            # Restart at this chunk boundary: the client gets this chunk's result and
+            # only its next request meets a reloading wrapper, which the backend absorbs.
+            # Queued as a background task so it runs after the response is delivered.
+            message = (
+                "Resident memory above the hard limit after cleanup; restarting"
+                if reason == "tts_memory_restart"
+                else "VRAM above the limit after cleanup; restarting"
+            )
             logger.warning(
-                "Resident memory above the hard limit after cleanup; restarting",
+                message,
                 extra={
-                    "event": "tts_memory_restart",
+                    "event": reason,
                     "rss_mb": rss_mb(),
                     "hard_limit_mb": cfg.memory_hard_limit_mb,
-                    "episode_id": body.episode_id,
-                    "chunk_index": body.chunk_index,
-                },
-            )
-            # Queued as a background task so it runs after this response is
-            # delivered. SIGTERM gives uvicorn a graceful shutdown; the
-            # container's restart policy brings the process back.
-            background_tasks.add_task(_request_restart)
-
-        request.app.state.chunks_served += 1
-        # Measured after cleanup. The served-chunk floor stops a restart loop
-        # when another process, not this one, is holding the GPU.
-        vram_after = vram_stats(getattr(engine, "torch_module", None))
-        if (
-            not restart_queued
-            and request.app.state.chunks_served >= _VRAM_RESTART_MIN_CHUNKS
-            and over_vram_limit(vram_after, cfg.vram_limit_percent)
-        ):
-            logger.warning(
-                "VRAM above the limit after cleanup; restarting",
-                extra={
-                    "event": "tts_vram_restart",
-                    **(vram_after or {}),
+                    **vram_after,
                     "vram_limit_percent": cfg.vram_limit_percent,
                     "episode_id": body.episode_id,
                     "chunk_index": body.chunk_index,

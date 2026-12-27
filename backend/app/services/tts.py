@@ -160,6 +160,10 @@ def cache_identity(settings: Settings, slot: int | None) -> tuple[str, str, str]
     return settings.TTS_BACKEND, settings.TTS_MODEL, fingerprint
 
 
+def _snip(response: httpx.Response) -> str:
+    return response.text[:1000]
+
+
 def _wrapper_restarting(response: httpx.Response) -> bool:
     """True for the wrapper's 503 whose detail says it is restarting itself."""
 
@@ -269,12 +273,12 @@ async def generate_chunk(
             # GPU OOM: the wrapper is restarting itself. Wait out the reload on
             # the elapsed-time budget rather than burning the attempt count.
             raise TTSUnreachableError(
-                f"TTS restarting after GPU OOM ({response.status_code}): {response.text[:1000]}"
+                f"TTS restarting after GPU OOM ({response.status_code}): {_snip(response)}"
             )
-        raise TTSProviderError(f"TTS returned {response.status_code}: {response.text[:1000]}")
+        raise TTSProviderError(f"TTS returned {response.status_code}: {_snip(response)}")
     if response.is_client_error:
         raise TTSRequestError(
-            f"TTS rejected request ({response.status_code}): {response.text[:1000]}"
+            f"TTS rejected request ({response.status_code}): {_snip(response)}"
         )
 
     try:
@@ -339,11 +343,11 @@ async def transcribe_wrapper_wav(path: str, settings: Settings) -> str | None:
     )
     if response.is_server_error:
         raise TTSProviderError(
-            f"Whisper verification returned {response.status_code}: {response.text[:1000]}"
+            f"Whisper verification returned {response.status_code}: {_snip(response)}"
         )
     if response.is_client_error:
         raise TTSRequestError(
-            f"Whisper verification rejected request ({response.status_code}): {response.text[:1000]}"
+            f"Whisper verification rejected request ({response.status_code}): {_snip(response)}"
         )
     try:
         body = response.json()
@@ -551,7 +555,7 @@ async def request_wrapper_restart(settings: Settings) -> None:
     )
     if response.is_error:
         raise TTSProviderError(
-            f"TTS restart returned {response.status_code}: {response.text[:1000]}"
+            f"TTS restart returned {response.status_code}: {_snip(response)}"
         )
 
 
@@ -561,11 +565,11 @@ async def select_model(settings: Settings, model: str) -> None:
     response = await _post("/select-model", settings, {"model": model}, "TTS model select")
     if response.is_server_error:
         raise TTSProviderError(
-            f"model select returned {response.status_code}: {response.text[:1000]}"
+            f"model select returned {response.status_code}: {_snip(response)}"
         )
     if response.is_client_error:
         raise TTSRequestError(
-            f"model select rejected ({response.status_code}): {response.text[:1000]}"
+            f"model select rejected ({response.status_code}): {_snip(response)}"
         )
 
 
@@ -580,7 +584,7 @@ async def list_models(settings: Settings) -> dict[str, Any]:
 
     response = await _get("/models", settings, "model list")
     if not response.is_success:
-        raise TTSProviderError(f"model list returned {response.status_code}: {response.text[:1000]}")
+        raise TTSProviderError(f"model list returned {response.status_code}: {_snip(response)}")
     body = response.json()
     if not isinstance(body, dict):
         raise TTSRequestError(f"model list returned non-object JSON: {type(body).__name__}")
@@ -601,10 +605,10 @@ async def reload(settings: Settings) -> dict[str, Any]:
 
     response = await _post("/reload", settings, None, "TTS reload")
     if response.is_server_error:
-        raise TTSProviderError(f"TTS reload returned {response.status_code}: {response.text[:1000]}")
+        raise TTSProviderError(f"TTS reload returned {response.status_code}: {_snip(response)}")
     if response.is_client_error:
         raise TTSRequestError(
-            f"TTS reload rejected ({response.status_code}): {response.text[:1000]}"
+            f"TTS reload rejected ({response.status_code}): {_snip(response)}"
         )
     try:
         body = response.json()
@@ -623,5 +627,5 @@ async def select_voice(settings: Settings, slot: int) -> None:
     response = await _post("/select-voice", settings, {"slot": slot}, "TTS select-voice")
     if response.is_error:
         raise TTSProviderError(
-            f"TTS select-voice returned {response.status_code}: {response.text[:1000]}"
+            f"TTS select-voice returned {response.status_code}: {_snip(response)}"
         )

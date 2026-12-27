@@ -23,7 +23,6 @@ import main
 from config import Config
 from engine import Engine, GenerationParams, GPUOutOfMemoryError, InferenceBusyError
 from main import create_app
-from tests.test_memory import _FakeTorch
 
 
 def _silent_wav(duration_secs: float = 0.5, sample_rate: int = 24000) -> bytes:
@@ -711,21 +710,39 @@ def test_generate_rejects_extra_fields(tmp_path: Path) -> None:
 def test_generate_503_restarting_on_gpu_oom(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog
 ) -> None:
-    restarts: list[str] = []
-    monkeypatch.setattr(main, "_request_restart", lambda: restarts.append("restart"))
+    scheduled: list[tuple[float, object]] = []
+
+    class _LoopProxy:
+        def __init__(self, loop: asyncio.AbstractEventLoop) -> None:
+            self._loop = loop
+
+        def call_later(self, delay: float, callback) -> None:
+            scheduled.append((delay, callback))
+
+        def __getattr__(self, name: str):
+            return getattr(self._loop, name)
+
+    class _AsyncioProxy:
+        def __getattr__(self, name: str):
+            return getattr(asyncio, name)
+
+        @staticmethod
+        def get_running_loop() -> _LoopProxy:
+            return _LoopProxy(asyncio.get_running_loop())
+
+    monkeypatch.setattr(main, "asyncio", _AsyncioProxy())
     engine = FakeEngine(oom_synthesize=True)
     with caplog.at_level("ERROR"), _client(engine, tmp_path) as client:
         response = client.post(
             "/generate",
             json={"text": "x", "episode_id": "ep", "chunk_index": 0},
         )
-        time.sleep(0.8)  # call_later(0.5) fires on the portal loop
     assert response.status_code == 503
     detail = response.json()["detail"]
     assert detail["error"] == "GPU OOM"
     assert detail["restarting"] is True
     assert "simulated" in detail["cause"]
-    assert restarts == ["restart"]
+    assert [cb for _, cb in scheduled] == [main._request_restart]
     oom = [r for r in caplog.records if getattr(r, "event", None) == "tts_oom"]
     assert oom and oom[0].levelname == "ERROR"
     assert "simulated" in oom[0].cause
@@ -1247,8 +1264,10 @@ def test_dockerfiles_purge_git_in_the_layer_that_installs_the_engine() -> None:
         assert not others, f"{dockerfile} installs git outside the engine layer"
 
 
-class _VramEngine(FakeEngine):
-    torch_module = _FakeTorch(free_mb=50, total_mb=1000)
+def _vram_engine(fake_torch) -> FakeEngine:
+    engine = FakeEngine(synthesize_returns=_silent_wav(duration_secs=0.1))
+    engine.torch_module = fake_torch(free_mb=50, total_mb=1000)
+    return engine
 
 
 def _generate_n(client, n: int) -> None:
@@ -1259,37 +1278,35 @@ def _generate_n(client, n: int) -> None:
         assert response.status_code == 200, response.text
 
 
-def test_generate_restarts_when_vram_over_limit_after_20_chunks(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog
+@pytest.mark.parametrize(
+    ("limit_percent", "chunks", "restarts_expected"),
+    [("90", 19, 0), ("90", 20, 1), ("0", 21, 0)],
+)
+def test_generate_vram_restart_after_20_chunks(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog,
+    fake_torch,
+    limit_percent: str,
+    chunks: int,
+    restarts_expected: int,
 ) -> None:
     restarts: list[str] = []
     monkeypatch.setattr(main, "_request_restart", lambda: restarts.append("restart"))
-    engine = _VramEngine(synthesize_returns=_silent_wav(duration_secs=0.1))
-    with caplog.at_level("INFO"), _client(engine, tmp_path) as client:
-        _generate_n(client, 19)
-        assert restarts == []
-        _generate_n(client, 1)
-    assert restarts == ["restart"]
+    monkeypatch.setenv("TTS_VRAM_LIMIT_PERCENT", limit_percent)
+    with caplog.at_level("INFO"), _client(_vram_engine(fake_torch), tmp_path) as client:
+        _generate_n(client, chunks)
+    assert len(restarts) == restarts_expected
     events = [r for r in caplog.records if getattr(r, "event", None) == "tts_vram_restart"]
-    assert events and events[0].vram_used_mb == 950
+    assert len(events) == restarts_expected
+    if events:
+        assert events[0].vram_used_mb == 950
     done = [r for r in caplog.records if getattr(r, "event", None) == "tts_chunk_done"]
     assert done[0].vram_total_mb == 1000
 
 
-def test_generate_vram_restart_disabled_by_zero_limit(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    restarts: list[str] = []
-    monkeypatch.setattr(main, "_request_restart", lambda: restarts.append("restart"))
-    monkeypatch.setenv("TTS_VRAM_LIMIT_PERCENT", "0")
-    engine = _VramEngine(synthesize_returns=_silent_wav(duration_secs=0.1))
-    with _client(engine, tmp_path) as client:
-        _generate_n(client, 21)
-    assert restarts == []
-
-
-def test_health_reports_vram_stats(tmp_path: Path) -> None:
-    engine = _VramEngine()
+def test_health_reports_vram_stats(tmp_path: Path, fake_torch) -> None:
+    engine = _vram_engine(fake_torch)
     with _client(engine, tmp_path) as client:
         body = client.get("/health").json()
     assert body["vram_used_mb"] == 950

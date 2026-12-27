@@ -23,6 +23,8 @@ from difflib import SequenceMatcher
 from itertools import groupby
 from typing import NamedTuple
 
+from app.services.number_words import ONES, SCALES, TENS
+
 # Keep word-internal apostrophes (don't, it's) but drop every other punctuation
 # mark so "U.S." vs "us" and "end." vs "end" do not register as differences.
 _NON_WORD = re.compile(r"[^\w'\s]")
@@ -58,26 +60,25 @@ def _collapse_single_letter_runs(words: list[str]) -> list[str]:
     return out
 
 
-_UNITS = {
-    "one": 1, "two": 2, "three": 3, "four": 4, "five": 5,
-    "six": 6, "seven": 7, "eight": 8, "nine": 9,
-}  # fmt: skip
-_TEENS = {
-    "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14,
-    "fifteen": 15, "sixteen": 16, "seventeen": 17, "eighteen": 18, "nineteen": 19,
-}  # fmt: skip
-_TENS = {
-    "twenty": 20, "thirty": 30, "forty": 40, "fifty": 50,
-    "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90,
-}  # fmt: skip
-_SCALES = {"thousand": 1_000, "million": 1_000_000, "billion": 1_000_000_000}
+# word -> (value, kind); the zero words and "hundred" are handled separately.
+_NUMBER_WORDS: dict[str, tuple[int, str]] = {
+    **{w: (i, "unit") for i, w in enumerate(ONES) if 1 <= i <= 9},
+    **{w: (i, "teen") for i, w in enumerate(ONES) if i >= 10},
+    **{w: (i * 10, "tens") for i, w in enumerate(TENS) if w},
+}
+_SCALE_VALUES = {w: 1000**i for i, w in enumerate(SCALES) if 1 <= i <= 3}
 _ZEROS = {"zero", "oh"}
+# New word kind -> previous kinds that end the current number ("five six", "twenty ten").
+_FLUSH_AFTER = {
+    "unit": {"unit", "teen"},
+    "teen": {"unit", "teen", "tens"},
+    "tens": {"unit", "teen", "tens"},
+}
 
-# Digits with a suffix ("58s") or a short letter stem ("v4").
-_MIXED_SPLIT = re.compile(r"\d+\D*|\D{1,2}\d+")
+_MIXED_SPLIT = re.compile(r"\d+\D*|\D{1,2}\d+")  # "58s", "v4"
+_DIGIT_SPLIT = re.compile(r"\d|\D+")
 
-# Spoken-form words the narration spells out around numbers that ASR writes as
-# symbols ("$0.0093", "5%"); dropped when they touch a digit token.
+# Spoken-form words that ASR writes as symbols ("$0.0093", "5%"); dropped next to a digit.
 _NUMBER_FILLER = {"point", "dollar", "dollars", "percent", "cents"}
 
 
@@ -101,21 +102,12 @@ def _spell_numbers(words: list[str]) -> list[str]:
         if word in _ZEROS:
             flush()
             out.append("0")
-        elif word in _UNITS:
-            if last in ("unit", "teen"):
+        elif word in _NUMBER_WORDS:
+            value, kind = _NUMBER_WORDS[word]
+            if last in _FLUSH_AFTER[kind]:
                 flush()
-            cur += _UNITS[word]
-            started, last = True, "unit"
-        elif word in _TEENS:
-            if last in ("unit", "teen", "tens"):
-                flush()
-            cur += _TEENS[word]
-            started, last = True, "teen"
-        elif word in _TENS:
-            if last in ("unit", "teen", "tens"):
-                flush()
-            cur += _TENS[word]
-            started, last = True, "tens"
+            cur += value
+            started, last = True, kind
         elif word == "hundred":
             if last == "unit" and cur < 10:
                 cur *= 100
@@ -123,8 +115,8 @@ def _spell_numbers(words: list[str]) -> list[str]:
                 flush()
                 cur = 100
             started, last = True, "hundred"
-        elif word in _SCALES:
-            total += (cur or 1) * _SCALES[word]
+        elif word in _SCALE_VALUES:
+            total += (cur or 1) * _SCALE_VALUES[word]
             cur = 0
             started, last = True, "scale"
         else:
@@ -135,17 +127,12 @@ def _spell_numbers(words: list[str]) -> list[str]:
 
 
 def _split_digits(words: list[str]) -> list[str]:
-    """One token per digit; mixed tokens ("58s", "v4") split into letters and digits.
-
-    A mixed token with a long letter stem ("word12", "episode7") stays whole: it
-    is an identifier, not a number with a suffix, and splitting it only adds
-    tokens.
-    """
+    """One token per digit; short-stem mixed tokens ("58s", "v4") split too."""
 
     out: list[str] = []
     for word in words:
         if word.isdigit() or _MIXED_SPLIT.fullmatch(word):
-            out.extend(re.findall(r"\d|\D+", word))
+            out.extend(_DIGIT_SPLIT.findall(word))
         else:
             out.append(word)
     return out
@@ -165,14 +152,9 @@ def _drop_number_filler(words: list[str]) -> list[str]:
 
 
 def normalize_words(text: str) -> list[str]:
-    """Lowercase, strip punctuation, and split into a word list for comparison.
+    """Lowercase, strip punctuation and split into words; numbers become one token per digit."""
 
-    Numbers are canonicalized to one token per digit on both sides, so the
-    narration's "forty five thousand one hundred fifty five" and ASR's "45 155"
-    compare equal.
-    """
-
-    cleaned = _NON_WORD.sub(" ", text.lower().replace("$", " ").replace("%", " "))
+    cleaned = _NON_WORD.sub(" ", text.lower())
     words = _split_digits(_spell_numbers(cleaned.split()))
     return _collapse_single_letter_runs(_drop_number_filler(words))
 

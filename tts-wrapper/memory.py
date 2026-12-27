@@ -146,18 +146,18 @@ def over_hard_limit(hard_limit_mb: int) -> bool:
     return hard_limit_mb > 0 and rss_mb() >= hard_limit_mb
 
 
-def vram_stats(torch_module: object | None) -> dict[str, int] | None:
+def vram_stats(torch_module: object | None) -> dict[str, int]:
     """Device-wide VRAM use plus this process's allocator numbers, in MB.
 
     ``used``/``total`` come from ``mem_get_info`` (total minus free), so they
-    include other processes on the GPU. None when torch or CUDA is unavailable."""
+    include other processes on the GPU. Empty when torch or CUDA is unavailable."""
 
     if torch_module is None:
-        return None
+        return {}
     try:
         cuda = torch_module.cuda  # type: ignore[attr-defined]
         if not cuda.is_available():
-            return None
+            return {}
         free, total = cuda.mem_get_info()
         return {
             "vram_allocated_mb": cuda.memory_allocated() // _BYTES_PER_MB,
@@ -167,13 +167,13 @@ def vram_stats(torch_module: object | None) -> dict[str, int] | None:
         }
     except Exception:
         logger.debug("vram_stats failed", exc_info=True)
-        return None
+        return {}
 
 
-def over_vram_limit(stats: dict[str, int] | None, limit_percent: int) -> bool:
+def over_vram_limit(stats: dict[str, int], limit_percent: int) -> bool:
     """True when device VRAM use is at or above ``limit_percent`` of the total.
     Zero disables the check; missing stats never trigger it."""
 
-    if limit_percent <= 0 or not stats or stats["vram_total_mb"] <= 0:
+    if limit_percent <= 0 or stats.get("vram_total_mb", 0) <= 0:
         return False
     return stats["vram_used_mb"] * 100 >= stats["vram_total_mb"] * limit_percent

@@ -71,6 +71,9 @@ from app.services import (
 )
 from app.services import prompt as prompt_service
 from app.services.atomic_write import write_bytes_atomic
+from app.services.number_words import ONES as _ONES
+from app.services.number_words import SCALES as _SCALES
+from app.services.number_words import TENS as _TENS
 from app.utils.logging import episode_id_ctx, job_id_ctx, stage_ctx
 
 logger = logging.getLogger("app.services.pipeline")
@@ -839,32 +842,6 @@ _MAGNITUDE_WORDS = {"k": "thousand", "m": "million", "b": "billion", "t": "trill
 # Self-contained integer-to-words (num2words is LGPL, outside the project's
 # license allow-list). Covers up to quintillions; beyond the scale table we fall
 # back to digit-by-digit, which is never wrong.
-_ONES = (
-    "zero",
-    "one",
-    "two",
-    "three",
-    "four",
-    "five",
-    "six",
-    "seven",
-    "eight",
-    "nine",
-    "ten",
-    "eleven",
-    "twelve",
-    "thirteen",
-    "fourteen",
-    "fifteen",
-    "sixteen",
-    "seventeen",
-    "eighteen",
-    "nineteen",
-)
-_TENS = ("", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety")
-_SCALES = ("", "thousand", "million", "billion", "trillion", "quadrillion", "quintillion")
-
-
 def _three_to_words(n: int) -> list[str]:
     """Words for 0..999 (empty list for 0, so callers can skip empty groups)."""
 
