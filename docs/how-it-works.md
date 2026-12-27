@@ -87,6 +87,15 @@ The wrapper trims each generated piece's edge silence at the source. Chatterbox 
 
 **Audio analysis** works at the signal level: it catches a take that came back as a flat drone, steady noise, dead air, or a pitch that drifted away from the episode's running median. A bad take is regenerated, and each retry differs from the last by more than a fresh seed. It also shortens the text sent per model call and raises the repetition penalty, because re-rolling the seed alone tends to land in the same failure. The thresholds and how hard each retry escalates are tunable live from the Audio analysis group in Settings.
 
+**Informational metrics.** The audio analysis also logs six values. The `chunk_quality_bad` record carries them for failed takes and the `tts_chunk_done` record for every finished chunk, along with the existing signal metrics. They never fail a chunk, add a reason, or trigger a regeneration. They exist so thresholds can be tuned from real logs.
+
+- `clipped_fraction`: the share of samples at or near full scale.
+- `repeat_max_similarity`: the strongest repeating pattern in the loudness envelope across 3 second windows, from 0 to 1. A value near 1 suggests a short loop.
+- `repeat_window_count`: how many windows scored 0.9 or higher on that repeat check.
+- `expected_secs_punct`: the expected chunk duration with a pause added for each comma, sentence end, colon, semicolon, and ellipsis in the narration text.
+- `duration_ratio_punct`: the actual duration divided by `expected_secs_punct`.
+- `secs_per_input_char`: generated seconds per character of the chunk text before normalization.
+
 **ASR verification** is an optional second check. With it on, the wrapper transcribes each chunk with faster-whisper and the backend compares that transcript to the text it asked for. Two signals come out of one comparison: overall word-level divergence (dropped content, a hallucinated run, a leaked preamble) and the longest contiguous stretch of diverging words. The second catches a few seconds of garbled audio inside an otherwise fine chunk. Either one over its limit regenerates the chunk. The transcription is blind (the expected text is never fed to Whisper as a prompt). A remote ASR backend that is down normally degrades to shipping the chunk unverified; `WHISPER_API_STRICT` flips that to failing the chunk instead, for operators who want "verified or not shipped". Setup and tuning are in [Voices and TTS](voices-and-tts.md#asr-verification).
 
 ## The wrapper's memory ladder

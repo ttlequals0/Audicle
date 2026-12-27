@@ -179,3 +179,96 @@ def test_pitch_tracker_warms_up_then_flags_semitone_drift(env: Path) -> None:
     assert dev is not None and 2.5 < dev < 3.5
     # An unmeasured chunk (f0=0) is never judged.
     assert tracker.deviation_semitones(0.0) is None
+
+
+def _looped(duration_secs: float = 6.0, period_secs: float = 0.5) -> torch.Tensor:
+    rng = np.random.default_rng(1)
+    n_period = round(period_secs * _SR)
+    env = np.repeat(rng.uniform(0.05, 1.0, 50), n_period // 50)
+    burst = (env * rng.standard_normal(n_period)).astype(np.float32) * 0.3
+    reps = round(duration_secs / period_secs)
+    return torch.from_numpy(np.tile(burst, reps)).unsqueeze(0)
+
+
+def _random_envelope(duration_secs: float = 6.0, seed: int = 7) -> torch.Tensor:
+    rng = np.random.default_rng(seed)
+    n = round(duration_secs * _SR)
+    seg = _SR // 20
+    env = np.repeat(rng.uniform(0.05, 1.0, n // seg + 1), seg)[:n]
+    return torch.from_numpy((0.3 * env * rng.standard_normal(n)).astype(np.float32)).unsqueeze(0)
+
+
+def test_clipped_fraction_zero_for_unclipped_sine(env: Path) -> None:
+    v = audio_analysis.analyze_chunk(_drone(amp=0.5), _SR, 5, get_settings())
+    assert v.metrics.clipped_fraction == 0.0
+
+
+def test_clipped_fraction_matches_analytic_value(env: Path) -> None:
+    wave = torch.clamp(_drone(duration_secs=2.0, amp=3.0), -1.0, 1.0)
+    v = audio_analysis.analyze_chunk(wave, _SR, 5, get_settings())
+    # |3 sin| >= 0.999 when |sin| >= 0.333: fraction 1 - (2/pi) * asin(1/3)
+    expected = 1 - (2 / np.pi) * np.arcsin(0.999 / 3.0)
+    assert abs(v.metrics.clipped_fraction - expected) < 0.01
+    assert v.metrics.clipped_fraction > 0.5
+
+
+def test_repeat_detects_loop(env: Path) -> None:
+    m = audio_analysis.analyze_chunk(_looped(), _SR, 15, get_settings()).metrics
+    assert m.repeat_max_similarity >= 0.9
+    assert m.repeat_window_count >= 1
+
+
+def test_repeat_low_for_random_envelope(env: Path) -> None:
+    m = audio_analysis.analyze_chunk(_random_envelope(), _SR, 15, get_settings()).metrics
+    assert m.repeat_max_similarity < 0.6
+    assert m.repeat_window_count == 0
+
+
+def test_repeat_zero_for_short_audio(env: Path) -> None:
+    m = audio_analysis.analyze_chunk(_looped(duration_secs=1.0), _SR, 3, get_settings()).metrics
+    assert m.repeat_max_similarity == 0.0
+    assert m.repeat_window_count == 0
+
+
+def test_punctuation_lengthens_expected_duration(env: Path) -> None:
+    wave = _speechlike(duration_secs=3.0)
+    s = get_settings()
+    plain = audio_analysis.analyze_chunk(wave, _SR, 6, s, text="one two three four five six").metrics
+    punct = audio_analysis.analyze_chunk(wave, _SR, 6, s, text="one, two. three, four. five, six!").metrics
+    assert punct.expected_secs_punct > plain.expected_secs_punct
+    assert punct.duration_ratio_punct < plain.duration_ratio_punct
+
+
+def test_ellipsis_counts_once(env: Path) -> None:
+    wave = _speechlike(duration_secs=3.0)
+    s = get_settings()
+    base = audio_analysis.analyze_chunk(wave, _SR, 2, s, text="wait now").metrics
+    for text in ("wait... now", "wait\u2026 now"):
+        m = audio_analysis.analyze_chunk(wave, _SR, 2, s, text=text).metrics
+        assert abs(m.expected_secs_punct - base.expected_secs_punct - 0.40) < 1e-9
+
+
+def test_punct_metrics_zero_without_text(env: Path) -> None:
+    m = audio_analysis.analyze_chunk(_speechlike(), _SR, 5, get_settings()).metrics
+    assert m.expected_secs_punct == 0.0
+    assert m.duration_ratio_punct == 0.0
+
+
+def test_new_metrics_never_change_verdict(env: Path) -> None:
+    s = get_settings()
+    txt = "a, b. c! d? e: f; g... h"
+    clipped = torch.clamp(_drone(duration_secs=2.0, amp=3.0), -1.0, 1.0)
+    cases = [
+        (_drone(), 5, ["flat_envelope"]),
+        (_white_noise(), 5, ["broadband_noise"]),
+        (_speechlike(), 5, []),
+        (_speechlike(duration_secs=3.0), 1, ["overlong"]),
+        (_mostly_silent(), 5, ["mostly_silent"]),
+        (clipped, 5, ["flat_envelope"]),
+        (_looped(), 15, ["broadband_noise"]),
+    ]
+    for wave, words, reasons in cases:
+        for text in (None, txt):
+            v = audio_analysis.analyze_chunk(wave, _SR, words, s, text=text)
+            assert list(v.reasons) == reasons
+            assert v.ok is (not reasons)

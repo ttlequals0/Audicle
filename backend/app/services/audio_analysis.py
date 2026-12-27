@@ -25,6 +25,7 @@ Only torch/numpy are used so this runs on the CPU-only backend with no new deps.
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass
 
 import numpy as np
@@ -45,6 +46,27 @@ _F0_FRAME_SECS = 0.05  # 50 ms: >= 3 periods at the 60 Hz floor
 _F0_HOP_SECS = 0.10
 _F0_MIN_CONFIDENCE = 0.3
 
+_CLIP_LEVEL = 0.999
+
+# Loop detector over the frame RMS envelope (informational only).
+_REPEAT_WINDOW_SECS = 3.0
+_REPEAT_HOP_SECS = 1.5
+_REPEAT_MIN_LAG_SECS = 0.25
+_REPEAT_MAX_LAG_SECS = 1.5
+_REPEAT_FLAG_SIMILARITY = 0.9
+
+# Pause seconds added per mark; an ellipsis counts once, not as three periods.
+_PUNCT_PAUSE_SECS = {
+    ",": 0.15,
+    ".": 0.30,
+    "!": 0.30,
+    "?": 0.30,
+    ":": 0.20,
+    ";": 0.20,
+    "...": 0.40,
+}
+_PUNCT_RE = re.compile(r"\.{3,}|\u2026|[,.!?:;]")
+
 
 @dataclass(frozen=True)
 class ChunkMetrics:
@@ -64,6 +86,12 @@ class ChunkMetrics:
     worst_window_crest: float = 0.0
     worst_window_zcr: float = 0.0
     median_f0_hz: float = 0.0  # 0.0 = no voiced frames with a confident pitch
+    # Informational only: never feed a verdict reason.
+    clipped_fraction: float = 0.0
+    repeat_max_similarity: float = 0.0
+    repeat_window_count: int = 0
+    expected_secs_punct: float = 0.0
+    duration_ratio_punct: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -138,6 +166,42 @@ def _window_metrics(
     return out
 
 
+def _repeat_scores(frame_rms: np.ndarray, hop_ms: int, floor: float) -> tuple[float, int]:
+    """(max similarity, windows at or over _REPEAT_FLAG_SIMILARITY) from the
+    envelope autocorrelation per window. Quiet windows are skipped; a clip
+    shorter than one window yields (0.0, 0)."""
+
+    fps = 1000.0 / hop_ms
+    win = round(_REPEAT_WINDOW_SECS * fps)
+    step = max(1, round(_REPEAT_HOP_SECS * fps))
+    lag_lo = max(1, round(_REPEAT_MIN_LAG_SECS * fps))
+    lag_hi = round(_REPEAT_MAX_LAG_SECS * fps)
+    best = 0.0
+    flagged = 0
+    for start in range(0, frame_rms.shape[0] - win + 1, step):
+        seg = frame_rms[start : start + win].astype(np.float64)
+        if seg.mean() < floor:
+            continue
+        seg = seg - seg.mean()
+        score = 0.0
+        if float(seg @ seg) > _EPS:
+            for lag in range(lag_lo, min(lag_hi, win - 2) + 1):
+                a, b = seg[:-lag], seg[lag:]
+                denom = float(np.sqrt((a @ a) * (b @ b)))
+                if denom > _EPS:
+                    score = max(score, float(a @ b) / denom)
+        score = min(1.0, max(0.0, score))
+        best = max(best, score)
+        if score >= _REPEAT_FLAG_SIMILARITY:
+            flagged += 1
+    return best, flagged
+
+
+def _punct_pause_secs(text: str) -> float:
+    marks = ("..." if len(m) > 1 or m == "\u2026" else m for m in _PUNCT_RE.findall(text))
+    return sum(_PUNCT_PAUSE_SECS[m] for m in marks)
+
+
 def _median_f0(mono: np.ndarray, sample_rate: int, floor: float) -> float:
     """Median F0 over voiced frames via FFT autocorrelation.
 
@@ -207,6 +271,7 @@ def analyze_chunk(
     sample_rate: int,
     word_count: int,
     settings: Settings,
+    text: str | None = None,
 ) -> ChunkVerdict:
     """Score a (channels, samples) chunk waveform. Never raises on odd input:
     a chunk shorter than one frame returns a degenerate ok verdict."""
@@ -227,9 +292,26 @@ def analyze_chunk(
     ) if word_count else 0.0
     duration_ratio = duration_secs / expected_secs if expected_secs else 1.0
 
+    clipped_fraction = float(np.mean(np.abs(mono) >= _CLIP_LEVEL)) if n else 0.0
+    expected_secs_punct = 0.0
+    duration_ratio_punct = 0.0
+    if text is not None:
+        expected_secs_punct = expected_secs + _punct_pause_secs(text)
+        if expected_secs_punct:
+            duration_ratio_punct = duration_secs / expected_secs_punct
+
     # Too short to frame: don't flag (a tiny legitimate chunk must pass).
     if n < frame_n:
-        metrics = ChunkMetrics(0.0, 0.0, 0.0, 0.0, duration_ratio)
+        metrics = ChunkMetrics(
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            duration_ratio,
+            clipped_fraction=clipped_fraction,
+            expected_secs_punct=expected_secs_punct,
+            duration_ratio_punct=duration_ratio_punct,
+        )
         return ChunkVerdict(ok=True, reasons=(), metrics=metrics)
 
     frames = _frame_signal(mono, frame_n, hop_n)
@@ -272,6 +354,8 @@ def analyze_chunk(
     else:
         worst_cv, worst_crest, worst_zcr = rms_cv, crest_factor, zero_crossing_rate
 
+    repeat_max, repeat_count = _repeat_scores(frame_rms, settings.AUDIO_ANALYSIS_HOP_MS, floor)
+
     metrics = ChunkMetrics(
         rms_cv=rms_cv,
         crest_factor=crest_factor,
@@ -282,6 +366,11 @@ def analyze_chunk(
         worst_window_crest=worst_crest,
         worst_window_zcr=worst_zcr,
         median_f0_hz=_median_f0(mono, sample_rate, floor),
+        clipped_fraction=clipped_fraction,
+        repeat_max_similarity=repeat_max,
+        repeat_window_count=repeat_count,
+        expected_secs_punct=expected_secs_punct,
+        duration_ratio_punct=duration_ratio_punct,
     )
 
     # One detector, two scopes: whole chunk, then each window. Verdict is the
@@ -306,7 +395,9 @@ def analyze_chunk(
     return ChunkVerdict(ok=not reasons, reasons=tuple(reasons), metrics=metrics)
 
 
-def analyze_wav_path(wav_path, word_count: int, settings: Settings) -> ChunkVerdict:
+def analyze_wav_path(
+    wav_path, word_count: int, settings: Settings, text: str | None = None
+) -> ChunkVerdict:
     """Load a chunk WAV via the audio module and analyze it. Any load failure
     (missing/corrupt file -- soundfile raises its own error types) is converted
     to AudioError so the caller can uniformly treat it as 'pass'; analysis must
@@ -320,4 +411,4 @@ def analyze_wav_path(wav_path, word_count: int, settings: Settings) -> ChunkVerd
         raise AudioError(f"could not load chunk WAV {wav_path}: {exc}") from exc
     if rate <= 0:
         raise AudioError(f"chunk WAV {wav_path} has non-positive sample rate {rate}")
-    return analyze_chunk(waveform, rate, word_count, settings)
+    return analyze_chunk(waveform, rate, word_count, settings, text=text)
