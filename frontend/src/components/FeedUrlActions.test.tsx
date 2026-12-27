@@ -4,10 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
 import FeedUrlActions from "./FeedUrlActions";
 
-const mocks = vi.hoisted(() => ({ addPage: false }));
+const mocks = vi.hoisted(() => ({ addPage: false, pending: false }));
 vi.mock("../lib/culvert", async () => ({
   ...(await vi.importActual<typeof import("../lib/culvert")>("../lib/culvert")),
-  useCulvert: () => ({ data: { status: { addPage: mocks.addPage } } }),
+  useCulvert: () => (mocks.pending ? { isPending: true } : { data: { status: { addPage: mocks.addPage } } }),
 }));
 vi.mock("./QrCode", () => ({
   default: ({ value, label }: { value: string; label: string }) => <svg role="img" aria-label={label} data-value={value} />,
@@ -26,6 +26,7 @@ const code = () => screen.getByRole("img").getAttribute("data-value");
 describe("FeedUrlActions remote QR", () => {
   beforeEach(() => {
     mocks.addPage = false;
+    mocks.pending = false;
   });
   afterEach(cleanup);
 
@@ -40,6 +41,15 @@ describe("FeedUrlActions remote QR", () => {
     expect(screen.getByText(/contain the feed key/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "iPhone or iPad" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Switch to/ })).not.toBeInTheDocument();
+  });
+
+  it("shows neither a code nor the phone choice while the relay status loads", async () => {
+    mocks.pending = true;
+    const user = userEvent.setup();
+    renderActions();
+    await openRemote(user);
+    expect(screen.queryByRole("img")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "iPhone or iPad" })).not.toBeInTheDocument();
   });
 
   it("asks for the phone first and draws no code until a choice", async () => {

@@ -58,11 +58,15 @@ function UrlButtons({
 // The remote code: the relay's add page when it has one, else a phone choice first.
 // Unmounts on close, so the next open starts at the choice again.
 function RemoteQr({ title, remoteUrl }: { title: string; remoteUrl: string }) {
-  const addPage = useCulvert().data?.status?.addPage === true;
+  const culvert = useCulvert();
+  const addPage = culvert.data?.status?.addPage === true;
   const [platform, setPlatform] = useState<PhonePlatform | null>(null);
   const addLink = addPage ? addPageLink(remoteUrl) : null;
   const current = PLATFORMS.find((p) => p.id === platform);
-  const other = PLATFORMS.find((p) => p.id !== platform) ?? PLATFORMS[0];
+  const other = PLATFORMS.find((p) => p.id !== platform);
+
+  // Wait for the relay status, so the phone choice does not flash before the add-page code.
+  if (culvert.isPending) return null;
 
   if (addLink) {
     return (
@@ -96,14 +100,14 @@ function RemoteQr({ title, remoteUrl }: { title: string; remoteUrl: string }) {
           : "Scan with your phone's camera, then open the link in your podcast app."}
       </p>
       <p className="text-xs text-mute">{KEY_WARNING}</p>
-      <button type="button" className="btn-ghost" onClick={() => setPlatform(other.id)}>
-        Switch to {other.label}
+      <button type="button" className="btn-ghost" onClick={() => setPlatform(other!.id)}>
+        Switch to {other!.label}
       </button>
     </div>
   );
 }
 
-// The Culvert query is mounted only for a feed with a remote URL.
+// The Culvert query mounts only while a remote QR is open.
 function RemoteUrlButtons({ title, remoteUrl }: { title: string; remoteUrl: string }) {
   return <UrlButtons title={title} url={remoteUrl} kind="remote" qr={<RemoteQr title={title} remoteUrl={remoteUrl} />} />;
 }

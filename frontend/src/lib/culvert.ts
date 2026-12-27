@@ -37,14 +37,16 @@ export const CULVERT_PRIVACY_URL = "https://github.com/ttlequals0/Culvert/blob/m
 
 export type PhonePlatform = "ios" | "android";
 
+const isHttps = (url: string) => /^https:\/\//i.test(url);
+
 // Apple Podcasts rewrites podcast:// to http, so an https address gets no iOS deep link.
 export function isManualFollow(platform: PhonePlatform, remoteFeedUrl: string): boolean {
-  return platform === "ios" && /^https:\/\//i.test(remoteFeedUrl);
+  return platform === "ios" && isHttps(remoteFeedUrl);
 }
 
 // The relay's add page reads the address from the fragment, which no server receives; https only.
 export function addPageLink(remoteFeedUrl: string): string | null {
-  if (!/^https:\/\//i.test(remoteFeedUrl)) return null;
+  if (!isHttps(remoteFeedUrl)) return null;
   try {
     return `${new URL(remoteFeedUrl).origin}/add#${remoteFeedUrl}`;
   } catch {
@@ -56,7 +58,7 @@ export function addPageLink(remoteFeedUrl: string): string | null {
 export function subscribeLink(platform: PhonePlatform, remoteFeedUrl: string): string {
   if (isManualFollow(platform, remoteFeedUrl)) return remoteFeedUrl;
   const scheme = platform === "ios" ? "podcast://" : "pcast://";
-  return /^https:\/\//i.test(remoteFeedUrl) ? scheme + remoteFeedUrl : scheme + remoteFeedUrl.replace(/^http:\/\//i, "");
+  return isHttps(remoteFeedUrl) ? scheme + remoteFeedUrl : scheme + remoteFeedUrl.replace(/^http:\/\//i, "");
 }
 
 export type Tone = "ok" | "warn" | "bad" | "neutral";
