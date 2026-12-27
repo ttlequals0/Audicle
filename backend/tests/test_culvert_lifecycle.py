@@ -394,11 +394,11 @@ async def test_a_worker_with_culvert_off_runs_only_the_idle_poller(env, monkeypa
 
 def test_a_disabled_service_idles_and_wakes_when_turned_on(env, db):
     service = service_for(db)
-    assert service.tick() == lifecycle.DISABLED_POLL_SECONDS
+    assert service.tick() == lifecycle.POLL_SECONDS
     reads = []
     original = service._reconcile
     service._reconcile = lambda: (reads.append(1), original())[1]
-    assert service.tick() == lifecycle.DISABLED_POLL_SECONDS and reads == []
+    assert service.tick() == lifecycle.POLL_SECONDS and reads == []
     set_runtime(env, 'CULVERT_ENABLED', True)
     service._factory = RotatingClient
     try:

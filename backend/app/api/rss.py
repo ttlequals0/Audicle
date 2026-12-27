@@ -207,9 +207,9 @@ def _relay_settings(settings: Settings, relay_base: str) -> Settings:
     uploaded-cover URL ``feeds.as_settings`` already built against the local base."""
 
     update = {"BASE_URL": relay_base}
-    local_art = settings.BASE_URL.rstrip("/") + "/media/feed-art/"
-    if settings.FEED_ARTWORK_URL.startswith(local_art):
-        update["FEED_ARTWORK_URL"] = relay_base.rstrip("/") + settings.FEED_ARTWORK_URL[len(settings.BASE_URL.rstrip("/")) :]
+    local_base = settings.BASE_URL.rstrip("/")
+    if settings.FEED_ARTWORK_URL.startswith(local_base + "/media/feed-art/"):
+        update["FEED_ARTWORK_URL"] = relay_base.rstrip("/") + settings.FEED_ARTWORK_URL[len(local_base) :]
     return settings.model_copy(update=update)
 
 

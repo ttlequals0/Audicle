@@ -26,7 +26,6 @@ from app.services import feeds, runtime_settings
 logger = logging.getLogger("app.culvert")
 
 POLL_SECONDS = 5
-DISABLED_POLL_SECONDS = 30
 SLUG_TTL_SECONDS = 5.0
 LOOP_STOP_SECONDS = 5.0
 
@@ -79,7 +78,7 @@ class CulvertService:
         reported that, an iteration reads only the switch and the reconnect request.
         """
         if self._idle and not self._wanted():
-            return DISABLED_POLL_SECONDS
+            return POLL_SECONDS
         self._slug_cache = None
         self.reconcile()
         snapshot = self._status.snapshot()
@@ -88,7 +87,7 @@ class CulvertService:
         if self._db.get_setting(store.RECONNECT_SETTING) and store.claim_reconnect(self._db):
             self.reconnect_now()
         self._idle = self._client is None and snapshot.state is State.DISABLED
-        return DISABLED_POLL_SECONDS if self._idle else POLL_SECONDS
+        return POLL_SECONDS
 
     def _wanted(self) -> bool:
         """True when Culvert is switched on or someone asked for a reconnect."""

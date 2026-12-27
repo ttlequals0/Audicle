@@ -11,6 +11,7 @@ from app.culvert.state import settings_db
 from app.main import create_app
 from app.services import auth, feeds, runtime_settings
 from fastapi.testclient import TestClient
+from pydantic import BaseModel, ValidationError
 
 API = "/api/v1"
 CULVERT = f"{API}/culvert"
@@ -455,6 +456,43 @@ def test_the_backstop_rolls_back_a_state_the_app_cannot_load(
         assert refused.status_code == 400
         assert client.get(CULVERT).json()["enabled"] is False
         assert not identity.identity_exists(settings_db(get_settings()))
+
+
+def test_the_backstop_names_an_unrelated_failing_setting(
+    env: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Model(BaseModel):
+        UPLOAD_MAX_MB: int
+
+    try:
+        Model(UPLOAD_MAX_MB="not-a-number")
+    except ValidationError as exc:
+        failure = exc
+
+    real = runtime_settings.validated_overlay
+
+    def fail(settings, stored):
+        if "CULVERT_ENABLED" in stored:
+            raise failure
+        return real(settings, stored)
+
+    client = _client(env)
+    monkeypatch.setattr(runtime_settings, "validated_overlay", fail)
+    refused = client.put(CULVERT, json={"enabled": True})
+    assert refused.status_code == 400
+    detail = refused.json()["error"]
+    assert "UPLOAD_MAX_MB" in detail and "https URL" not in detail and "not-a-number" not in detail
+
+
+def test_the_backstop_reports_the_server_url_when_that_is_what_fails(
+    env: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.api.v1 import culvert as culvert_api
+
+    with _bad_env_client(env, monkeypatch) as client:
+        monkeypatch.setattr(culvert_api, "valid_setting_url", lambda value: True)
+        refused = client.put(CULVERT, json={"enabled": True})
+        assert refused.status_code == 400 and "https URL" in refused.json()["error"]
 
 
 def test_the_generic_settings_route_cannot_write_the_culvert_keys(env: Path) -> None:

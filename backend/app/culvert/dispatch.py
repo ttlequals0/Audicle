@@ -44,7 +44,9 @@ RESPONSE_HEADERS = frozenset(
     }
 )
 _RSS_PATH = re.compile(r"/rss/([0-9a-f]{16})\.xml")
-_MEDIA_PATH = re.compile(r"/media/(?:feed-art/)?[A-Za-z0-9_-]+\.(?:mp3|jpg|vtt|chapters\.json|txt)")
+_MEDIA_PATH = re.compile(
+    r"/media/(?:[A-Za-z0-9_-]+\.(?:mp3|jpg|vtt|chapters\.json|txt)|feed-art/[A-Za-z0-9_-]+\.jpg)"
+)
 # Never a real host: no link is derived from a relay-supplied value.
 _SERVER_NAME = "culvert.invalid"
 _MAX_HEADER_CHARS = 8192

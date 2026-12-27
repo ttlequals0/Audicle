@@ -88,6 +88,19 @@ def _same_server(a: str, b: str) -> bool:
     return _server_key(a) == _server_key(b)
 
 
+def _backstop_message(exc: ValidationError) -> str:
+    """The server URL message only when that setting failed; else the failing names, no values."""
+    errors = exc.errors()
+    if any(
+        err["loc"] == ("CULVERT_SERVER_URL",) or "CULVERT_SERVER_URL" in err["msg"] for err in errors
+    ):
+        return _BAD_SERVER_URL
+    names = sorted({str(err["loc"][0]) for err in errors if err["loc"]})
+    if not names:
+        return "the stored settings are invalid"
+    return "the stored settings are invalid: " + ", ".join(names)
+
+
 @router.get("/culvert", response_model=CulvertOut, summary="Culvert state and status")
 async def get_culvert(
     conn: Annotated[sqlite3.Connection, Depends(get_conn)],
@@ -106,16 +119,13 @@ async def put_culvert(
     current = culvert_state(settings, db)
     enabled = current.enabled if body.enabled is None else body.enabled
     server_url = current.server_url if body.server_url is None else body.server_url
-    if (body.server_url is not None or enabled) and not valid_setting_url(server_url):
+    supplied = body.server_url is not None
+    if (supplied or enabled) and not valid_setting_url(server_url):
         raise HTTPException(status_code=400, detail=_BAD_SERVER_URL)
     current_valid = valid_setting_url(current.server_url)
     # An unreadable current URL cannot be compared, so a replacement counts as a move.
-    moved = body.server_url is not None and (
-        not current_valid or not _same_server(server_url, current.server_url)
-    )
-    store_url = body.server_url is not None and (
-        body.server_url != current.server_url or not current_valid
-    )
+    moved = supplied and (not current_valid or not _same_server(server_url, current.server_url))
+    store_url = supplied and (body.server_url != current.server_url or not current_valid)
 
     # One transaction: a failed settings write must not leave the address rotated.
     with db.settings_transaction() as txn:
@@ -144,7 +154,7 @@ async def put_culvert(
         try:
             runtime_settings.validated_overlay(settings, runtime_settings.get_all(txn))
         except ValidationError as exc:
-            raise HTTPException(status_code=400, detail=_BAD_SERVER_URL) from exc
+            raise HTTPException(status_code=400, detail=_backstop_message(exc)) from exc
     if enabled or moved or current.enabled:
         status.request_reconnect(db)
     logger.info("culvert updated", extra={"enabled": enabled, "relay_moved": moved})

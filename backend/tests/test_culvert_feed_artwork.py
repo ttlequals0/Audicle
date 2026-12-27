@@ -89,6 +89,7 @@ def test_with_culvert_on_every_feed_links_a_keyed_image(env, relay):
 
 @pytest.mark.parametrize('path', [
     '/media/feed-art/../ep.jpg', '/media/feed-art/a/b.jpg', '/media/feed-art/.jpg', '/media/feed-art/x.mp3/',
+    '/media/feed-art/x.mp3', '/media/feed-art/x.vtt', '/media/feed-art/x.chapters.json', '/media/feed-art/x.txt',
 ])
 def test_relay_allowlist_rejects_odd_feed_art_paths(relay, path):
     assert relay.fetch(path)[0].status == 404
