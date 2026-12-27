@@ -44,6 +44,11 @@ def bootstrap(settings: Settings, *, process_label: str) -> None:
             "process_label": process_label,
         },
     )
+    try:
+        # First, so offline rotation is refused for the whole life of the process, migrations included.
+        runtime_lock.hold_runtime_lock(settings.DATA_DIR)
+    except OSError:
+        logger.warning("Could not take the runtime lock; offline maintenance will not be refused", exc_info=True)
     applied = database.run_migrations(settings.DATA_DIR)
     _prepare_secrets(settings, logger)
     try:
@@ -62,18 +67,20 @@ def bootstrap(settings: Settings, *, process_label: str) -> None:
 
 
 def _prepare_secrets(settings: Settings, logger: logging.Logger) -> None:
-    """Create the key on a fresh install, derive it, and encrypt any plain-text secrets.
-
-    Idempotent across the web and worker processes (file locks and compare-and-set writes).
-    A failure never stops startup: secrets then stay as they were.
-    """
+    """Create the key on a fresh install, derive it, encrypt plain-text secrets and warn about unreadable ones; never stops startup."""
 
     try:
-        runtime_lock.hold_runtime_lock(settings.DATA_DIR)
         with database.connection(settings.DATA_DIR) as conn:
             secrets_crypto.ensure_generated_key(conn)
             secrets_crypto.warm(conn)
             secrets_crypto.migrate_plaintext_secrets(conn)
+            unreadable = secrets_crypto.encryption_status(conn)["unreadable_secrets"]
+        if unreadable:
+            logger.warning(
+                "%d stored secrets cannot be decrypted with the current key and read as not set; "
+                "restore the previous AUDICLE_MASTER_PASSPHRASE or key file, or rotate from it",
+                unreadable,
+            )
     except Exception:
         logger.warning("Secret encryption setup failed; stored secrets are unchanged", exc_info=True)
 

@@ -29,40 +29,46 @@ def main() -> int:
     if not old or not new or new != confirm:
         print("passphrases are empty or do not match", file=sys.stderr)
         return 2
-    lock_fd = None
+    data_dir = get_settings().DATA_DIR
     try:
-        data_dir = get_settings().DATA_DIR
         lock_fd = acquire_offline_lock(data_dir)
-        os.environ[secrets_crypto.PASSPHRASE_ENV] = old
-        get_settings.cache_clear()
-        secrets_crypto.reset_cache()
-        with database.connection(data_dir) as conn:
-            count = secrets_crypto.rotate(conn, old, new)
-            os.environ[secrets_crypto.PASSPHRASE_ENV] = new
-            get_settings.cache_clear()
-            secrets_crypto.reset_cache()
-            for _table, _key, value in secrets_crypto.secret_rows(conn):
-                if secrets_crypto.is_ciphertext(value):
-                    secrets_crypto.decrypt(conn, value)
-        # Only after every row decrypts under the new passphrase; renamed, never deleted.
-        retired = secrets_crypto.retire_generated_key() if source == secrets_crypto.SOURCE_GENERATED else None
     except ServiceRunningError as exc:
         print(str(exc), file=sys.stderr)
         return 1
-    except Exception:
-        print(
-            "rotation failed; the database was left unchanged or must be restored from the pre-rotation backup",
-            file=sys.stderr,
-        )
-        return 1
+    try:
+        os.environ[secrets_crypto.PASSPHRASE_ENV] = old
+        get_settings.cache_clear()
+        secrets_crypto.reset_cache()
+        try:
+            with database.connection(data_dir) as conn:
+                count = secrets_crypto.rotate(conn, old, new)
+        except Exception as exc:
+            # The type and message never carry a passphrase.
+            print(f"rotation failed ({type(exc).__name__}: {exc})", file=sys.stderr)
+            print(
+                "the database was left unchanged, or restore it from the pre-rotation backup beside it",
+                file=sys.stderr,
+            )
+            return 1
+        print(f"rotated {count} encrypted secrets")
+        print("Set AUDICLE_MASTER_PASSPHRASE to the new value before starting Audicle")
+        if source != secrets_crypto.SOURCE_GENERATED:
+            return 0
+        try:
+            retired = secrets_crypto.retire_generated_key()
+        except OSError as exc:
+            key_file = secrets_crypto.key_file_path()
+            print(
+                f"could not rename the generated key file {key_file} ({type(exc).__name__}: {exc}); "
+                "move it aside by hand so it is not mistaken for the current key",
+                file=sys.stderr,
+            )
+            return 1
+        if retired is not None:
+            print(f"The generated key file was renamed to {retired.name}; keep it to read backups made before this rotation")
+        return 0
     finally:
-        if lock_fd is not None:
-            release_lock(lock_fd)
-    print(f"rotated {count} encrypted secrets")
-    print("Set AUDICLE_MASTER_PASSPHRASE to the new value before starting Audicle")
-    if retired is not None:
-        print(f"The generated key file was renamed to {retired.name}; keep it to read backups made before this rotation")
-    return 0
+        release_lock(lock_fd)
 
 
 if __name__ == "__main__":
