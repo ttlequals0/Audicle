@@ -42,7 +42,7 @@ logger = logging.getLogger("app.api.rss")
 
 # require_feed_key gates the whole feed when FEED_AUTH_ENABLED (no-op otherwise).
 router = APIRouter(prefix="/rss", tags=["rss"], dependencies=[Depends(require_feed_key)])
-_rendered_feeds: OrderedDict[tuple[str, str, int, str, str], bytes] = OrderedDict()
+_rendered_feeds: OrderedDict[tuple[str, str, int, str, str, str, str], bytes] = OrderedDict()
 _RENDERED_FEED_CACHE_SIZE = 8
 _RENDERED_FEED_CACHE_BYTES = 16 * 1024 * 1024
 
@@ -97,6 +97,10 @@ async def get_rss(
     if request.method == "HEAD":
         return Response(status_code=200, headers=headers, media_type=media_type)
 
+    # A relayed request (Culvert) renders on the relay's address with the slug hash.
+    relay = request.scope.get("state", {})
+    culvert_base = relay.get("culvert_base")
+    self_slug = relay.get("culvert_slug") if culvert_base else None
     database_path = conn.execute("PRAGMA database_list").fetchone()[2]
     cache_key = (
         database_path,
@@ -104,6 +108,8 @@ async def get_rss(
         identity.revision,
         identity.modified_at.isoformat(),
         identity.settings_fingerprint,
+        culvert_base or "",
+        self_slug or "",
     )
     body = _rendered_feeds.get(cache_key)
     if body is None:
@@ -119,6 +125,8 @@ async def get_rss(
             feed_guid_epoch=guid_epoch,
             feed_auth_key=key,
             season_names=season_names,
+            base_url=culvert_base,
+            self_slug=self_slug,
         )
         rendered_at = time.perf_counter()
         logger.info(

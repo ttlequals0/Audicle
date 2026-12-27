@@ -144,6 +144,15 @@ def _guard_auth(conn: sqlite3.Connection, request: Request) -> list[tuple[bool, 
     return [feed_auth.effective_auth(conn, candidate) for candidate in candidates]
 
 
+def _session_user(request: Request) -> object:
+    """The logged-in user id, or None; an app without SessionMiddleware (the
+    Culvert relay app) has no session, which reads as "not an admin"."""
+
+    if "session" not in request.scope:
+        return None
+    return request.session.get(SESSION_KEY_USER)
+
+
 def require_feed_key(
     request: Request,
     conn: Annotated[sqlite3.Connection, Depends(get_conn)],
@@ -169,7 +178,7 @@ def require_feed_key(
     protected = [key for enabled, key in _guard_auth(conn, request) if enabled]
     if not protected:
         return
-    if auth.session_is_current(conn, request.session.get(SESSION_KEY_USER)):
+    if auth.session_is_current(conn, _session_user(request)):
         return
     _, cover_key = feed_auth.split_cover_token(request.path_params.get("episode_id"))
     supplied = request.query_params.get("key") or cover_key
