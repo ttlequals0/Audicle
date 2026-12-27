@@ -50,6 +50,20 @@ const makeBook = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
+const noM4b = {
+  state: "none",
+  stale: false,
+  chapters_included: 0,
+  chapters_total: 0,
+  skipped: [],
+  size_bytes: null,
+  duration_secs: null,
+  bitrate_kbps: null,
+  built_at: null,
+  error: null,
+  download_available: false,
+};
+
 let books: unknown[] = [];
 let deleteStatus = 204;
 let postStatus = 200;
@@ -82,6 +96,7 @@ beforeEach(async () => {
   const { ApiError } = await import("../lib/api");
   apiMock.mockImplementation((path: string, options?: RequestInit) => {
     if (path === "/api/v1/settings") return Promise.resolve(settings);
+    if (path.endsWith("/m4b")) return Promise.resolve(noM4b);
     if (options?.method === "DELETE") {
       return deleteStatus === 204
         ? Promise.resolve(undefined)

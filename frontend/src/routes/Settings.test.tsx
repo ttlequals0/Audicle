@@ -241,6 +241,25 @@ describe("SettingsRoute saves", () => {
     }));
   });
 
+  it("saves the audiobook bitrate under Audio output and finds it by search", async () => {
+    const user = userEvent.setup();
+    const bitrate = { ...settings, allowlist: ["M4B_BITRATE_KBPS"], defaults: { M4B_BITRATE_KBPS: 64 }, values: {} };
+    const implementation = apiMock.getMockImplementation()!;
+    apiMock.mockImplementation((path: string, options?: RequestInit) =>
+      path === "/api/v1/settings" && !options?.method ? Promise.resolve(bitrate) : implementation(path, options)
+    );
+    renderSettings(createClient(), "voice");
+    await user.click(await screen.findByRole("button", { name: /^Audio output/ }));
+    expect(screen.getByText(/marks existing audiobooks out of date/)).toBeInTheDocument();
+    const field = await screen.findByLabelText("Audiobook bitrate (kbps, 16 to 320)");
+    expect(field).toHaveValue("64");
+    fireEvent.change(field, { target: { value: "96" } });
+    await user.click(screen.getByRole("button", { name: "Save settings" }));
+    await waitFor(() => expect(apiMock).toHaveBeenCalledWith("/api/v1/settings", {
+      method: "PUT", body: JSON.stringify({ M4B_BITRATE_KBPS: 96 }),
+    }));
+  });
+
   it("renders and saves the TTS API extra body, showing a server rejection", async () => {
     const user = userEvent.setup();
     const ttsSettings = {

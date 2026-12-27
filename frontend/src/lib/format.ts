@@ -17,6 +17,12 @@ export function formatEpisodeDuration(secs: number | null): string {
   return `${m}:${s.toString().padStart(2, "0")}`;
 }
 
+export function formatHoursMinutes(secs: number): string {
+  const total = Math.max(0, Math.round(secs / 60));
+  const h = Math.floor(total / 60);
+  return h > 0 ? `${h}h ${total % 60}m` : `${total}m`;
+}
+
 export function formatDateTime(value: string): string {
   const date = new Date(value);
   if (!Number.isFinite(date.getTime())) return value;

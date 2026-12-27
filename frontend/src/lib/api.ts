@@ -335,6 +335,22 @@ export interface BookChapter {
   episode_id: string;
 }
 
+export type M4bState = "none" | "queued" | "building" | "ready" | "failed";
+
+export interface M4bStatus {
+  state: M4bState;
+  stale: boolean;
+  chapters_included: number;
+  chapters_total: number;
+  skipped: { index: number; title: string; reason: string }[];
+  size_bytes: number | null;
+  duration_secs: number | null;
+  bitrate_kbps: number | null;
+  built_at: string | null;
+  error: string | null;
+  download_available: boolean;
+}
+
 export interface Book {
   book_id: string;
   title: string;

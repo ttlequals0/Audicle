@@ -244,6 +244,7 @@ describe("Home book responses", () => {
         return Promise.resolve([book]);
       }
       if (path === "/api/v1/books/nb") return Promise.resolve(book);
+      if (path.endsWith("/m4b")) return Promise.resolve({ state: "none", stale: false, chapters_included: 0, chapters_total: 0, skipped: [], download_available: false });
       if (path === "/api/v1/feeds") return Promise.resolve([]);
       if (path === "/api/v1/feed-rules") return Promise.resolve({ rules: [] });
       return Promise.resolve({});
