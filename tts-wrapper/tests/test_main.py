@@ -707,18 +707,45 @@ def test_generate_rejects_extra_fields(tmp_path: Path) -> None:
     assert response.status_code == 422
 
 
-def test_generate_500_with_gpu_oom_detail(tmp_path: Path) -> None:
+def test_generate_503_restarting_on_gpu_oom(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog
+) -> None:
+    scheduled: list[tuple[float, object]] = []
+
+    class _LoopProxy:
+        def __init__(self, loop: asyncio.AbstractEventLoop) -> None:
+            self._loop = loop
+
+        def call_later(self, delay: float, callback) -> None:
+            scheduled.append((delay, callback))
+
+        def __getattr__(self, name: str):
+            return getattr(self._loop, name)
+
+    class _AsyncioProxy:
+        def __getattr__(self, name: str):
+            return getattr(asyncio, name)
+
+        @staticmethod
+        def get_running_loop() -> _LoopProxy:
+            return _LoopProxy(asyncio.get_running_loop())
+
+    monkeypatch.setattr(main, "asyncio", _AsyncioProxy())
     engine = FakeEngine(oom_synthesize=True)
-    with _client(engine, tmp_path) as client:
+    with caplog.at_level("ERROR"), _client(engine, tmp_path) as client:
         response = client.post(
             "/generate",
             json={"text": "x", "episode_id": "ep", "chunk_index": 0},
         )
-    assert response.status_code == 500
-    body = response.json()
-    detail = body["detail"]
+    assert response.status_code == 503
+    detail = response.json()["detail"]
     assert detail["error"] == "GPU OOM"
+    assert detail["restarting"] is True
     assert "simulated" in detail["cause"]
+    assert [cb for _, cb in scheduled] == [main._request_restart]
+    oom = [r for r in caplog.records if getattr(r, "event", None) == "tts_oom"]
+    assert oom and oom[0].levelname == "ERROR"
+    assert "simulated" in oom[0].cause
 
 
 def test_generate_503_when_inference_busy(tmp_path: Path) -> None:
@@ -1235,3 +1262,114 @@ def test_dockerfiles_purge_git_in_the_layer_that_installs_the_engine() -> None:
         assert re.search(r"apt-get purge[^&]*\bgit\b", engine), f"{dockerfile} keeps git"
         others = [r for i, r in enumerate(runs) if i != engine_indexes[0] and re.search(r"\bgit\b", r)]
         assert not others, f"{dockerfile} installs git outside the engine layer"
+
+
+def _vram_engine(fake_torch) -> FakeEngine:
+    engine = FakeEngine(synthesize_returns=_silent_wav(duration_secs=0.1))
+    engine.torch_module = fake_torch(free_mb=50, total_mb=1000)
+    return engine
+
+
+def _generate_n(client, n: int) -> None:
+    for i in range(n):
+        response = client.post(
+            "/generate", json={"text": "hi", "episode_id": "ep", "chunk_index": i}
+        )
+        assert response.status_code == 200, response.text
+
+
+def _generate_n_from(client, index: int) -> None:
+    response = client.post("/generate", json={"text": "hi", "episode_id": "ep", "chunk_index": index})
+    assert response.status_code == 200, response.text
+
+
+def _rising_vram_engine(fake_torch, used_by_call) -> FakeEngine:
+    """Engine whose torch reports used VRAM from ``used_by_call(call_index)`` in MB."""
+
+    engine = FakeEngine(synthesize_returns=_silent_wav(duration_secs=0.1))
+    torch = fake_torch(free_mb=0, total_mb=1000)
+    calls = {"n": 0}
+
+    def mem_get_info() -> tuple[int, int]:
+        used = used_by_call(calls["n"])
+        calls["n"] += 1
+        return (1000 - used) * 1024 * 1024, 1000 * 1024 * 1024
+
+    torch.cuda.mem_get_info = mem_get_info
+    engine.torch_module = torch
+    return engine
+
+
+def _vram_restart_events(caplog) -> list:
+    return [r for r in caplog.records if getattr(r, "event", None) == "tts_vram_restart"]
+
+
+def test_generate_vram_flat_over_limit_never_restarts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog, fake_torch
+) -> None:
+    restarts: list[str] = []
+    monkeypatch.setattr(main, "_request_restart", lambda: restarts.append("restart"))
+    monkeypatch.setenv("TTS_VRAM_LIMIT_PERCENT", "90")
+    with caplog.at_level("INFO"), _client(_vram_engine(fake_torch), tmp_path) as client:
+        _generate_n(client, 30)
+    assert restarts == []
+    assert _vram_restart_events(caplog) == []
+    done = [r for r in caplog.records if getattr(r, "event", None) == "tts_chunk_done"]
+    assert done[0].vram_total_mb == 1000
+
+
+def test_generate_vram_growth_over_limit_restarts_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog, fake_torch
+) -> None:
+    restarts: list[str] = []
+    monkeypatch.setattr(main, "_request_restart", lambda: restarts.append("restart"))
+    monkeypatch.setenv("TTS_VRAM_LIMIT_PERCENT", "90")
+    # _vram() runs twice per chunk (done log, post-cleanup); chunk i reads 500 + 60 * i MB.
+    engine = _rising_vram_engine(fake_torch, lambda n: min(950, 500 + (n // 2) * 60))
+    with caplog.at_level("INFO"), _client(engine, tmp_path) as client:
+        crossed = None
+        for i in range(12):
+            _generate_n_from(client, i)
+            if restarts:
+                crossed = i
+                break
+    # 500 + 60 * i first reaches 900 (90%) at i = 7.
+    assert crossed == 7
+    assert len(restarts) == 1
+    events = _vram_restart_events(caplog)
+    assert len(events) == 1
+    assert events[0].vram_baseline_mb == 500
+    assert events[0].vram_used_mb == 920
+
+
+@pytest.mark.parametrize("limit_percent", ["0"])
+def test_generate_vram_limit_zero_never_restarts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog, fake_torch, limit_percent: str
+) -> None:
+    restarts: list[str] = []
+    monkeypatch.setattr(main, "_request_restart", lambda: restarts.append("restart"))
+    monkeypatch.setenv("TTS_VRAM_LIMIT_PERCENT", limit_percent)
+    engine = _rising_vram_engine(fake_torch, lambda n: min(950, 500 + n * 50))
+    with caplog.at_level("INFO"), _client(engine, tmp_path) as client:
+        _generate_n(client, 12)
+    assert restarts == []
+
+
+def test_generate_vram_stats_unavailable_never_restarts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_torch
+) -> None:
+    restarts: list[str] = []
+    monkeypatch.setattr(main, "_request_restart", lambda: restarts.append("restart"))
+    monkeypatch.setenv("TTS_VRAM_LIMIT_PERCENT", "90")
+    engine = FakeEngine(synthesize_returns=_silent_wav(duration_secs=0.1))
+    engine.torch_module = fake_torch(available=False)
+    with _client(engine, tmp_path) as client:
+        _generate_n(client, 30)
+    assert restarts == []
+
+
+def test_health_reports_vram_stats(tmp_path: Path, fake_torch) -> None:
+    engine = _vram_engine(fake_torch)
+    with _client(engine, tmp_path) as client:
+        body = client.get("/health").json()
+    assert body["vram_used_mb"] == 950
