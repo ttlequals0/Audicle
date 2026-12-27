@@ -24,3 +24,5 @@ export function useBookPollMs(): number {
 
 export const isBookBusy = (b: Pick<Book, "counts">) =>
   b.counts.queued > 0 || b.counts.processing > 0;
+
+export const isM4bBusy = (state: string | undefined) => state === "queued" || state === "building";

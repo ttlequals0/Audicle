@@ -83,7 +83,7 @@ def test_migration_keeps_feed_identity_and_validators(env: Path) -> None:
     expected_etag = f'"{hashlib.sha256(old_etag_input.encode()).hexdigest()[:32]}"'
     old_slug = "renamed_show"
 
-    assert database.run_migrations(env) == ["034_feeds"]
+    assert database.run_migrations(env) == ["034_feeds", "035_book_m4b"]
 
     with TestClient(create_app()) as client:
         response = client.get(f"/rss/{old_slug}.xml?key={_KEY}")
@@ -123,6 +123,7 @@ def test_migration_moves_state_and_tags_every_row(env: Path) -> None:
         assert feed["auth_enabled"] == 1
         assert feed["auth_key"] == _KEY
         assert feed["retention_days"] == 45
+        assert feed["artwork_version"] is None
         assert feed["podcast_guid"] == guid
         assert feed["guid_epoch"] == _EPOCH
         assert feed["revision"] == _REVISION
@@ -174,7 +175,7 @@ def _seed_with_extra(env: Path, extra: dict[str, str]) -> None:
 
 def test_invalid_unrelated_stored_value_does_not_stop_migration(env: Path) -> None:
     _seed_with_extra(env, {"MP3_BITRATE": "not-a-number", "UPLOAD_MAX_MB": "-5"})
-    assert database.run_migrations(env) == ["034_feeds"]
+    assert database.run_migrations(env) == ["034_feeds", "035_book_m4b"]
     conn = database.connect(database.db_path(env))
     try:
         feed = conn.execute("SELECT * FROM feeds WHERE is_default = 1").fetchone()

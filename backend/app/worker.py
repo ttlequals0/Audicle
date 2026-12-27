@@ -12,13 +12,16 @@ import asyncio
 import contextlib
 import logging
 import signal
+import threading
 from datetime import UTC, datetime, timedelta
 
 from app.config import RUNTIME_SETTING_BOUNDS, Settings, clamp_to_bounds, get_settings
 from app.core import database
+from app.culvert import lifecycle as culvert_lifecycle
 from app.services import (
     feeds,
     jobs,
+    m4b,
     pipeline,
     reachability,
     retention,
@@ -44,6 +47,12 @@ async def _crash_recovery(data_dir) -> None:
         requested = settings_store.get(conn, _STOP_REQUESTED_KEY) is not None
         reset = database.reset_processing_to_queued(conn, count=not requested)
         settings_store.delete(conn, _STOP_REQUESTED_KEY)
+        requeued = m4b.requeue_building(conn)
+        if requeued:
+            logger.info(
+                "Requeued interrupted audiobook builds",
+                extra={"event": "m4b_recovery", "reset": requeued},
+            )
         staged = 0
         for row in conn.execute("SELECT id, episode_id FROM jobs WHERE status = 'staging'"):
             with database.upload_staging_lock(
@@ -233,6 +242,26 @@ async def _process_one(settings: Settings) -> bool:
     return True
 
 
+async def _start_m4b_build(settings: Settings) -> asyncio.Task[None] | None:
+    """Claim the oldest queued audiobook build and run it as a task beside the job loop."""
+
+    with database.connection(settings.DATA_DIR) as conn:
+        book_id = m4b.claim_next(conn)
+        if book_id is None:
+            return None
+        effective = runtime_settings.overlay_from_conn(settings, conn)
+    return asyncio.create_task(m4b.build(effective, book_id))
+
+
+def _log_m4b_result(task: asyncio.Task[None] | None) -> None:
+    if task is not None and not task.cancelled() and task.exception() is not None:
+        logger.error(
+            "audiobook build task crashed",
+            exc_info=task.exception(),
+            extra={"event": "m4b_task_crashed"},
+        )
+
+
 async def _maybe_restart_idle_wrapper(settings: Settings) -> None:
     """Opportunistically restart a memory-heavy wrapper between jobs, instead
     of waiting for its own mid-job hard-limit restart. Runs only when the
@@ -320,13 +349,31 @@ async def run() -> None:
 
     await _crash_recovery(settings.DATA_DIR)
 
+    # Its own daemon thread and event loop: nothing in it may exit the process or touch this loop.
+    culvert_shutdown = threading.Event()
+    culvert_thread = threading.Thread(
+        target=culvert_lifecycle.culvert_loop,
+        args=(settings, culvert_shutdown),
+        name="culvert-lifecycle",
+        daemon=True,
+    )
+    culvert_thread.start()
+
     poll_interval = settings.QUEUE_POLL_INTERVAL_SECONDS
     with database.connection(settings.DATA_DIR) as conn:
         last_sweep_day = settings_store.get(conn, _RETENTION_SWEEP_DAY_KEY)
     last_config_sync = 0.0
     log_refresh = asyncio.create_task(_refresh_log_level(settings, shutdown))
+    m4b_task: asyncio.Task[None] | None = None
     try:
         while not shutdown.is_set():
+            if m4b_task is None or m4b_task.done():
+                _log_m4b_result(m4b_task)
+                try:
+                    m4b_task = await _start_m4b_build(settings)
+                except Exception:
+                    logger.exception("audiobook build could not start")
+                    m4b_task = None
             # The sweep is sync (SQLite + file unlinks); run it in a worker thread
             # so a large purge doesn't block signal handling or the
             # ``shutdown.wait()`` that lets SIGTERM exit cleanly.
@@ -364,6 +411,12 @@ async def run() -> None:
                 await asyncio.wait_for(shutdown.wait(), timeout=poll_interval)
     finally:
         shutdown.set()
+        culvert_shutdown.set()
+        await asyncio.to_thread(culvert_lifecycle.stop_active)
+        if m4b_task is not None:
+            m4b_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await m4b_task
         log_refresh.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await log_refresh

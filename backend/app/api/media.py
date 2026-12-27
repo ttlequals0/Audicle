@@ -20,8 +20,8 @@ from fastapi.responses import FileResponse
 
 from app.api.deps import get_conn, media_cache_control, require_feed_key
 from app.config import Settings, get_settings
-from app.core.paths import default_artwork_path, media_dir
-from app.services import episodes, feed_auth
+from app.core.paths import default_artwork_path, feed_artwork_path, media_dir
+from app.services import episodes, feed_auth, feeds
 
 # require_feed_key gates every asset of a feed that has auth on (no-op otherwise).
 router = APIRouter(prefix="/media", tags=["media"], dependencies=[Depends(require_feed_key)])
@@ -97,6 +97,29 @@ async def get_jpg(
         path,
         media_type="image/jpeg",
         headers={"Cache-Control": media_cache_control(request, 86400)},
+    )
+
+
+@router.get("/feed-art/{stem}.jpg", operation_id="get_media_feed_artwork")
+@router.head("/feed-art/{stem}.jpg", operation_id="head_media_feed_artwork")
+async def get_feed_artwork(
+    stem: str,
+    request: Request,
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> FileResponse:
+    """The cover feed ``<id>`` links. The guard scoped the request to that feed, whose key
+    it checked; the file is the one the feed resolves to (its own upload, else the default
+    feed's). The version in the path is that file's, so it can cache for a year."""
+
+    scope = request.state.feed_scope
+    _, version, _ = feed_auth.split_feed_art_stem(stem)
+    owner = None if scope.feed is None else feeds.resolve_artwork(scope.feed, scope.default).owner
+    if owner is None or version != owner.artwork_version:
+        raise HTTPException(status_code=404, detail="not found")
+    return FileResponse(
+        _stored_media_path(settings, str(feed_artwork_path(settings, owner.id, str(owner.artwork_version)))),
+        media_type="image/jpeg",
+        headers={"Cache-Control": media_cache_control(request, 31536000)},
     )
 
 

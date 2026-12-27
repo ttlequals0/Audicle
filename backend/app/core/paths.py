@@ -32,6 +32,12 @@ def media_dir(settings: Settings) -> Path:
     return settings.DATA_DIR / "media"
 
 
+def feed_artwork_path(settings: Settings, feed_id: str, version: str) -> Path:
+    """Uploaded feed images are named by version, so a new upload never overwrites the live file."""
+
+    return media_dir(settings) / "feed-art" / f"{feed_id}-{version}.jpg"
+
+
 def books_dir(settings: Settings) -> Path:
     return settings.DATA_DIR / "books"
 

@@ -137,7 +137,7 @@ async def decode_to_pcm_wav(data: bytes) -> bytes:
             "wav",
             str(dst),
         ]
-        returncode, stderr = await _run_ffmpeg(cmd, 60)
+        returncode, stderr = await run_ffmpeg(cmd, 60)
         if returncode != 0 or not dst.is_file():
             raise FfmpegError(returncode, stderr)
         return dst.read_bytes()
@@ -487,7 +487,7 @@ async def _stop_process(process: asyncio.subprocess.Process) -> None:
         await process.communicate()
 
 
-async def _run_ffmpeg(cmd: list[str], timeout_seconds: float) -> tuple[int, str]:
+async def run_ffmpeg(cmd: list[str], timeout_seconds: float) -> tuple[int, str]:
     process = await asyncio.create_subprocess_exec(
         *cmd,
         stdout=asyncio.subprocess.PIPE,
@@ -525,7 +525,7 @@ async def _measure_loudness(input_wav: Path, settings: Settings) -> dict[str, fl
         "-",
     ]
     try:
-        returncode, stderr = await _run_ffmpeg(cmd, settings.JOB_STALL_SECONDS)
+        returncode, stderr = await run_ffmpeg(cmd, settings.JOB_STALL_SECONDS)
     except (OSError, TimeoutError) as exc:
         logger.warning(
             "loudnorm measurement pass could not run; falling back to single-pass",
@@ -632,13 +632,13 @@ async def normalize_and_encode(
         },
     )
     try:
-        returncode, stderr = await _run_ffmpeg(cmd, settings.JOB_STALL_SECONDS)
+        returncode, stderr = await run_ffmpeg(cmd, settings.JOB_STALL_SECONDS)
     except TimeoutError as exc:
         raise FfmpegError(-1, "ffmpeg encode timed out") from exc
     if returncode != 0:
         raise FfmpegError(returncode, stderr)
 
-    duration = _read_mp3_duration(output_mp3)
+    duration = read_mp3_duration(output_mp3)
     logger.info(
         "ffmpeg encode complete",
         extra={
@@ -650,9 +650,29 @@ async def normalize_and_encode(
     return EncodeResult(mp3_path=output_mp3, duration_secs=duration)
 
 
-def _read_mp3_duration(path: Path) -> float:
+def read_mp3_duration(path: Path) -> float:
     info = MP3(str(path)).info
     return float(info.length)
+
+
+def probe_duration(path: Path) -> float:
+    """Duration as ffmpeg sees the file (what the concat demuxer advances by).
+    Raises :class:`AudioError` when ffprobe fails or reports no positive duration."""
+
+    try:
+        done = subprocess.run(
+            ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", str(path)],
+            capture_output=True, text=True, check=False, timeout=30,
+        )  # fmt: skip
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise AudioError(f"ffprobe could not run: {exc}") from exc
+    try:
+        secs = float(done.stdout.strip())
+    except ValueError:
+        secs = 0.0
+    if done.returncode != 0 or not math.isfinite(secs) or secs <= 0:
+        raise AudioError(f"ffprobe found no duration: {done.stderr[-200:]}")
+    return secs
 
 
 # --- Cleanup helper ---------------------------------------------------------

@@ -362,6 +362,89 @@ paths:
       - {}
       - AdminSession: []
         CsrfToken: []
+  /api/v1/books/{book_id}/m4b:
+    post:
+      tags:
+      - books
+      summary: Queue an audiobook (M4B) build for a book
+      operationId: build_m4b_api_v1_books__book_id__m4b_post
+      parameters:
+      - name: book_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Book Id
+      responses:
+        '202':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/M4bStatus'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+      security:
+      - {}
+      - AdminSession: []
+        CsrfToken: []
+    get:
+      tags:
+      - books
+      summary: Audiobook (M4B) build status
+      operationId: get_m4b_api_v1_books__book_id__m4b_get
+      parameters:
+      - name: book_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Book Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/M4bStatus'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+      security:
+      - {}
+      - AdminSession: []
+  /api/v1/books/{book_id}/m4b/download:
+    get:
+      tags:
+      - books
+      summary: Download the built audiobook (M4B)
+      operationId: download_m4b_api_v1_books__book_id__m4b_download_get
+      parameters:
+      - name: book_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Book Id
+      responses:
+        '200':
+          description: Successful Response
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+      security:
+      - {}
+      - AdminSession: []
   /api/v1/status/{job_id}:
     get:
       tags:
@@ -1036,6 +1119,71 @@ paths:
       - {}
       - AdminSession: []
         CsrfToken: []
+  /api/v1/feeds/{feed_id}/artwork:
+    post:
+      tags:
+      - feeds
+      summary: Upload a feed's artwork image
+      operationId: upload_feed_artwork_api_v1_feeds__feed_id__artwork_post
+      parameters:
+      - name: feed_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Feed Id
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Body_upload_feed_artwork_api_v1_feeds__feed_id__artwork_post'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FeedOut'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+      security:
+      - {}
+      - AdminSession: []
+        CsrfToken: []
+    delete:
+      tags:
+      - feeds
+      summary: Remove a feed's uploaded artwork image
+      operationId: delete_feed_artwork_api_v1_feeds__feed_id__artwork_delete
+      parameters:
+      - name: feed_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Feed Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FeedOut'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+      security:
+      - {}
+      - AdminSession: []
+        CsrfToken: []
   /api/v1/feeds/{feed_id}/recreate:
     post:
       tags:
@@ -1203,6 +1351,100 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/FeedRulesOut'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+      security:
+      - {}
+      - AdminSession: []
+        CsrfToken: []
+  /api/v1/culvert:
+    get:
+      tags:
+      - culvert
+      summary: Culvert state and status
+      operationId: get_culvert_api_v1_culvert_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CulvertOut'
+      security:
+      - {}
+      - AdminSession: []
+    put:
+      tags:
+      - culvert
+      summary: Enable, disable or move Culvert
+      operationId: put_culvert_api_v1_culvert_put
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CulvertPut'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CulvertOut'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+      security:
+      - {}
+      - AdminSession: []
+        CsrfToken: []
+  /api/v1/culvert/rotate:
+    post:
+      tags:
+      - culvert
+      summary: Rotate the instance secret
+      operationId: rotate_culvert_api_v1_culvert_rotate_post
+      responses:
+        '202':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CulvertOut'
+      security:
+      - {}
+      - AdminSession: []
+        CsrfToken: []
+  /api/v1/culvert/reset:
+    post:
+      tags:
+      - culvert
+      summary: Create a new address
+      operationId: reset_culvert_api_v1_culvert_reset_post
+      parameters:
+      - name: confirm
+        in: query
+        required: false
+        schema:
+          type: boolean
+          description: 'Must be true: every remote URL changes.'
+          default: false
+          title: Confirm
+        description: 'Must be true: every remote URL changes.'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CulvertOut'
         '400':
           description: Invalid request
           content:
@@ -2398,6 +2640,77 @@ paths:
       - {}
       - FeedKey: []
       - AdminSession: []
+  /media/feed-art/{stem}.jpg:
+    head:
+      tags:
+      - media
+      summary: Get Feed Artwork
+      description: 'The cover feed ``<id>`` links. The guard scoped the request to
+        that feed, whose key
+
+        it checked; the file is the one the feed resolves to (its own upload, else
+        the default
+
+        feed''s). The version in the path is that file''s, so it can cache for a year.'
+      operationId: head_media_feed_artwork
+      parameters:
+      - name: stem
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Stem
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+      security:
+      - {}
+      - FeedKey: []
+      - AdminSession: []
+    get:
+      tags:
+      - media
+      summary: Get Feed Artwork
+      description: 'The cover feed ``<id>`` links. The guard scoped the request to
+        that feed, whose key
+
+        it checked; the file is the one the feed resolves to (its own upload, else
+        the default
+
+        feed''s). The version in the path is that file''s, so it can cache for a year.'
+      operationId: get_media_feed_artwork
+      parameters:
+      - name: stem
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Stem
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+      security:
+      - {}
+      - FeedKey: []
+      - AdminSession: []
   /media/{episode_id}.vtt:
     head:
       tags:
@@ -2726,6 +3039,18 @@ components:
       required:
       - file
       title: Body_upload_chime_api_v1_chime_post
+    Body_upload_feed_artwork_api_v1_feeds__feed_id__artwork_post:
+      properties:
+        file:
+          type: string
+          format: binary
+          contentMediaType: application/octet-stream
+          title: File
+          description: A JPEG or PNG image, at least 600 px per side.
+      type: object
+      required:
+      - file
+      title: Body_upload_feed_artwork_api_v1_feeds__feed_id__artwork_post
     Body_upload_slot_api_v1_reference_slots__slot__post:
       properties:
         voice:
@@ -2848,6 +3173,24 @@ components:
           type: array
           title: Skipped
           default: []
+        m4b_state:
+          type: string
+          enum:
+          - none
+          - queued
+          - building
+          - ready
+          - failed
+          title: M4B State
+          default: none
+        m4b_stale:
+          type: boolean
+          title: M4B Stale
+          default: false
+        m4b_download_available:
+          type: boolean
+          title: M4B Download Available
+          default: false
       type: object
       required:
       - book_id
@@ -2930,6 +3273,69 @@ components:
       - reachable
       - detail
       title: ConnectionTestResponse
+    CulvertOut:
+      properties:
+        enabled:
+          type: boolean
+          title: Enabled
+        server_url:
+          type: string
+          title: Server Url
+        default_server_url:
+          type: string
+          title: Default Server Url
+        status:
+          additionalProperties: true
+          type: object
+          title: Status
+        rotation:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Rotation
+        identity_exists:
+          type: boolean
+          title: Identity Exists
+        feed_auth_enabled:
+          type: boolean
+          title: Feed Auth Enabled
+        remote_base:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Remote Base
+      type: object
+      required:
+      - enabled
+      - server_url
+      - default_server_url
+      - status
+      - rotation
+      - identity_exists
+      - feed_auth_enabled
+      - remote_base
+      title: CulvertOut
+    CulvertPut:
+      properties:
+        enabled:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Enabled
+        server_url:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Server Url
+        confirm:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Confirm
+      additionalProperties: false
+      type: object
+      title: CulvertPut
     DeleteEpisodeResponse:
       properties:
         id:
@@ -3181,6 +3587,26 @@ components:
         artwork_url:
           type: string
           title: Artwork Url
+          description: The effective artwork URL setting (inherited when unset).
+        artwork_uploaded:
+          type: boolean
+          title: Artwork Uploaded
+          description: This feed has its own uploaded image.
+        artwork_source:
+          type: string
+          enum:
+          - upload
+          - url
+          - default_feed_upload
+          - default_feed_url
+          - builtin
+          title: Artwork Source
+          description: Which of the feed's images the feed uses.
+        artwork_image_url:
+          type: string
+          title: Artwork Image Url
+          description: The image in use, for the admin preview; uploaded files carry
+            no key.
         explicit:
           type: boolean
           title: Explicit
@@ -3203,6 +3629,13 @@ components:
           type: string
           title: Feed Url
           description: Subscribe URL; carries the key when auth is on.
+        remote_feed_url:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Remote Feed Url
+          description: Address through Culvert; set only while Culvert is on with
+            an address.
         created_at:
           type: string
           title: Created At
@@ -3218,6 +3651,9 @@ components:
       - language
       - category
       - artwork_url
+      - artwork_uploaded
+      - artwork_source
+      - artwork_image_url
       - explicit
       - auth_enabled
       - retention_days
@@ -3473,6 +3909,88 @@ components:
       required:
       - password
       title: LoginRequest
+    M4bSkipped:
+      properties:
+        index:
+          type: integer
+          title: Index
+        title:
+          type: string
+          title: Title
+        reason:
+          type: string
+          title: Reason
+      type: object
+      required:
+      - index
+      - title
+      - reason
+      title: M4bSkipped
+    M4bStatus:
+      properties:
+        state:
+          type: string
+          enum:
+          - none
+          - queued
+          - building
+          - ready
+          - failed
+          title: State
+          default: none
+        stale:
+          type: boolean
+          title: Stale
+          description: Chapters or the bitrate setting changed since the file was
+            built.
+          default: false
+        chapters_included:
+          type: integer
+          title: Chapters Included
+          default: 0
+        chapters_total:
+          type: integer
+          title: Chapters Total
+          default: 0
+        skipped:
+          items:
+            $ref: '#/components/schemas/M4bSkipped'
+          type: array
+          title: Skipped
+          default: []
+        size_bytes:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Size Bytes
+        duration_secs:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Duration Secs
+        bitrate_kbps:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Bitrate Kbps
+        built_at:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Built At
+        error:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Error
+        download_available:
+          type: boolean
+          title: Download Available
+          description: A good file exists, even when a later build is queued, running
+            or failed.
+          default: false
+      type: object
+      title: M4bStatus
     ModelEntry:
       properties:
         id:

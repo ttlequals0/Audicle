@@ -42,6 +42,9 @@ ALLOWED_KEYS: frozenset[str] = frozenset(
         # read it to build the subscribe URL.
         "FEED_AUTH_ENABLED",
         "FEED_AUTH_KEY",
+        # Culvert relay switch and server address; the identity is not a setting.
+        "CULVERT_ENABLED",
+        "CULVERT_SERVER_URL",
         "RETENTION_DAYS",
         # Per-file upload size ceiling in MB; tunable live for image-heavy PDFs.
         "UPLOAD_MAX_MB",
@@ -114,6 +117,7 @@ ALLOWED_KEYS: frozenset[str] = frozenset(
         "TTS_CHUNK_CACHE_ENABLED",
         "TTS_CACHE_RETENTION_DAYS",
         "CHIME_ENABLED",
+        "M4B_BITRATE_KBPS",
         # Audio-QA thresholds: tunable live since they need empirical tuning
         # against real failures. (The frame/hop/window sizes joined them in
         # 0.55.0; they are read per job like the rest, so the old split did not

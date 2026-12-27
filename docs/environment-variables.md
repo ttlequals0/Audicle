@@ -36,6 +36,10 @@ The public base URL determines feed and media links. Changing it updates generat
 | `RSS_CACHE_MAX_AGE_SECONDS` | `300` | yes |
 | `RETENTION_DAYS` | `90` | yes |
 | `RETENTION_SWEEP_HOUR_UTC` | `7` | yes |
+| `CULVERT_ENABLED` | `False` | yes |
+| `CULVERT_SERVER_URL` | `https://culvert.minuspod.app` | yes |
+
+`CULVERT_ENABLED` turns on the outbound link to a Culvert relay. `CULVERT_SERVER_URL` is the relay address and must be an HTTPS URL with a host and no path. Both are saved from Settings > Services > Culvert, not the generic form. See [Culvert](culvert.md).
 
 ## LLM provider
 
@@ -144,6 +148,7 @@ The wrapper connection, model, chunking, generation, and the delivery budgets th
 | `TTS_ADAPTIVE_MAX_CHARS_ENABLED` | `True` | yes |
 | `TTS_IDLE_RESTART_ENABLED` | `True` | yes |
 | `CHIME_ENABLED` | `False` | yes |
+| `M4B_BITRATE_KBPS` | `64` | yes |
 | `INTRO_READ_ENABLED` | `True` | yes |
 
 ## Verification and audio analysis

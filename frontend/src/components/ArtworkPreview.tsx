@@ -1,12 +1,7 @@
 import { useEffect, useState } from "react";
 
-// Live preview of the feed cover. An empty value previews the locally-seeded
-// /media/default.jpg branding art. The published feed falls back to the same
-// branding cover served from DEFAULT_ARTWORK_URL (a stable external .jpg) when
-// no FEED_ARTWORK_URL is set; the preview uses the local copy so it always
-// renders in-app without depending on the external URL.
-export default function ArtworkPreview({ value }: { value: string }) {
-  const src = value.trim() || "/media/default.jpg";
+// The image a feed uses, with a line saying where it comes from.
+export default function ArtworkPreview({ src, label }: { src: string; label: string }) {
   const [failed, setFailed] = useState(false);
   useEffect(() => setFailed(false), [src]);
   return (
@@ -25,10 +20,7 @@ export default function ArtworkPreview({ value }: { value: string }) {
           onError={() => setFailed(true)}
         />
       )}
-      <span className="text-sm text-mute">
-        {value.trim() ? "Custom cover" : "Default cover"}
-      </span>
+      <span className="text-sm text-mute">{label}</span>
     </div>
   );
 }
-

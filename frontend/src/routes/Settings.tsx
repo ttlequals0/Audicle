@@ -12,6 +12,7 @@ import { useAuth } from "../lib/auth";
 import { useHealthLive } from "../lib/useHealthLive";
 import { useUnsavedChanges } from "../lib/useUnsavedChanges";
 import CollapsibleSection from "../components/CollapsibleSection";
+import CulvertSettings from "../components/CulvertSettings";
 import FeedRulesWidget from "../components/FeedRulesSettings";
 import FeedsWidget from "../components/FeedsSettings";
 import { SettingsSearchContext } from "../components/SettingsSearchContext";
@@ -168,6 +169,7 @@ const GROUPS: Record<string, string[]> = {
     "MP3_BITRATE",
     "MP3_SAMPLE_RATE",
     "MP3_CHANNELS",
+    "M4B_BITRATE_KBPS",
     "LOUDNORM_TARGET_LUFS",
     "LOUDNORM_TRUE_PEAK_DB",
     "LOUDNORM_LRA",
@@ -248,6 +250,7 @@ const STANDALONE_SECTIONS = [
   "Admin access",
   "System info",
   "Sidecar settings",
+  "Culvert",
 ];
 
 // Settings arranged by the question an operator is answering, not by which
@@ -294,7 +297,7 @@ const CATEGORIES: { name: string; description: string; entries: string[] }[] = [
     // what a self-hoster already calls these.
     name: "Services",
     description: "AI providers, connections and integrations",
-    entries: ["LLM", "Connections", "Timeouts", "Webhooks", "Sidecar settings"],
+    entries: ["LLM", "Connections", "Timeouts", "Webhooks", "Sidecar settings", "Culvert"],
   },
   {
     // Running the app itself. Small on purpose: anything that belongs to a
@@ -332,6 +335,7 @@ const SECTION_SUMMARIES: Record<string, string> = {
   Timeouts: "Set request time limits for upstream services.",
   Webhooks: "Send episode notifications to another service.",
   "Sidecar settings": "Configure the browser renderer and speech wrapper.",
+  Culvert: "Reach your feeds from anywhere through a relay, with no open port.",
   "Job timeouts": "Set limits for stalled jobs and total processing time.",
   Operations: "Set how often the worker checks the queue.",
   Logging: "Choose the log level and output format.",
@@ -354,6 +358,7 @@ const SETTING_LABELS: Record<string, string> = {
   EXTRACTION_DIRECT_TIMEOUT_SECONDS: "Direct fetch timeout (seconds)",
   EXTRACTION_ARC_TIMEOUT_SECONDS: "Archive fetch timeout (seconds)",
   EXTRACTION_RENDER_TIMEOUT_SECONDS: "Browser render timeout (seconds)",
+  M4B_BITRATE_KBPS: "Audiobook bitrate (kbps, 16 to 320)",
   UPLOAD_MAX_MB: "Maximum upload size (MB)",
   QUEUE_POLL_INTERVAL_SECONDS: "Queue polling interval (seconds)",
   RETENTION_SWEEP_HOUR_UTC: "Retention cleanup hour (UTC)",
@@ -463,6 +468,7 @@ const SIDECAR_LABELS: Record<string, string> = {
 
 const WIDGET_SEARCH_TERMS: Record<string, string[]> = {
   "Sidecar settings": SIDECAR_GROUPS.flatMap(group => [group.title, ...group.keys, ...group.keys.map(key => SIDECAR_LABELS[key])]),
+  Culvert: ["relay", "remote feed", "remote URL", "public address", "tunnel", "CULVERT_ENABLED", "CULVERT_SERVER_URL", "relay server"],
   "Site overrides": ["domain", "default strategy", "teaser threshold", "proxy template", "cookie jar", "subscriber login", "test URL"],
   Voices: ["reference voice slots", "audition sample text", "upload", "replace", "rename"],
   "End chime": ["CHIME_ENABLED", "upload clip", "preview"],
@@ -503,6 +509,8 @@ const acceptsCookies = (proxy: string) => proxy === "flaresolverr" || proxy === 
 
 // One terse help line per group, rendered above the group's fields.
 const GROUP_NOTES: Record<string, string> = {
+  "Audio output":
+    "Audiobook bitrate is the mono AAC bitrate for audiobook export. Changing it marks existing audiobooks out of date.",
   Retention: "How long episodes are kept is set per feed, under Feeds.",
   "TTS backend":
     "The wrapper runs locally. The openai-api backend uses another speech server and its voices. " +
@@ -545,7 +553,7 @@ const MASKED_KEYS = new Set([
   "WHISPER_API_KEY",
 ]);
 // Allowlisted so the backend overlay reads them, but written only through the
-// feeds API (the Feeds widget). Keep them out of the generic form's draft so
+// feeds API (the Feeds widget) or the Culvert API. Keep them out of the generic form's draft so
 // "save all" never PUTs them; PUT /settings only keeps them as aliases for the default feed.
 const ENDPOINT_MANAGED_KEYS = new Set([
   "FEED_TITLE",
@@ -559,6 +567,8 @@ const ENDPOINT_MANAGED_KEYS = new Set([
   "FEED_AUTH_ENABLED",
   "FEED_AUTH_KEY",
   "RETENTION_DAYS",
+  "CULVERT_ENABLED",
+  "CULVERT_SERVER_URL",
 ]);
 // Keep in sync with the EXTRACTION_ENGINE Literal in backend/app/config.py. The
 // backend rejects any other value on PUT, so this list only drives the dropdown.
@@ -915,6 +925,7 @@ export default function SettingsRoute() {
       <SecuritySection passwordSet={authStatus.password_set} onChanged={refreshAuth} />
     ) : null,
     "Sidecar settings": <SidecarSettingsWidget />,
+    Culvert: <CulvertSettings />,
     "System info": (
       <>
         <ReadOnlyRow label="Version" value={healthQ.data?.version ?? "loading"} />

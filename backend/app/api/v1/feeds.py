@@ -8,10 +8,12 @@ The feed key never appears here except through the per-feed auth routes.
 
 from __future__ import annotations
 
+import asyncio
 import sqlite3
-from typing import Annotated, Any
+from collections.abc import Callable
+from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.api.deps import get_conn
@@ -25,10 +27,16 @@ from app.api.v1.feed_auth import (
     set_enabled,
 )
 from app.api.v1.feed_ref import FeedRef, feed_settings, require_feed, to_ref
+from app.api.v1.uploads import read_upload_capped
 from app.config import Settings, get_settings
-from app.services import episodes, feed, feed_revision, feeds, runtime_settings
+from app.culvert.state import culvert_state_from, settings_db
+from app.culvert.urls import RemoteAddress, remote_feed_url
+from app.services import artwork, episodes, feed, feed_revision, feeds, runtime_settings
 
 router = APIRouter(tags=["feeds"])
+
+# Feeds whose resolved image is the default feed's, so only they change with it.
+_FOLLOWS_DEFAULT_ARTWORK = "artwork_version IS NULL AND artwork_url IS NULL"
 
 
 class FeedOut(BaseModel):
@@ -41,13 +49,24 @@ class FeedOut(BaseModel):
     email: str
     language: str
     category: str
-    artwork_url: str
+    artwork_url: str = Field(description="The effective artwork URL setting (inherited when unset).")
+    artwork_uploaded: bool = Field(description="This feed has its own uploaded image.")
+    artwork_source: Literal["upload", "url", "default_feed_upload", "default_feed_url", "builtin"] = (
+        Field(description="Which of the feed's images the feed uses.")
+    )
+    artwork_image_url: str = Field(
+        description="The image in use, for the admin preview; uploaded files carry no key."
+    )
     explicit: bool
     auth_enabled: bool
     retention_days: int
     inherited: list[str] = Field(description="Fields currently following the default feed.")
     episode_count: int
     feed_url: str = Field(description="Subscribe URL; carries the key when auth is on.")
+    remote_feed_url: str | None = Field(
+        default=None,
+        description="Address through Culvert; set only while Culvert is on with an address.",
+    )
     created_at: str
 
 
@@ -105,14 +124,19 @@ class FeedRulesOut(BaseModel):
     rules: list[FeedRuleOut]
 
 
+def _remote_address(base: Settings, settings: Settings) -> RemoteAddress | None:
+    return culvert_state_from(base, settings_db(settings)).address
+
+
 def _feed_out(
-    base: Settings, default: feeds.Feed, row: feeds.Feed, episode_count: int
+    base: Settings, default: feeds.Feed, row: feeds.Feed, episode_count: int, address: RemoteAddress | None
 ) -> FeedOut:
     """``base`` is the settings overlay and ``default`` the default feed, both read once per request."""
 
     resolved = feeds.effective(row, default)
     current = feeds.as_settings(base, row, default)
     key = current.FEED_AUTH_KEY if current.FEED_AUTH_ENABLED else None
+    image = feeds.resolve_artwork(row, default)
     return FeedOut(
         id=row.id,
         slug=row.slug,
@@ -124,6 +148,13 @@ def _feed_out(
         language=str(resolved.language),
         category=str(resolved.category),
         artwork_url=str(resolved.artwork_url),
+        artwork_uploaded=bool(row.artwork_version),
+        artwork_source=image.source,  # type: ignore[arg-type]
+        artwork_image_url=(
+            feeds.artwork_path(row.id, image)
+            if image.owner is not None
+            else image.url or "/media/default.jpg"
+        ),
         explicit=bool(resolved.explicit),
         auth_enabled=bool(resolved.auth_enabled),
         retention_days=int(resolved.retention_days or 0),
@@ -132,6 +163,9 @@ def _feed_out(
         else [f for f in feeds.INHERITABLE if getattr(row, f) is None],
         episode_count=episode_count,
         feed_url=feed.self_feed_url(current, key or None),
+        remote_feed_url=None
+        if address is None
+        else remote_feed_url(address, row.slug, key or None),
         created_at=row.created_at,
     )
 
@@ -139,6 +173,13 @@ def _feed_out(
 def _overlay_and_default(conn: sqlite3.Connection, settings: Settings) -> tuple[Settings, feeds.Feed]:
     default = feeds.get_default(conn)
     return runtime_settings.validated_overlay(settings, runtime_settings.get_all(conn, default)), default
+
+
+def _one_feed_out(
+    conn: sqlite3.Connection, settings: Settings, row: feeds.Feed, episode_count: int
+) -> FeedOut:
+    base, default = _overlay_and_default(conn, settings)
+    return _feed_out(base, default, row, episode_count, _remote_address(base, settings))
 
 
 def _guard_feed_errors(exc: feeds.SlugConflictError | feeds.InvalidFeedValueError) -> HTTPException:
@@ -153,8 +194,10 @@ async def list_feeds(
 ) -> list[FeedOut]:
     counts = episodes.published_counts_by_feed(conn)
     base, default = _overlay_and_default(conn, settings)
+    address = _remote_address(base, settings)
     return [
-        _feed_out(base, default, row, counts.get(row.id, 0)) for row in feeds.list_feeds(conn)
+        _feed_out(base, default, row, counts.get(row.id, 0), address)
+        for row in feeds.list_feeds(conn)
     ]
 
 
@@ -169,7 +212,7 @@ async def create_feed(
         created = feeds.create(conn, settings, title=body.title, **fields)
     except (feeds.SlugConflictError, feeds.InvalidFeedValueError) as exc:
         raise _guard_feed_errors(exc) from exc
-    return _feed_out(*_overlay_and_default(conn, settings), created, 0)
+    return _one_feed_out(conn, settings, created, 0)
 
 
 @router.get("/feeds/{feed_id}", response_model=FeedOut, summary="Read one feed")
@@ -179,9 +222,7 @@ async def get_feed(
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> FeedOut:
     row = require_feed(conn, feed_id)
-    return _feed_out(
-        *_overlay_and_default(conn, settings), row, episodes.published_count_for_feed(conn, row.id)
-    )
+    return _one_feed_out(conn, settings, row, episodes.published_count_for_feed(conn, row.id))
 
 
 @router.patch("/feeds/{feed_id}", response_model=FeedOut, summary="Update a feed")
@@ -215,10 +256,84 @@ async def patch_feed(
     except Exception:
         conn.rollback()
         raise
-    return _feed_out(
-        *_overlay_and_default(conn, settings),
-        updated,
-        episodes.published_count_for_feed(conn, updated.id),
+    return _one_feed_out(
+        conn, settings, updated, episodes.published_count_for_feed(conn, updated.id)
+    )
+
+
+def _artwork_changed(
+    conn: sqlite3.Connection, settings: Settings, row: feeds.Feed, change: Callable[[], feeds.Feed]
+) -> FeedOut:
+    """Run ``change`` and bump the revision of the feed and of the feeds whose image follows it.
+
+    The row and its files change together: a new file is written before the commit and the
+    replaced one deleted only after it, so a failure at any point leaves the feed's current
+    row pointing at a file that exists.
+    """
+
+    updated = None
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        previous = feeds.get(conn, row.id)
+        updated = change()
+        feed_revision.bump_with_inheritors(
+            conn, updated.id, feed_settings(conn, settings, updated), inheritors=False
+        )
+        if updated.is_default:
+            feed_revision.bump_all(conn, skip=updated.id, where=_FOLLOWS_DEFAULT_ARTWORK)
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        if (
+            updated is not None
+            and updated.artwork_version is not None
+            and updated.artwork_version != (previous and previous.artwork_version)
+        ):
+            feeds.remove_artwork_file(settings, updated.id, updated.artwork_version)
+        raise
+    if previous is not None and previous.artwork_version not in (None, updated.artwork_version):
+        feeds.remove_artwork_file(settings, updated.id, previous.artwork_version)
+    return _one_feed_out(conn, settings, updated, episodes.published_count_for_feed(conn, updated.id))
+
+
+@router.post(
+    "/feeds/{feed_id}/artwork",
+    response_model=FeedOut,
+    summary="Upload a feed's artwork image",
+)
+async def upload_feed_artwork(
+    feed_id: str,
+    file: Annotated[UploadFile, File(description="A JPEG or PNG image, at least 600 px per side.")],
+    conn: Annotated[sqlite3.Connection, Depends(get_conn)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> FeedOut:
+    row = require_feed(conn, feed_id)
+    base, _ = _overlay_and_default(conn, settings)
+    data = await read_upload_capped(file, base.ARTWORK_MAX_DOWNLOAD_BYTES)
+    try:
+        jpeg = await asyncio.to_thread(artwork.render_uploaded_cover, data, base)
+    except artwork.InvalidArtworkError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return _artwork_changed(
+        conn, settings, row, lambda: feeds.store_artwork(conn, settings, row.id, jpeg)
+    )
+
+
+@router.delete(
+    "/feeds/{feed_id}/artwork",
+    response_model=FeedOut,
+    summary="Remove a feed's uploaded artwork image",
+)
+async def delete_feed_artwork(
+    feed_id: str,
+    conn: Annotated[sqlite3.Connection, Depends(get_conn)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> FeedOut:
+    row = require_feed(conn, feed_id)
+    if row.artwork_version is None:
+        return _one_feed_out(conn, settings, row, episodes.published_count_for_feed(conn, row.id))
+    return _artwork_changed(
+        conn, settings, row, lambda: feeds.clear_artwork(conn, row.id)
     )
 
 

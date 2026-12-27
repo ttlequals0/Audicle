@@ -6,11 +6,12 @@ import FeedsWidget from "./FeedsSettings";
 import { ApiError } from "../lib/api";
 import { feedRow, renderWithClient } from "../test/feedFixtures";
 
-const { apiMock } = vi.hoisted(() => ({ apiMock: vi.fn() }));
+const { apiMock, postFormMock } = vi.hoisted(() => ({ apiMock: vi.fn(), postFormMock: vi.fn() }));
 
 vi.mock("../lib/api", async () => ({
   ...(await vi.importActual<typeof import("../lib/api")>("../lib/api")),
   api: apiMock,
+  postForm: postFormMock,
 }));
 
 const INHERITABLE = [
@@ -68,6 +69,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   apiMock.mockReset();
+  postFormMock.mockReset();
   vi.unstubAllGlobals();
 });
 
@@ -87,6 +89,39 @@ describe("Feeds settings", () => {
     renderWidget();
     const badge = await screen.findByText("Default");
     expect(badge.closest(".truncate")).toBeNull();
+  });
+
+  it("offers local and remote URLs only when the feed has a remote URL", async () => {
+    const user = userEvent.setup();
+    feeds = [defaultFeed, { ...tech, remote_feed_url: "https://relay.example.com/r/abc/tech-reads.xml?key=k" }];
+    renderWidget();
+    await openFeed(user, "Tech Reads");
+    expect(await screen.findByRole("button", { name: "Copy local feed URL for Tech Reads" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Copy remote feed URL for Tech Reads" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "QR code for remote Tech Reads" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "QR code for local Tech Reads" })).toBeInTheDocument();
+  });
+
+  it("keeps the single URL row without a remote URL", async () => {
+    const user = userEvent.setup();
+    renderWidget();
+    await openFeed(user, "Tech Reads");
+    expect(await screen.findByRole("button", { name: "Copy feed URL for Tech Reads" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /remote feed URL/ })).not.toBeInTheDocument();
+  });
+
+  it("shows the key switch on and disabled while Culvert is on", async () => {
+    const user = userEvent.setup();
+    const base = apiMock.getMockImplementation()!;
+    apiMock.mockImplementation((path: string, init?: { method?: string; body?: string }) =>
+      path === "/api/v1/culvert" ? Promise.resolve({ enabled: true }) : base(path, init)
+    );
+    renderWidget();
+    await openFeed(user, "Tech Reads");
+    const toggle = await screen.findByRole("switch", { name: "Require a key for Tech Reads" });
+    await waitFor(() => expect(toggle).toBeDisabled());
+    expect(toggle).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByText("Culvert is on, so every feed requires a key.")).toBeInTheDocument();
   });
 
   it("does not fetch the access key of a feed with access off", async () => {
@@ -246,5 +281,74 @@ describe("Feeds settings", () => {
     await user.click(screen.getByRole("button", { name: "Save feed" }));
     const alert = await within(screen.getByRole("button", { name: "Save feed" }).parentElement!).findByRole("alert");
     expect(alert).toHaveTextContent("another feed already uses that address");
+  });
+
+  describe("artwork", () => {
+    it.each([
+      ["upload", "Uploaded image"],
+      ["url", "Artwork URL"],
+      ["default_feed_upload", "Default feed's uploaded image"],
+      ["default_feed_url", "Default feed's artwork URL"],
+      ["builtin", "Built-in cover"],
+    ] as const)("says where a %s image comes from", async (source, text) => {
+      const user = userEvent.setup();
+      feeds = [defaultFeed, { ...tech, artwork_source: source }];
+      renderWidget();
+      await openFeed(user, "Tech Reads");
+      expect(await screen.findByText(`In use: ${text}`)).toBeInTheDocument();
+    });
+
+    it("previews the image in use and notes that an upload wins over the URL", async () => {
+      const user = userEvent.setup();
+      feeds = [defaultFeed, { ...tech, artwork_image_url: "/media/feed-art/f2-abc.jpg" }];
+      renderWidget();
+      await openFeed(user, "Tech Reads");
+      expect(await screen.findByAltText("feed cover preview")).toHaveAttribute(
+        "src",
+        "/media/feed-art/f2-abc.jpg"
+      );
+      expect(screen.getByText(/uploaded image takes precedence/i)).toBeInTheDocument();
+    });
+
+    it("posts the chosen file as multipart and refreshes the feeds", async () => {
+      const user = userEvent.setup();
+      postFormMock.mockResolvedValue({ ...tech, artwork_uploaded: true });
+      renderWidget();
+      await openFeed(user, "Tech Reads");
+      const file = new File(["x"], "cover.png", { type: "image/png" });
+      await user.upload(await screen.findByLabelText("Upload image"), file);
+      await waitFor(() => expect(postFormMock).toHaveBeenCalledTimes(1));
+      const [path, body] = postFormMock.mock.calls[0] as [string, FormData];
+      expect(path).toBe("/api/v1/feeds/f2/artwork");
+      expect(body.get("file")).toBe(file);
+      expect(await screen.findByText("Image uploaded")).toBeInTheDocument();
+    });
+
+    it("shows the server's reason when the upload is rejected", async () => {
+      const user = userEvent.setup();
+      postFormMock.mockRejectedValue(new ApiError(400, "image is 300x300 px; each side must be at least 600 px"));
+      renderWidget();
+      await openFeed(user, "Tech Reads");
+      await user.upload(
+        await screen.findByLabelText("Upload image"),
+        new File(["x"], "small.png", { type: "image/png" })
+      );
+      expect(await screen.findByRole("alert")).toHaveTextContent(/at least 600 px/);
+    });
+
+    it("offers removal only for an uploaded image and calls DELETE", async () => {
+      const user = userEvent.setup();
+      renderWidget();
+      await openFeed(user, "Tech Reads");
+      await screen.findByLabelText("Upload image");
+      expect(screen.queryByRole("button", { name: "Remove uploaded image" })).not.toBeInTheDocument();
+      cleanup();
+      feeds = [defaultFeed, { ...tech, artwork_uploaded: true, artwork_source: "upload" }];
+      renderWidget();
+      await openFeed(user, "Tech Reads");
+      await user.click(await screen.findByRole("button", { name: "Remove uploaded image" }));
+      await waitFor(() => expect(calls("DELETE")).toHaveLength(1));
+      expect(calls("DELETE")[0][0]).toBe("/api/v1/feeds/f2/artwork");
+    });
   });
 });

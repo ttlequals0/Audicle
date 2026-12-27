@@ -21,11 +21,12 @@ Send `null` for an individual setting to reset it. The app stores desired values
 | Auth | `GET /auth/status`, `POST /auth/login` (rate limited; 423 while locked out), `POST /auth/logout`, `PUT /auth/password`, `POST /auth/revoke-sessions` |
 | Setup | `GET /setup/state`, `PUT /setup/feed-access`, `POST /setup/complete` |
 | Submit | `POST /submit` (URL), `POST /upload` (one file per request; the UI loops for batches), `POST /upload/{episode_id}/reprocess`, `GET /status/{job_id}` |
-| Books | `GET /books`, `GET /books/{book_id}`, `POST /books/{book_id}/chapters`, `DELETE /books/{book_id}` |
+| Books | `GET /books`, `GET /books/{book_id}`, `POST /books/{book_id}/chapters`, `POST /books/{book_id}/m4b`, `GET /books/{book_id}/m4b`, `GET /books/{book_id}/m4b/download`, `DELETE /books/{book_id}` |
 | Jobs | `GET /jobs?status=&page=&per_page=` (`X-Total-Count` header), `POST /jobs/{id}/requeue`, `POST /jobs/{id}/cancel`, `DELETE /jobs/{id}`, `DELETE /jobs?scope=all` or `failed` (finished runs only; queued and processing jobs are kept) |
 | Episodes | `GET /episodes?page=&per_page=&q=&feed=` (paginated, `X-Total-Count` header carries the filtered total; `q` matches title, source URL, and uploaded filename), `PATCH /episodes/{id}` (move to another feed), `DELETE /episodes/{id}`, `POST /episodes/{id}/chapters` |
 | Feed | `GET/POST /feed-auth`, `POST /feed-auth/regenerate`, `POST /feed/recreate?confirm=true` (GUID reset for the default feed; every subscriber of it re-downloads; returns `podcast_guid` and `guid_epoch`). See [Feeds and feed rules](#feeds-and-feed-rules) for the per-feed routes |
-| Feeds | `GET/POST /feeds`, `GET/PATCH/DELETE /feeds/{id}`, `POST /feeds/{id}/recreate`, `GET/PUT /feeds/{id}/auth`, `POST /feeds/{id}/auth/regenerate`, `GET/PUT /feed-rules` |
+| Feeds | `GET/POST /feeds`, `GET/PATCH/DELETE /feeds/{id}`, `POST /feeds/{id}/recreate`, `GET/PUT /feeds/{id}/auth`, `POST /feeds/{id}/auth/regenerate`, `POST/DELETE /feeds/{id}/artwork`, `GET/PUT /feed-rules` |
+| Culvert | `GET/PUT /culvert` (`enabled`, `server_url`, `confirm`; a server change with an existing address returns 409 without `confirm: true`), `POST /culvert/rotate`, `POST /culvert/reset?confirm=true`. See [Culvert](culvert.md). `GET /feeds` returns `remote_feed_url`, null while Culvert is off |
 | Settings | `GET/PUT /settings` (the runtime allowlist), `GET/PUT /settings/sidecars`, `GET /settings/ocr/languages`, `GET/PUT/DELETE /prompt?kind=` (`cleanup`, `summary`, `pronunciation`, `chapters`), `/corrections` (GET, PUT, DELETE, plus `/seed`, `/lookup`, `/export`), `GET/PUT /source-fallbacks`, `POST /source-fallbacks/test` |
 | Voice | `/reference/slots` (list, upload, delete, rename, preview, audition), `/chime` (GET, POST, DELETE, `/preview`), `GET /tts/models` |
 | LLM | `GET /llm/models`, `POST /llm/models/refresh`, `POST /llm/test` |
@@ -87,7 +88,10 @@ curl -b cookies.txt -H "X-CSRF-Token: $CSRF" \
      "selectable": true, "short": false, "requested": false, "status": "not_queued", "episode_id": "c7d8e9f0a1b2"}
   ],
   "queued": [],
-  "skipped": []
+  "skipped": [],
+  "m4b_state": "none",
+  "m4b_stale": false,
+  "m4b_download_available": false
 }
 ```
 
@@ -110,9 +114,25 @@ The response is the book with `queued` (chapter numbers) and `skipped` (chapters
 
 `DELETE /books/{book_id}` returns 204, or 409 while any chapter is queued or processing. It removes the book and its stored original and cover. Published chapter episodes stay in the feed but can no longer be reprocessed. To re-run one chapter, use `POST /upload/{episode_id}/reprocess` or `POST /jobs/{id}/requeue`; both read the source from the book.
 
+`POST /books/{book_id}/m4b` queues an audiobook build and returns 202 with the status object. A second call while a build is queued or running returns the current status and does not queue another. `GET /books/{book_id}/m4b` returns the same object:
+
+| Field | Meaning |
+|---|---|
+| `state` | `none`, `queued`, `building`, `ready` or `failed` |
+| `stale` | `true` when a chapter's audio was regenerated, a chapter gained or lost audio, or `M4B_BITRATE_KBPS` changed since the build |
+| `chapters_included`, `chapters_total` | chapters in the file, and chapters in the book |
+| `skipped` | `[{index, title, reason}]` for chapters left out |
+| `size_bytes`, `duration_secs`, `bitrate_kbps`, `built_at` | describe the last good file; null until a build has succeeded |
+| `error` | the reason when `state` is `failed`; cleared when a new build is queued |
+| `download_available` | `true` when a good file exists, whatever `state` is |
+
+`GET /books` and `GET /books/{book_id}` carry `m4b_state`, `m4b_stale` and `m4b_download_available`, the same values as the status object, so a list needs no extra request per book.
+
+`GET /books/{book_id}/m4b/download` serves the file as an attachment, with Range support. It needs the admin session, returns 404 until a build has succeeded, and is never reachable with a feed key. A stale file can still be downloaded. After a failed rebuild, or while another build is queued or running, the last good file is still served and `state` and `error` describe the newer build. See [How it works](how-it-works.md#audiobook-export).
+
 In `GET /jobs`, a chapter job has `source_filename` set to the book's filename and `chapter` set to its number. `chapter` is null for every other job.
 
-The feed is served at `/rss/{slug}.xml` and media under `/media/`: `{id}.mp3`, `{id}.vtt`, `{id}.chapters.json`, `{id}.txt` (the cleaned article), and `{id}.jpg`. Both are outside `/api/v1` and, with [authenticated feeds](feeds-and-podcasting.md#authenticated-feeds) on, need the feed key. Published URLs add `?v=<generation>` to non-artwork media; artwork carries the generation in its filename.
+The feed is served at `/rss/{slug}.xml` and media under `/media/`: `{id}.mp3`, `{id}.vtt`, `{id}.chapters.json`, `{id}.txt` (the cleaned article), and `{id}.jpg`, plus uploaded feed images under `feed-art/`. Both are outside `/api/v1` and, with [authenticated feeds](feeds-and-podcasting.md#authenticated-feeds) on, need the feed key. Published URLs add `?v=<generation>` to non-artwork media; artwork carries the generation in its filename.
 
 ## Feeds and feed rules
 
@@ -128,6 +148,8 @@ A feed is one podcast with its own URL, key and retention. Read [Multiple feeds]
 | `POST /feeds/{id}/recreate?confirm=true` | Rotate that feed's `podcast:guid` and episode GUIDs |
 | `GET`, `PUT /feeds/{id}/auth` | Read or toggle that feed's key requirement |
 | `POST /feeds/{id}/auth/regenerate` | New key for that feed (3 per hour) |
+| `POST /feeds/{id}/artwork` | Upload the feed's image (multipart field `file`); returns the feed |
+| `DELETE /feeds/{id}/artwork` | Remove the uploaded image; returns the feed, and succeeds if there is none |
 | `GET`, `PUT /feed-rules` | Read or replace the host rules |
 | `PATCH /episodes/{id}` | Move an episode to another feed |
 
@@ -149,17 +171,23 @@ curl -b cookies.txt -H "X-CSRF-Token: $CSRF" -H "Content-Type: application/json"
   "language": "en-us",
   "category": "News",
   "artwork_url": "",
+  "artwork_uploaded": false,
+  "artwork_source": "builtin",
+  "artwork_image_url": "/media/default.jpg",
   "explicit": false,
   "auth_enabled": false,
   "retention_days": 30,
   "inherited": ["description", "author", "email", "language", "category", "artwork_url", "explicit", "auth_enabled"],
   "episode_count": 0,
   "feed_url": "http://your-server:8000/rss/long_reads.xml",
+  "remote_feed_url": null,
   "created_at": "2026-12-26T10:00:00.000000+00:00"
 }
 ```
 
-The values are the effective ones. `inherited` lists the fields that currently follow the default feed, and it is empty for the default feed. `feed_url` carries `?key=` when the feed has auth on. The create body takes `title` plus any of `description`, `author`, `email`, `language`, `category`, `artwork_url`, `explicit`, `auth_enabled` and `retention_days`. `PATCH` takes the same fields and `title`. A field you leave out is unchanged, and one sent as `null` is reset to inherit (the title cannot be reset). A title that maps to a slug another feed uses returns 409, and an invalid value returns 400. A rename changes `feed_url` and rotates the feed's GUIDs.
+The values are the effective ones. `inherited` lists the fields that currently follow the default feed, and it is empty for the default feed. `feed_url` carries `?key=` when the feed has auth on. `remote_feed_url` is the address through [Culvert](culvert.md), or null while Culvert is off. The create body takes `title` plus any of `description`, `author`, `email`, `language`, `category`, `artwork_url`, `explicit`, `auth_enabled` and `retention_days`. `PATCH` takes the same fields and `title`. A field you leave out is unchanged, and one sent as `null` is reset to inherit (the title cannot be reset). A title that maps to a slug another feed uses returns 409, and an invalid value returns 400. A rename changes `feed_url` and rotates the feed's GUIDs.
+
+`artwork_uploaded` is true when the feed has its own uploaded image. `artwork_source` names the image the feed uses: `upload`, `url`, `default_feed_upload`, `default_feed_url` or `builtin`. `artwork_image_url` is that image without a key, for the admin preview. `artwork_url` keeps its meaning as the effective artwork URL setting. The upload route takes a JPEG or PNG and returns 400 for a file that is not an image, is in another format, is under the minimum size, has dimensions that are too large, or is over the size limit. Both artwork routes change the feed's RSS ETag. On the default feed they also change the ETag of every feed that uses the default feed's image. See [Feed artwork](feeds-and-podcasting.md#feed-artwork).
 
 ```bash
 curl -X PATCH -b cookies.txt -H "X-CSRF-Token: $CSRF" -H "Content-Type: application/json" \
