@@ -8,6 +8,8 @@ the address); the instance secret and slug key are never returned. Admin session
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import logging
 import sqlite3
 from typing import Annotated, Any
@@ -22,7 +24,7 @@ from app.config import Settings, get_settings
 from app.culvert import identity, status
 from app.culvert.state import culvert_state, settings_db
 from app.culvert.urls import valid_setting_url
-from app.services import feeds, runtime_settings
+from app.services import feeds, runtime_settings, secrets_crypto
 
 logger = logging.getLogger("app.api.culvert")
 
@@ -30,6 +32,8 @@ router = APIRouter(tags=["culvert"])
 
 _DEFAULT_PORTS = {"https": 443, "http": 80}
 _BAD_SERVER_URL = "server_url must be an https URL with a host and no path"
+
+_CRYPTO_MESSAGE = "Secret encryption must be set up before Culvert can store its address."
 
 _IDENTITY_MESSAGES = {
     identity.IdentityState.PARTIAL: (
@@ -48,6 +52,7 @@ class CulvertOut(BaseModel):
     status: dict[str, Any]
     rotation: dict[str, Any] | None
     identity_exists: bool
+    crypto_ready: bool
     feed_auth_enabled: bool
     remote_base: str | None
 
@@ -73,9 +78,20 @@ def _view(settings: Settings, conn: sqlite3.Connection) -> CulvertOut:
         status=status.status_view(db, state.enabled, exists),
         rotation=status.rotation_view(db),
         identity_exists=exists,
+        crypto_ready=secrets_crypto.is_available(),
         feed_auth_enabled=bool(feeds.effective(default, default).auth_enabled),
         remote_base=None if address is None else address.base,
     )
+
+
+async def _warm_crypto(db: identity.SettingsDb) -> None:
+    """Derive the encryption key in a thread; a missing or damaged key surfaces where it is used."""
+    with contextlib.suppress(secrets_crypto.CryptoUnavailableError):
+        await asyncio.to_thread(db.warm_crypto)
+
+
+def _crypto_unavailable() -> HTTPException:
+    return HTTPException(status_code=409, detail=_CRYPTO_MESSAGE)
 
 
 def _server_key(url: str) -> tuple[str, str, int | None]:
@@ -127,34 +143,38 @@ async def put_culvert(
     moved = supplied and (not current_valid or not _same_server(server_url, current.server_url))
     store_url = supplied and (body.server_url != current.server_url or not current_valid)
 
+    await _warm_crypto(db)
     # One transaction: a failed settings write must not leave the address rotated.
-    with db.settings_transaction() as txn:
-        if moved and identity.identity_exists(db):
-            if body.confirm is not True:
-                raise HTTPException(
-                    status_code=409,
-                    detail=(
-                        "A different relay server needs a new address, so every remote URL "
-                        "changes and listeners must re-subscribe. Send confirm: true to continue."
-                    ),
-                )
-            identity.reset_identity(db)
-        if enabled:
-            result = identity.ensure_identity(db)
-            if result.state is not identity.IdentityState.OK:
-                raise HTTPException(status_code=409, detail=_IDENTITY_MESSAGES[result.state])
-        runtime_settings.apply(
-            txn,
-            {"CULVERT_ENABLED": enabled, **({"CULVERT_SERVER_URL": server_url} if store_url else {})},
-            manage_transaction=False,
-        )
-        if enabled:
-            feeds.apply_culvert_auth_rule(txn)
-        # Never commit a state the app cannot load.
-        try:
-            runtime_settings.validated_overlay(settings, runtime_settings.get_all(txn))
-        except ValidationError as exc:
-            raise HTTPException(status_code=400, detail=_backstop_message(exc)) from exc
+    try:
+        with db.settings_transaction() as txn:
+            if moved and identity.identity_exists(db):
+                if body.confirm is not True:
+                    raise HTTPException(
+                        status_code=409,
+                        detail=(
+                            "A different relay server needs a new address, so every remote URL "
+                            "changes and listeners must re-subscribe. Send confirm: true to continue."
+                        ),
+                    )
+                identity.reset_identity(db)
+            if enabled:
+                result = identity.ensure_identity(db)
+                if result.state is not identity.IdentityState.OK:
+                    raise HTTPException(status_code=409, detail=_IDENTITY_MESSAGES[result.state])
+            runtime_settings.apply(
+                txn,
+                {"CULVERT_ENABLED": enabled, **({"CULVERT_SERVER_URL": server_url} if store_url else {})},
+                manage_transaction=False,
+            )
+            if enabled:
+                feeds.apply_culvert_auth_rule(txn)
+            # Never commit a state the app cannot load.
+            try:
+                runtime_settings.validated_overlay(settings, runtime_settings.get_all(txn))
+            except ValidationError as exc:
+                raise HTTPException(status_code=400, detail=_backstop_message(exc)) from exc
+    except identity.CryptoUnavailableError as exc:
+        raise _crypto_unavailable() from exc
     if enabled or moved or current.enabled:
         status.request_reconnect(db)
     logger.info("culvert updated", extra={"enabled": enabled, "relay_moved": moved})
@@ -189,7 +209,11 @@ async def reset_culvert(
 ) -> CulvertOut:
     require_confirm(confirm)
     db = settings_db(settings)
-    identity.reset_identity(db)
+    await _warm_crypto(db)
+    try:
+        identity.reset_identity(db)
+    except identity.CryptoUnavailableError as exc:
+        raise _crypto_unavailable() from exc
     status.request_reconnect(db)
     logger.info("culvert address reset")
     return _view(settings, conn)

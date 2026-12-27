@@ -669,6 +669,8 @@ class CulvertClient:
             return RotationResult(RotationOutcome.FAILED, 'no_store')
         try:
             candidate = culvert_identity.begin_rotation(self._db)
+        except culvert_identity.CryptoUnavailableError:
+            return RotationResult(RotationOutcome.FAILED, 'encryption_unavailable')
         except culvert_identity.IdentityStateError as exc:
             return RotationResult(RotationOutcome.FAILED, f'identity_{exc.state.value}')
         except culvert_identity.RotationPendingError:

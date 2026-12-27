@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from enum import StrEnum
 from typing import NamedTuple
 
-from app.services import settings_store
+from app.services import secrets_crypto, settings_store
 
 ROUTE_TOKEN_KEY = "culvert_route_token"
 INSTANCE_SECRET_KEY = "culvert_instance_secret"
@@ -88,6 +88,21 @@ class SettingsDb:
         with self._conn() as conn:
             return settings_store.get(conn, key)
 
+    def set_secret(self, key: str, plaintext: str) -> None:
+        """Store a secret encrypted; raises CryptoUnavailableError when encryption is not set up."""
+        with self._write() as conn:
+            conn.execute(_UPSERT, (key, secrets_crypto.encrypt(conn, plaintext)))
+
+    def decode_secret(self, raw: str | None, key: str = "") -> str | None:
+        """The plain text of a stored value already read; None when unset or it cannot be decrypted."""
+        with self._conn() as conn:
+            return secrets_crypto.decode_secret(conn, raw, key)
+
+    def warm_crypto(self) -> None:
+        """Derive the encryption key now; call in a thread, not on the event loop."""
+        with self._conn() as conn:
+            secrets_crypto.warm(conn)
+
     def settings_with_prefix(self, prefix: str) -> dict[str, str]:
         with self._conn() as conn:
             rows = conn.execute(
@@ -130,13 +145,13 @@ class IdentityState(StrEnum):
     OK = "ok"
     MISSING = "missing"  # none of the three is stored
     PARTIAL = "partial"  # some are stored and some are not
-    UNREADABLE = "unreadable"  # a stored value is malformed
+    UNREADABLE = "unreadable"  # a stored value cannot be decrypted or is malformed
 
 
 class PendingState(StrEnum):
     NONE = "none"
     PRESENT = "present"
-    UNREADABLE = "unreadable"  # stored but malformed; never replaced or cleared
+    UNREADABLE = "unreadable"  # stored but cannot be decrypted or is malformed; never replaced or cleared
 
 
 class Identity(NamedTuple):
@@ -154,6 +169,10 @@ class IdentityResult(NamedTuple):
 
 class IdentityError(Exception):
     """Base class for identity operations that cannot proceed."""
+
+
+class CryptoUnavailableError(IdentityError):
+    """Secret encryption is not set up, so the identity cannot be stored."""
 
 
 class IdentityStateError(IdentityError):
@@ -195,28 +214,44 @@ def load_identity(db: SettingsDb) -> IdentityResult:
     raw_pending = rows.get(PENDING_SECRET_KEY)
     if not raw_pending:
         pending, pending_state = None, PendingState.NONE
-    elif _valid(raw_pending):
-        pending, pending_state = raw_pending, PendingState.PRESENT
     else:
-        pending, pending_state = None, PendingState.UNREADABLE
-    values = [rows.get(key) for key in IDENTITY_KEYS]
-    present = [bool(v) for v in values]
+        decoded = db.decode_secret(raw_pending, PENDING_SECRET_KEY)
+        if _valid(decoded):
+            pending, pending_state = decoded, PendingState.PRESENT
+        else:
+            pending, pending_state = None, PendingState.UNREADABLE
+    raws = [rows.get(key) for key in IDENTITY_KEYS]
+    present = [bool(v) for v in raws]
     if not any(present):
         return IdentityResult(IdentityState.MISSING, None, pending, pending_state)
     if not all(present):
         return IdentityResult(IdentityState.PARTIAL, None, pending, pending_state)
+    values = [db.decode_secret(raw, key) for raw, key in zip(raws, IDENTITY_KEYS, strict=True)]
     if not all(_valid(v) for v in values):
         return IdentityResult(IdentityState.UNREADABLE, None, pending, pending_state)
     return IdentityResult(IdentityState.OK, Identity(*values), pending, pending_state)
 
 
+def _set_secret(db: SettingsDb, key: str, value: str) -> None:
+    try:
+        db.set_secret(key, value)
+    except secrets_crypto.CryptoUnavailableError as exc:
+        raise CryptoUnavailableError(str(exc)) from exc
+
+
 def _store(db: SettingsDb, values: dict[str, str]) -> None:
     for key, value in values.items():
-        db.set_setting(key, value)
+        _set_secret(db, key, value)
+
+
+def _require_crypto() -> None:
+    if not secrets_crypto.is_available():
+        raise CryptoUnavailableError("secret encryption is not set up")
 
 
 def ensure_identity(db: SettingsDb) -> IdentityResult:
     """Create the identity only when all three values are missing; any other state is returned as found."""
+    _require_crypto()
     with db.settings_transaction():
         result = load_identity(db)
         if result.state is not IdentityState.MISSING:
@@ -227,6 +262,7 @@ def ensure_identity(db: SettingsDb) -> IdentityResult:
 
 def reset_identity(db: SettingsDb) -> IdentityResult:
     """Replace all three values, whatever state they are in; a pending secret belongs to the old address."""
+    _require_crypto()
     with db.settings_transaction():
         _store(db, {key: _new_value() for key in IDENTITY_KEYS})
         db.clear_setting(PENDING_SECRET_KEY)
@@ -235,6 +271,7 @@ def reset_identity(db: SettingsDb) -> IdentityResult:
 
 def _ready_for_rotation(db: SettingsDb) -> IdentityResult:
     """The loaded identity, or the error that stops a rotation step; call inside a settings transaction."""
+    _require_crypto()
     result = load_identity(db)
     if result.state is not IdentityState.OK:
         raise IdentityStateError(result.state)
@@ -248,7 +285,7 @@ def begin_rotation(db: SettingsDb) -> str:
         if result.pending_state is not PendingState.NONE:
             raise RotationPendingError(result.pending_state)
         candidate = _new_value()
-        db.set_setting(PENDING_SECRET_KEY, candidate)
+        _set_secret(db, PENDING_SECRET_KEY, candidate)
     return candidate
 
 
@@ -260,7 +297,7 @@ def commit_rotation(db: SettingsDb, secret: str) -> None:
             return
         if result.pending != secret:
             raise RotationMismatchError("the stored pending secret differs")
-        db.set_setting(INSTANCE_SECRET_KEY, secret)
+        _set_secret(db, INSTANCE_SECRET_KEY, secret)
         db.clear_setting(PENDING_SECRET_KEY)
 
 
