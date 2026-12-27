@@ -236,6 +236,12 @@ Login protection and cookie policy are runtime settings. Only the signing key st
 | `LOCKOUT_WINDOW_SECONDS` | `900` | yes |
 | `TRUST_PROXY_HEADERS` | `False` | yes |
 | `TRUSTED_PROXY_HOPS` | `1` | yes |
+| `AUDICLE_SETUP_TOKEN` | `` | env-only |
+| `AUDICLE_SETUP_TOKEN_REQUIRED` | `False` | env-only |
+| `AUDICLE_APP_LAUNCHER_SECRET` | `` | env-only |
+| `AUDICLE_MAC_APP` | `False` | env-only |
+
+`AUDICLE_SETUP_TOKEN` is your own token for setting the first admin password, sent as `X-Audicle-Setup-Token`. Empty means Audicle generates one and logs it once at startup. `AUDICLE_SETUP_TOKEN_REQUIRED=true` asks for the token from every caller, including this machine. `AUDICLE_APP_LAUNCHER_SECRET` is the per-launch secret the Mac app sends as `X-Audicle-Launcher-Secret`; a loopback request that presents it needs no token. `AUDICLE_MAC_APP=true` makes the setup state report `is_mac_app`. See [Installation](installation.md#first-start).
 
 ## TTS wrapper settings
 

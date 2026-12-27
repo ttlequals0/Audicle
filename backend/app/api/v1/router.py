@@ -28,6 +28,7 @@ from app.api.v1 import prompt as prompt_routes
 from app.api.v1 import purge as purge_routes
 from app.api.v1 import reference as reference_routes
 from app.api.v1 import settings as settings_routes
+from app.api.v1 import setup as setup_routes
 from app.api.v1 import source_fallbacks as source_fallbacks_routes
 from app.api.v1 import status as status_routes
 from app.api.v1 import submit as submit_routes
@@ -55,6 +56,7 @@ admin.include_router(feed_routes.router)
 admin.include_router(feed_auth_routes.router)
 admin.include_router(feeds_routes.router)
 admin.include_router(settings_routes.router)
+admin.include_router(setup_routes.router)
 admin.include_router(episodes_routes.router)
 admin.include_router(jobs_routes.router)
 admin.include_router(reference_routes.router)

@@ -6,6 +6,17 @@ work lives under `[Unreleased]`.
 
 ## [Unreleased]
 
+### Added
+
+- First-run setup API. `GET /api/v1/setup/state` reports which steps are done (password, AI provider, voice, feed, feed access), whether this caller needs a setup token, and whether the app runs as the Mac app. `PUT /api/v1/setup/feed-access` stores the feed access choice and `POST /api/v1/setup/complete` finishes setup. The state is readable without a session only while no password exists. An install that already has a password reads as complete.
+- Setup token for the first admin password. From this machine or a private network address, a direct request needs no token. Through a reverse proxy, from any other address, or with `AUDICLE_SETUP_TOKEN_REQUIRED=true`, the request must send the token in `X-Audicle-Setup-Token`. Audicle generates one on first start and logs it once, or you set `AUDICLE_SETUP_TOKEN`. It is deleted when the password is set. Installs without a password stay open as before.
+- `AUDICLE_APP_LAUNCHER_SECRET` and `AUDICLE_MAC_APP` for the Mac app, and an `is_mac_app` field on `GET /api/v1/auth/status`.
+
+### Changed
+
+- `docker-compose.yml` defaults the image tag to `latest` (`docker-compose.cpu.yml` to `latest-cpu`), and `.env` is optional, so a fresh install needs no setup file. Pin `BUILD_VERSION` to control upgrades.
+- Setting the first password from a non-local address or through a proxy now returns 403 without the setup token. The release steps repoint `latest-cpu` with `latest`.
+
 ## [0.64.6] - 2026-12-12
 
 ### Changed

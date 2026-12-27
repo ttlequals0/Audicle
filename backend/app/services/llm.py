@@ -42,6 +42,21 @@ def is_openai_compatible_provider(provider: str) -> bool:
     return provider in _OPENAI_COMPATIBLE_PROVIDERS
 
 
+def is_configured(settings: Settings) -> bool:
+    """True when a model is chosen and the provider has what it needs to be
+    called: a key for Anthropic and OpenRouter, a base URL otherwise (a local
+    server needs no key)."""
+
+    if not settings.LLM_MODEL:
+        return False
+    if settings.LLM_PROVIDER == "anthropic":
+        return bool(settings.ANTHROPIC_API_KEY)
+    base_url, api_key, _ = openai_compatible_connection(settings)
+    if settings.LLM_PROVIDER == "openrouter":
+        return bool(api_key)
+    return bool(base_url)
+
+
 class LLMError(Exception):
     """Base class so callers can do a single except for any LLM failure."""
 

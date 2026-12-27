@@ -1,0 +1,54 @@
+"""First-run setup progress, derived from real state.
+
+Step flags are never stored except the operator's feed-access choice. A
+fresh install is "started" when its first password is set through the
+guarded route; an install that already had a password when this code first
+ran has no marker and reads as complete.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+
+from app.config import Settings
+from app.services import auth, feeds, llm, settings_store, voices
+
+SETUP_STARTED_KEY = "setup_started"
+SETUP_COMPLETED_KEY = "setup_completed"
+FEED_ACCESS_KEY = "setup_feed_access"
+FEED_ACCESS_CHOICES = ("culvert", "own_address", "local_only")
+
+
+def mark_started(conn: sqlite3.Connection) -> None:
+    settings_store.set_(conn, SETUP_STARTED_KEY, "1")
+
+
+def mark_complete(conn: sqlite3.Connection) -> None:
+    settings_store.set_(conn, SETUP_COMPLETED_KEY, "1")
+
+
+def set_feed_access(conn: sqlite3.Connection, choice: str) -> None:
+    settings_store.set_(conn, FEED_ACCESS_KEY, choice)
+
+
+def is_complete(conn: sqlite3.Connection) -> bool:
+    """Complete when finished explicitly, or when a password predates the setup flow."""
+
+    if settings_store.get(conn, SETUP_COMPLETED_KEY):
+        return True
+    return auth.is_password_set(conn) and not settings_store.get(conn, SETUP_STARTED_KEY)
+
+
+def steps(conn: sqlite3.Connection, settings: Settings) -> dict[str, bool]:
+    """Each flag from live state; ``settings`` is the runtime-overlaid view."""
+
+    default_feed = feeds.get_default(conn)
+    packaged_title = Settings.model_fields["FEED_TITLE"].default
+    return {
+        "password": auth.is_password_set(conn),
+        "ai_provider": llm.is_configured(settings),
+        "voice": voices.is_ready(conn, settings),
+        # Changed from the packaged title, or an author saved: the operator touched the feed.
+        "feed": default_feed.title.strip() != packaged_title or bool((default_feed.author or "").strip()),
+        "feed_access": settings_store.get(conn, FEED_ACCESS_KEY) in FEED_ACCESS_CHOICES,
+    }

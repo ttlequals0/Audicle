@@ -17,7 +17,8 @@ import random
 import sqlite3
 from pathlib import Path
 
-from app.services import settings_store
+from app.config import Settings
+from app.services import runtime_settings, settings_store
 
 NUM_SLOTS = 5
 _LABELS_KEY = "reference_slot_labels"
@@ -35,6 +36,14 @@ def slot_path(slot: int) -> Path:
 
 def filled_slots() -> list[int]:
     return [n for n in range(1, NUM_SLOTS + 1) if slot_path(n).is_file()]
+
+
+def is_ready(conn: sqlite3.Connection, settings: Settings) -> bool:
+    """True when a job has a voice to narrate with: a remote OpenAI-compatible
+    TTS backend manages its own voices, otherwise a local slot must be filled."""
+
+    backend = runtime_settings.get_all(conn).get("TTS_BACKEND", settings.TTS_BACKEND)
+    return backend == "openai-api" or bool(filled_slots())
 
 
 def default_slot() -> int | None:

@@ -1332,6 +1332,68 @@ paths:
       - {}
       - AdminSession: []
         CsrfToken: []
+  /api/v1/setup/state:
+    get:
+      tags:
+      - setup
+      summary: First-run setup progress
+      operationId: get_state_api_v1_setup_state_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SetupState'
+      security:
+      - {}
+      - AdminSession: []
+  /api/v1/setup/feed-access:
+    put:
+      tags:
+      - setup
+      summary: Store the feed access choice
+      operationId: put_feed_access_api_v1_setup_feed_access_put
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FeedAccessRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SetupState'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+      security:
+      - {}
+      - AdminSession: []
+        CsrfToken: []
+  /api/v1/setup/complete:
+    post:
+      tags:
+      - setup
+      summary: Mark setup finished
+      operationId: post_complete_api_v1_setup_complete_post
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SetupState'
+      security:
+      - {}
+      - AdminSession: []
+        CsrfToken: []
   /api/v1/episodes:
     get:
       tags:
@@ -2976,6 +3038,20 @@ components:
       - source_filename
       - voice_label
       title: EpisodeListItem
+    FeedAccessRequest:
+      properties:
+        choice:
+          type: string
+          enum:
+          - culvert
+          - own_address
+          - local_only
+          title: Choice
+      additionalProperties: false
+      type: object
+      required:
+      - choice
+      title: FeedAccessRequest
     FeedAuthStatus:
       properties:
         enabled:
@@ -3592,6 +3668,55 @@ components:
       - defaults
       - feed_url
       title: SettingsResponse
+    SetupState:
+      properties:
+        complete:
+          type: boolean
+          title: Complete
+        password_set:
+          type: boolean
+          title: Password Set
+        token_required:
+          type: boolean
+          title: Token Required
+        steps:
+          $ref: '#/components/schemas/SetupSteps'
+        is_mac_app:
+          type: boolean
+          title: Is Mac App
+      type: object
+      required:
+      - complete
+      - password_set
+      - token_required
+      - steps
+      - is_mac_app
+      title: SetupState
+    SetupSteps:
+      properties:
+        password:
+          type: boolean
+          title: Password
+        ai_provider:
+          type: boolean
+          title: Ai Provider
+        voice:
+          type: boolean
+          title: Voice
+        feed:
+          type: boolean
+          title: Feed
+        feed_access:
+          type: boolean
+          title: Feed Access
+      type: object
+      required:
+      - password
+      - ai_provider
+      - voice
+      - feed
+      - feed_access
+      title: SetupSteps
     SlotInfo:
       properties:
         slot:
@@ -3778,6 +3903,10 @@ components:
           - type: string
           - type: 'null'
           title: Csrf Token
+        is_mac_app:
+          type: boolean
+          title: Is Mac App
+          default: false
       additionalProperties: false
       type: object
       required:

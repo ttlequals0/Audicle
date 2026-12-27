@@ -19,6 +19,7 @@ Send `null` for an individual setting to reset it. The app stores desired values
 | Area | Endpoints |
 |---|---|
 | Auth | `GET /auth/status`, `POST /auth/login` (rate limited; 423 while locked out), `POST /auth/logout`, `PUT /auth/password`, `POST /auth/revoke-sessions` |
+| Setup | `GET /setup/state`, `PUT /setup/feed-access`, `POST /setup/complete` |
 | Submit | `POST /submit` (URL), `POST /upload` (one file per request; the UI loops for batches), `POST /upload/{episode_id}/reprocess`, `GET /status/{job_id}` |
 | Books | `GET /books`, `GET /books/{book_id}`, `POST /books/{book_id}/chapters`, `DELETE /books/{book_id}` |
 | Jobs | `GET /jobs?status=&page=&per_page=` (`X-Total-Count` header), `POST /jobs/{id}/requeue`, `POST /jobs/{id}/cancel`, `DELETE /jobs/{id}`, `DELETE /jobs?scope=all` or `failed` (finished runs only; queued and processing jobs are kept) |
@@ -31,6 +32,14 @@ Send `null` for an individual setting to reset it. The app stores desired values
 | Health | `GET /health/live`, `GET /health/ready` (also `/health`), `GET /health/ingestion` (outside `/api/v1`, no login) |
 
 `POST /submit` and `POST /upload` take an optional `voice` (a slot number 1 to 5, `last`, or `random`) and a `reprocess` flag; a duplicate source returns 409 unless `reprocess` is true. Both return 400 until a voice slot is filled, unless TTS runs on a [remote backend](voices-and-tts.md#running-tts-on-another-host).
+
+## First-run setup
+
+`GET /setup/state` returns `complete`, `password_set`, `token_required` (whether this caller must send the setup token to set the first password), `steps` (`password`, `ai_provider`, `voice`, `feed`, `feed_access`, each from live state) and `is_mac_app`. It needs no session only while no admin password exists; afterwards it needs a session like every other route. It never returns the token.
+
+`PUT /setup/feed-access` takes `{"choice": "culvert" | "own_address" | "local_only"}` and stores it; it does not change any feed setting. `POST /setup/complete` marks setup finished and can be repeated. Both need a session and CSRF once a password exists.
+
+Setting the first password with `PUT /auth/password` while no password exists may need the setup token in the `X-Audicle-Setup-Token` header. Without it the route returns 403; repeated failures from one address return 423. Changing an existing password is unchanged. An install that already had a password before this flow existed reports `complete: true`.
 
 The interactive docs and `openapi.yaml` list every route and its request schema.
 

@@ -196,14 +196,7 @@ def require_voice_loaded(
     name (``TTS_API_VOICE``), so this gate would block every submission on a
     deployment that has no local slots and does not need any."""
 
-    # Read the single key off the request's existing connection rather than
-    # building a whole overlay: get_effective_settings opens its own connection,
-    # and submit is asserted to open exactly one per request.
-    backend = runtime_settings.get_all(conn).get("TTS_BACKEND", settings.TTS_BACKEND)
-    if backend == "openai-api":
-        return
-
-    if not voices.filled_slots():
+    if not voices.is_ready(conn, settings):
         raise HTTPException(
             status_code=400,
             detail="no reference voice is loaded; add at least one voice slot in Settings first",
