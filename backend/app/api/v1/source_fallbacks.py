@@ -49,12 +49,14 @@ _BUILTIN = [
 
 
 class RuleOut(BaseModel):
+    # Stable identifier; send it back so the rule keeps its cookie jar through edits, moves and renames.
+    id: str
     host: str
     proxy: str
     custom_template: str
     # The mask sentinel when the rule has a jar (readable or not), else "".
     cookies: str
-    # True when a jar is stored but cannot be opened (no key, wrong key, tampered).
+    # True when a key is loaded and cannot open the stored jar (wrong key or tampered).
     cookies_unreadable: bool
 
 
@@ -76,23 +78,8 @@ class SourceFallbacksOut(BaseModel):
     builtin: list[BuiltinOut]
 
 
-def _masked_response(config: dict[str, Any]) -> SourceFallbacksOut:
-    # Cookies are session secrets: never echo them. The sentinel just signals "a
-    # cookie jar is set" so the UI can show the field as configured.
-    rules = [
-        RuleOut(
-            **{
-                **rule,
-                "cookies": runtime_settings.MASK_SENTINEL
-                if rule["cookies"] or rule["cookies_unreadable"]
-                else "",
-            }
-        )
-        for rule in config["rules"]
-    ]
-    return SourceFallbacksOut(
-        **{**config, "rules": rules, "available_proxies": _AVAILABLE_PROXIES, "builtin": _BUILTIN}
-    )
+def _response(config: dict[str, Any]) -> SourceFallbacksOut:
+    return SourceFallbacksOut(**config, available_proxies=_AVAILABLE_PROXIES, builtin=_BUILTIN)
 
 
 @router.get(
@@ -103,7 +90,7 @@ def _masked_response(config: dict[str, Any]) -> SourceFallbacksOut:
 def read_source_fallbacks(
     conn: Annotated[sqlite3.Connection, Depends(get_conn)],
 ) -> SourceFallbacksOut:
-    return _masked_response(source_fallbacks_store.load_view(conn))
+    return _response(source_fallbacks_store.load_view(conn))
 
 
 @router.put(
@@ -115,12 +102,12 @@ def write_source_fallbacks(
     body: dict[str, Any],
     conn: Annotated[sqlite3.Connection, Depends(get_conn)],
 ) -> SourceFallbacksOut:
-    # A rule that sends the mask sentinel as its cookies keeps its stored jar (see the store).
+    # A rule whose cookies are the mask, null or absent keeps its stored jar (see the store).
     try:
         source_fallbacks_store.save(conn, body)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return _masked_response(source_fallbacks_store.load_view(conn))
+    return _response(source_fallbacks_store.load_view(conn))
 
 
 @router.post("/source-fallbacks/test", summary="Test the bypass config against one URL")

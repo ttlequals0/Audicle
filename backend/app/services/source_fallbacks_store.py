@@ -1,8 +1,8 @@
 """Operator config for source-extraction paywall fallbacks.
 
 Stored as one JSON blob in the ``settings`` table (key ``source_fallbacks``):
-``{default_proxy, min_chars, rules: [{host, proxy, custom_template, cookies}]}``, each non-empty
-``cookies`` held as an ``enc:v1:`` envelope (see ``secrets_crypto``). A rule's
+``{default_proxy, min_chars, rules: [{id, host, proxy, custom_template, cookies}]}``, each non-empty
+``cookies`` held as an ``enc:v1:`` envelope (see ``secrets_crypto``). A rule's stable ``id`` ties a stored jar to its rule. A rule's
 ``proxy`` may be "" -- meaning "use the global default" -- so the operator's default
 proxy can change without re-pinning every row. Built-in rules live in
 ``source_fallbacks.BUILTIN``; operator rules layer on top at extraction time via
@@ -11,21 +11,20 @@ proxy can change without re-pinning every row. Built-in rules live in
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
+import secrets
 import sqlite3
 from typing import Any
 
 from app.config import Settings
 from app.core import database
+from app.core.masking import MASK_SENTINEL
 from app.services import secrets_crypto, settings_store
 from app.services.source_fallbacks import PROXY_KEYS, SourceFallback, build_registry
 
 _KEY = secrets_crypto.SOURCE_FALLBACKS_KEY
-CRYPTO_MESSAGE = (
-    "Secret encryption must be set up before cookie jars can be saved. "
-    "Set AUDICLE_MASTER_PASSPHRASE and restart."
-)
 _DEFAULT_PROXY = "googlebot"
 _DEFAULT_MIN_CHARS = 3000
 # A bare host after lowercasing: letters/digits/dots/hyphens only (no scheme, path,
@@ -34,6 +33,8 @@ _HOST_RE = re.compile(r"^[a-z0-9.-]+$")
 # A real session cookie header is a few KB at most; cap well above that so a
 # pasted blob can't bloat the settings row, but don't reject a legitimate session.
 _MAX_COOKIE_CHARS = 16384
+_ID_RE = re.compile(r"[0-9a-f]{1,32}")
+_ID_BYTES = 4
 
 
 def validate_host(raw: object) -> str:
@@ -52,14 +53,16 @@ def _defaults() -> dict[str, Any]:
 
 
 def _normalize_rule(raw: dict[str, Any]) -> dict[str, str]:
+    rule_id = str(raw.get("id") or "").strip()
+    cookies = raw.get("cookies")
     return {
+        "id": rule_id if _ID_RE.fullmatch(rule_id) else "",
         "host": str(raw.get("host", "")).strip().lower(),
         # "" -> use the global default (resolved by build_registry).
         "proxy": str(raw.get("proxy") or "").strip(),
         "custom_template": str(raw.get("custom_template", "")).strip(),
-        # Operator session cookies for the host, forwarded only to the browser engines
-        # (flaresolverr, render). A secret -- masked by the API; the store keeps it verbatim.
-        "cookies": str(raw.get("cookies", "")).strip(),
+        #         # Absent, null and the mask all mean "keep the stored jar"; only "" clears it.
+        "cookies": MASK_SENTINEL if cookies is None else str(cookies).strip(),
     }
 
 
@@ -81,7 +84,7 @@ def _validate_custom_template(template: str) -> None:
         raise ValueError("a custom proxy needs an http(s) template containing {url}")
 
 
-def _validate(config: dict[str, Any]) -> dict[str, Any]:
+def _validate_globals(config: dict[str, Any]) -> tuple[str, int]:
     default_proxy = config.get("default_proxy") or _DEFAULT_PROXY
     if default_proxy not in PROXY_KEYS:
         raise ValueError(f"default_proxy must be one of {list(PROXY_KEYS)}")
@@ -106,60 +109,101 @@ def _validate(config: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("min_chars must be an integer") from exc
     if min_chars < 1:
         raise ValueError("min_chars must be >= 1")
+    return default_proxy, min_chars
 
+
+def _validate_rule(raw: object) -> dict[str, str]:
+    if not isinstance(raw, dict):
+        raise ValueError("each rule must be an object")
+    rule = _normalize_rule(raw)
+    rule["host"] = validate_host(rule["host"])
+    if rule["proxy"] and rule["proxy"] not in PROXY_KEYS:
+        raise ValueError(f"rule proxy must be one of {list(PROXY_KEYS)} (or empty for default)")
+    if rule["proxy"] == "custom":
+        _validate_custom_template(rule["custom_template"])
+    if len(rule["cookies"]) > _MAX_COOKIE_CHARS:
+        raise ValueError(f"cookies for {rule['host']} exceed {_MAX_COOKIE_CHARS} chars")
+    return rule
+
+
+def _validate(config: dict[str, Any]) -> dict[str, Any]:
+    default_proxy, min_chars = _validate_globals(config)
     rules_in = config.get("rules") or []
     if not isinstance(rules_in, list):
         raise ValueError("rules must be a list")
-    rules: list[dict[str, str]] = []
-    for raw in rules_in:
-        if not isinstance(raw, dict):
-            raise ValueError("each rule must be an object")
-        rule = _normalize_rule(raw)
-        rule["host"] = validate_host(rule["host"])
-        if rule["proxy"] and rule["proxy"] not in PROXY_KEYS:
-            raise ValueError(f"rule proxy must be one of {list(PROXY_KEYS)} (or empty for default)")
-        if rule["proxy"] == "custom":
-            _validate_custom_template(rule["custom_template"])
-        if len(rule["cookies"]) > _MAX_COOKIE_CHARS:
-            raise ValueError(f"cookies for {rule['host']} exceed {_MAX_COOKIE_CHARS} chars")
-        rules.append(rule)
+    return {"default_proxy": default_proxy, "min_chars": min_chars, "rules": [_validate_rule(r) for r in rules_in]}
+
+
+def _warn_key(raw: dict[str, Any], index: int) -> str:
+    """One warning per rule, naming its host and never the value."""
+    return f"{_KEY} rule {raw.get('id') or index} ({str(raw.get('host', ''))[:80]})"
+
+
+def _load(conn: sqlite3.Connection) -> dict[str, Any]:
+    """The config with readable jars decrypted; each rule says whether a jar is stored and whether the loaded key cannot open it."""
+    blob = secrets_crypto.load_blob(conn)
+    if blob is None:
+        return _defaults()
+    try:
+        default_proxy, min_chars = _validate_globals(blob)
+        if not isinstance(blob.get("rules") or [], list):
+            raise ValueError("rules must be a list")
+        rules = []
+        for index, raw in enumerate(secrets_crypto.blob_rules(blob)):
+            if not isinstance(raw, dict):
+                raise ValueError("each rule must be an object")
+            sealed = raw.get("cookies")
+            sealed = sealed if isinstance(sealed, str) else ""
+            plain = secrets_crypto.decode_secret(conn, sealed, _warn_key(raw, index))
+            rule: dict[str, Any] = _validate_rule({**raw, "cookies": plain or ""})
+            rule["cookies_stored"] = bool(sealed)
+            # With no key loaded a jar is merely locked, not unreadable.
+            rule["cookies_unreadable"] = bool(sealed) and plain is None and secrets_crypto.is_available()
+            rules.append(rule)
+    except ValueError:
+        # A corrupt stored blob must never break extraction.
+        return _defaults()
     return {"default_proxy": default_proxy, "min_chars": min_chars, "rules": rules}
 
 
-def _rules(config: object) -> list[dict[str, Any]]:
-    rules = config.get("rules") if isinstance(config, dict) else None
-    return [rule for rule in rules if isinstance(rule, dict)] if isinstance(rules, list) else []
-
-
-def _load(conn: sqlite3.Connection) -> tuple[dict[str, Any], list[bool]]:
-    """The config with readable jars decrypted, and per rule whether its stored jar cannot be opened."""
-    raw = settings_store.get(conn, _KEY)
-    if not raw:
-        return _defaults(), []
-    try:
-        config = json.loads(raw)
-        unreadable = []
-        for rule in _rules(config):
-            sealed = rule.get("cookies")
-            decoded = secrets_crypto.decode_secret(conn, sealed, _KEY) if isinstance(sealed, str) else None
-            if isinstance(sealed, str):
-                # An unreadable jar reads as no cookies, with one warning and never the value.
-                rule["cookies"] = decoded or ""
-            unreadable.append(bool(sealed) and decoded is None)
-        return _validate(config), unreadable
-    except (ValueError, TypeError, json.JSONDecodeError):
-        # A corrupt stored blob must never break extraction.
-        return _defaults(), []
-
-
 def load(conn: sqlite3.Connection) -> dict[str, Any]:
-    return _load(conn)[0]
+    return _load(conn)
+
+
+def _fresh_id(used: set[str]) -> str:
+    while (rule_id := secrets.token_hex(_ID_BYTES)) in used:
+        pass
+    used.add(rule_id)
+    return rule_id
+
+
+def _ensure_ids(conn: sqlite3.Connection) -> None:
+    """Give stored rules without an id one and persist it in the same transaction, so no id is ever returned unstored."""
+    def lacking(blob: dict | None) -> bool:
+        return any(isinstance(r, dict) and not r.get("id") for r in secrets_crypto.blob_rules(blob))
+
+    if not lacking(secrets_crypto.load_blob(conn)):
+        return
+    with secrets_crypto.transaction(conn):
+        blob = secrets_crypto.load_blob(conn)
+        if blob is None or not lacking(blob):
+            return
+        rules = [r for r in secrets_crypto.blob_rules(blob) if isinstance(r, dict)]
+        used = {str(r["id"]) for r in rules if r.get("id")}
+        for rule in rules:
+            if not rule.get("id"):
+                rule["id"] = _fresh_id(used)
+        settings_store.set_without_commit(conn, _KEY, json.dumps(blob))
 
 
 def load_view(conn: sqlite3.Connection) -> dict[str, Any]:
-    """``load`` plus a ``cookies_unreadable`` flag on each rule whose stored jar cannot be opened."""
-    config, unreadable = _load(conn)
-    rules = [{**rule, "cookies_unreadable": flag} for rule, flag in zip(config["rules"], unreadable, strict=True)]
+    """The config as the API returns it: ids stored, each jar masked and flagged unreadable only when a loaded key cannot open it."""
+    _ensure_ids(conn)
+    config = _load(conn)
+    rules = [
+        {**{k: v for k, v in rule.items() if k != "cookies_stored"}, "cookies": MASK_SENTINEL if rule["cookies_stored"] else ""}
+        for rule in config["rules"]
+    ]
     return {**config, "rules": rules}
 
 
@@ -176,50 +220,72 @@ def load_registry(settings: Settings) -> tuple[SourceFallback, ...]:
     )
 
 
-def _seal_cookies(conn: sqlite3.Connection, validated: dict[str, Any]) -> dict[str, Any]:
-    """The config ready to store: a mask sentinel keeps that rule's stored jar as it is, a new jar is encrypted."""
-    stored: dict[str, list[str]] = {}
-    for rule in _rules(_stored_config(conn)):
-        stored.setdefault(str(rule.get("host", "")).strip().lower(), []).append(str(rule.get("cookies") or ""))
-    seen: dict[str, int] = {}
-    rules = []
-    for rule in validated["rules"]:
-        host = rule["host"]
-        # Match by position among the rules with the same host, so duplicate hosts never swap jars.
-        slot = seen[host] = seen.get(host, -1) + 1
-        if rule["cookies"] == secrets_crypto.MASK_SENTINEL:
-            jars = stored.get(host, [])
-            rule = {**rule, "cookies": jars[slot] if slot < len(jars) else ""}
-        elif rule["cookies"]:
-            if not secrets_crypto.is_available():
-                raise secrets_crypto.SecretWriteRejected(CRYPTO_MESSAGE)
-            rule = {**rule, "cookies": secrets_crypto.encrypt(conn, rule["cookies"])}
-        rules.append(rule)
-    return {**validated, "rules": rules}
+def _stored_rules(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+    return [rule for rule in secrets_crypto.blob_rules(secrets_crypto.load_blob(conn)) if isinstance(rule, dict)]
 
 
-def _stored_config(conn: sqlite3.Connection) -> object:
-    try:
-        return json.loads(settings_store.get(conn, _KEY) or "{}")
-    except ValueError:
-        return {}
+def _match_stored(rules: list[dict[str, str]], stored: list[dict[str, Any]]) -> list[dict[str, Any] | None]:
+    """The stored rule each submitted rule continues: by id, else the only unclaimed rule with its host when its jar is unchanged."""
+    by_id = {str(rule["id"]): index for index, rule in enumerate(stored) if rule.get("id")}
+    claimed: set[int] = set()
+    matched: list[int | None] = []
+    for rule in rules:
+        index = by_id.get(rule["id"]) if rule["id"] else None
+        if index is not None and index in claimed:
+            index = None
+        if index is not None:
+            claimed.add(index)
+        matched.append(index)
+    waiting: dict[str, list[int]] = {}
+    for position, rule in enumerate(rules):
+        if matched[position] is None and rule["cookies"] == MASK_SENTINEL:
+            waiting.setdefault(rule["host"], []).append(position)
+    for host, positions in waiting.items():
+        free = [
+            index
+            for index, rule in enumerate(stored)
+            if index not in claimed and str(rule.get("host", "")).strip().lower() == host
+        ]
+        if not free:
+            continue  # a new rule: nothing stored to keep
+        if len(free) > 1 or len(positions) > 1:
+            raise ValueError(
+                f"ambiguous cookie jar for {host}: resend the rule with its id or with the cookie value"
+            )
+        matched[positions[0]] = free[0]
+        claimed.add(free[0])
+    return [None if index is None else stored[index] for index in matched]
 
 
-def _keep_omitted_cookies(config: dict[str, Any]) -> dict[str, Any]:
-    """A rule with no ``cookies`` field (or null) is unchanged, like the mask; only "" clears."""
-    rules = config.get("rules")
-    if not isinstance(rules, list):
-        return config
-    kept = [
-        {**rule, "cookies": secrets_crypto.MASK_SENTINEL}
-        if isinstance(rule, dict) and rule.get("cookies") is None
-        else rule
-        for rule in rules
-    ]
-    return {**config, "rules": kept}
+def _seal_rules(conn: sqlite3.Connection, rules: list[dict[str, str]]) -> list[dict[str, str]]:
+    """The rules ready to store: ids kept or assigned, an unchanged jar carried over as stored, a new one encrypted."""
+    stored = _stored_rules(conn)
+    used = {str(rule["id"]) for rule in stored if rule.get("id")}
+    assigned: set[str] = set()
+    sealed = []
+    for rule, previous in zip(rules, _match_stored(rules, stored), strict=True):
+        cookies = rule["cookies"]
+        if cookies == MASK_SENTINEL:
+            kept = previous.get("cookies") if previous else ""
+            cookies = kept if isinstance(kept, str) else ""
+        elif cookies:
+            secrets_crypto.require_available("cookie jars can be saved")
+            cookies = secrets_crypto.encrypt(conn, cookies)
+        rule_id = str(previous.get("id") or "") if previous else ""
+        if not rule_id or rule_id in assigned:
+            rule_id = _fresh_id(used)
+        assigned.add(rule_id)
+        sealed.append({**rule, "id": rule_id, "cookies": cookies})
+    return sealed
 
 
 def save(conn: sqlite3.Connection, config: dict[str, Any]) -> dict[str, Any]:
-    validated = _validate(_keep_omitted_cookies(config))
-    settings_store.set_(conn, _KEY, json.dumps(_seal_cookies(conn, validated)))
-    return validated
+    """Validate and store the config; the read of the stored blob and the write are one immediate transaction."""
+    validated = _validate(config)
+    # A salt cannot be created inside the transaction, so derive the key first.
+    with contextlib.suppress(secrets_crypto.CryptoUnavailableError):
+        secrets_crypto.warm(conn)
+    with secrets_crypto.transaction(conn):
+        stored = {**validated, "rules": _seal_rules(conn, validated["rules"])}
+        settings_store.set_without_commit(conn, _KEY, json.dumps(stored))
+    return stored

@@ -51,8 +51,16 @@ def test_put_round_trips_and_normalizes(client: TestClient) -> None:
         got = client.get("/api/v1/source-fallbacks").json()
     assert got["min_chars"] == 3500
     assert got["rules"] == [
-        {"host": "washingtonpost.com", "proxy": "none", "custom_template": "", "cookies": "", "cookies_unreadable": False}
+        {
+            "id": got["rules"][0]["id"],
+            "host": "washingtonpost.com",
+            "proxy": "none",
+            "custom_template": "",
+            "cookies": "",
+            "cookies_unreadable": False,
+        }
     ]
+    assert got["rules"][0]["id"]
 
 
 def test_put_rejects_bad_proxy_400(client: TestClient) -> None:
@@ -76,6 +84,7 @@ def test_cookies_masked_on_read_and_preserved_on_resave(client: TestClient, env:
         got = client.get("/api/v1/source-fallbacks").json()
         masked = got["rules"][0]["cookies"]
         assert masked == "********"  # never echo the real value
+        assert "secret123" not in str(got)
         # Re-saving with the sentinel keeps the stored cookies (the UI never saw them).
         client.put(
             "/api/v1/source-fallbacks",

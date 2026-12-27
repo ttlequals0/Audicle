@@ -31,9 +31,11 @@ def test_save_then_load_round_trips_and_normalizes_rules(env: Path) -> None:
     assert cfg["default_proxy"] == "freedium"
     assert cfg["min_chars"] == 2500
     # host lowercased, custom_template and cookies defaulted
-    assert cfg["rules"] == [
-        {"host": "washingtonpost.com", "proxy": "none", "custom_template": "", "cookies": ""}
-    ]
+    rule = cfg["rules"][0]
+    assert len(cfg["rules"]) == 1 and rule["id"]
+    assert {key: rule[key] for key in ("host", "proxy", "custom_template", "cookies")} == {
+        "host": "washingtonpost.com", "proxy": "none", "custom_template": "", "cookies": ""
+    }
 
 
 def test_save_rejects_bad_proxy(env: Path) -> None:
