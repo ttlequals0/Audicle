@@ -68,7 +68,7 @@ Choose Content, Voice, Publishing, Services or System from the side navigation. 
 
 ### Feeds and feed rules
 
-Settings > Publishing > Feeds lists every feed. Add a feed with just a title, then open it to set its description, author, email, language, category, artwork, explicit flag and retention days. An open feed also has an Access key section with a "Require a key" switch, the keyed feed URL, the key and a Regenerate key button; this is where the feed key is managed, since the old Authenticated feeds section is gone. A field a feed inherits shows the default feed's value as placeholder text and the note "Following the default feed"; a "Use default" link on an overridden field returns it to inherit. The default feed is the first entry and cannot be deleted. Deleting another feed removes its episodes and asks you to type the feed title first.
+Settings > Publishing > Feeds lists every feed. Add a feed with just a title, then open it to set its description, author, email, language, category, artwork, explicit flag and retention days. An open feed also has an Access key section with a "Require a key" switch, the keyed feed URL, the key and a Regenerate key button. This is where the feed key is managed. A field a feed inherits shows the default feed's value as placeholder text and the note "Following the default feed"; a "Use default" link on an overridden field returns it to inherit. The default feed is the first entry and cannot be deleted. Deleting another feed removes its episodes and asks you to type the feed title first.
 
 <p align="center">
   <img src="screenshots/settings-feeds-desktop.png" alt="Settings, Publishing, an open feed" width="600">

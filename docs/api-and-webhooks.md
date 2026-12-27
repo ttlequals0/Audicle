@@ -150,7 +150,7 @@ curl -b cookies.txt -H "X-CSRF-Token: $CSRF" -H "Content-Type: application/json"
 }
 ```
 
-The values are the effective ones. `inherited` lists the fields that currently follow the default feed, and it is empty for the default feed. `feed_url` carries `?key=` when the feed has auth on. The create body takes `title` plus any of `description`, `author`, `email`, `language`, `category`, `artwork_url`, `explicit`, `auth_enabled` and `retention_days`. `PATCH` takes the same fields and `title`. A field you leave out is unchanged. A field sent as `null` is reset to inherit, and the title cannot be reset. A title that maps to a slug another feed uses returns 409, and an invalid value returns 400. A rename changes `feed_url` and rotates the feed's GUIDs.
+The values are the effective ones. `inherited` lists the fields that currently follow the default feed, and it is empty for the default feed. `feed_url` carries `?key=` when the feed has auth on. The create body takes `title` plus any of `description`, `author`, `email`, `language`, `category`, `artwork_url`, `explicit`, `auth_enabled` and `retention_days`. `PATCH` takes the same fields and `title`. A field you leave out is unchanged, and one sent as `null` is reset to inherit (the title cannot be reset). A title that maps to a slug another feed uses returns 409, and an invalid value returns 400. A rename changes `feed_url` and rotates the feed's GUIDs.
 
 ```bash
 curl -X PATCH -b cookies.txt -H "X-CSRF-Token: $CSRF" -H "Content-Type: application/json" \
