@@ -4,10 +4,10 @@ import logging
 from pathlib import Path
 
 import pytest
-from app.config import get_settings
+from app.config import Settings, get_settings
 from app.core import database
 from app.main import create_app
-from app.services import auth, settings_store, setup_token
+from app.services import auth, runtime_settings, settings_store, setup_token
 from fastapi.testclient import TestClient
 
 PW = "first-password"
@@ -232,19 +232,19 @@ def test_private_peer_with_non_local_host_needs_token(open_env: Path) -> None:
 
 
 def test_env_token_overrides_the_generated_one(open_env: Path, monkeypatch) -> None:
-    monkeypatch.setenv("AUDICLE_SETUP_TOKEN", "operator-token")
+    monkeypatch.setenv("AUDICLE_SETUP_TOKEN", "operator-setup-token")
     get_settings.cache_clear()
     with _client(REMOTE, "audicle.example.test") as client:
         assert _stored_token(open_env) is None
-        assert _put(client, {"X-Audicle-Setup-Token": "operator-token"}).status_code == 200
+        assert _put(client, {"X-Audicle-Setup-Token": "operator-setup-token"}).status_code == 200
 
 
 def test_env_token_gates_private_peers_but_not_loopback(open_env: Path, monkeypatch) -> None:
-    monkeypatch.setenv("AUDICLE_SETUP_TOKEN", "operator-token")
+    monkeypatch.setenv("AUDICLE_SETUP_TOKEN", "operator-setup-token")
     get_settings.cache_clear()
     with _client("192.168.1.20") as client:
         assert _put(client).status_code == 403
-        assert _put(client, {"X-Audicle-Setup-Token": "operator-token"}).status_code == 200
+        assert _put(client, {"X-Audicle-Setup-Token": "operator-setup-token"}).status_code == 200
 
 
 def test_required_flag_asks_loopback_for_the_token_too(open_env: Path, monkeypatch) -> None:
@@ -313,3 +313,17 @@ def test_forwarded_client_address_does_not_loosen_the_rule(open_env: Path, monke
     with _client(REMOTE, "audicle.example.test") as client:
         res = _put(client, {"X-Forwarded-For": "127.0.0.1"})
     assert res.status_code == 403
+
+
+def test_overlay_cannot_loosen_the_setup_lockout(open_env: Path) -> None:
+    with database.connection(open_env) as conn:
+        runtime_settings.apply(conn, {"LOCKOUT_MAX_FAILED_ATTEMPTS": 100})
+    with _client() as client:
+        for _ in range(3):
+            assert _put(client, {"X-Forwarded-For": REMOTE}).status_code == 403
+        assert _put(client, {"X-Forwarded-For": REMOTE}).status_code == 423
+
+
+def test_short_operator_token_is_rejected() -> None:
+    with pytest.raises(ValueError, match="at least 16 characters"):
+        Settings(AUDICLE_SETUP_TOKEN="short-token")

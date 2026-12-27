@@ -262,7 +262,7 @@ Login protection and cookie policy are runtime settings. Only the signing key st
 
 `TTS_SERVICE_SECRET` and `RENDER_SERVICE_SECRET` are shared secrets for the TTS wrapper and the render sidecar. Set the same value on the sidecar and on the app. The sidecar then answers 401 to any request without it in the `X-Audicle-Service-Secret` header, except `GET /health/live`. The app sends the header on every call to that sidecar and never returns the value. If the URL in Settings differs from the environment value, the app withholds the secret and the sidecar answers 401. `GET /health/ingestion` and the sidecar settings in Settings then say so, naming only the hosts. Empty on both sides means no check, which is how the Docker network setup runs. Use them when the sidecar listens on a machine other local programs can reach.
 
-`AUDICLE_SETUP_TOKEN` is your own token for setting the first admin password, sent as `X-Audicle-Setup-Token`. Empty means Audicle generates one and logs it once at startup. `AUDICLE_SETUP_TOKEN_REQUIRED=true` asks for the token from every caller, including this machine. `AUDICLE_APP_LAUNCHER_SECRET` is the per-launch secret the Mac app sends as `X-Audicle-Launcher-Secret`; a loopback request that presents it needs no token. `AUDICLE_MAC_APP=true` makes the setup state report `is_mac_app`. See [Installation](installation.md#first-start).
+`AUDICLE_SETUP_TOKEN` is your own token for setting the first admin password, sent as `X-Audicle-Setup-Token`. Empty means Audicle generates one and logs it once at startup. A value shorter than 16 characters stops startup with an error. `AUDICLE_SETUP_TOKEN_REQUIRED=true` asks for the token from every caller, including this machine. `AUDICLE_APP_LAUNCHER_SECRET` is the per-launch secret the Mac app sends as `X-Audicle-Launcher-Secret`; a loopback request that presents it needs no token. `AUDICLE_MAC_APP=true` makes the setup state report `is_mac_app`. See [Installation](installation.md#first-start).
 
 ## TTS wrapper settings
 
@@ -282,7 +282,7 @@ Use the TTS wrapper controls in Settings or `PUT /api/v1/settings/sidecars`. The
 | `WHISPER_MODEL` | `base` | faster-whisper model size |
 | `TTS_MEMORY_SOFT_LIMIT_MB` | `8000` | RSS above this runs cleanup after a chunk; 0 disables |
 | `TTS_MEMORY_HARD_LIMIT_MB` | `14000` | Still above this after cleanup restarts the wrapper between chunks; 0 disables |
-| `TTS_VRAM_LIMIT_PERCENT` | `90` | Device VRAM use at or above this percent after cleanup restarts the wrapper between chunks, but only when use has also grown by at least 5 percent of the card since the wrapper started; 0 disables |
+| `TTS_VRAM_LIMIT_PERCENT` | `90` | Device VRAM use at or above this percent after cleanup restarts the wrapper between chunks. Use must also have grown by at least 5 percent of the card since the wrapper started. 0 disables |
 | `TTS_BIND_HOST` | `` | Bind only this IPv4 or IPv6 address instead of every interface; empty keeps today's dual-stack bind. Anything that is not an IP address stops startup |
 | `MALLOC_ARENA_MAX` | `2` (compose) | Caps glibc arenas, bounding allocator growth |
 

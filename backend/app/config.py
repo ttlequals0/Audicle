@@ -613,6 +613,13 @@ class Settings(BaseSettings):
             logger.warning("%s; Culvert is off, so the value is ignored", message)
         return self
 
+    @field_validator("AUDICLE_SETUP_TOKEN")
+    @classmethod
+    def _validate_setup_token(cls, value: str) -> str:
+        if value.strip() and len(value.strip()) < 16:
+            raise ValueError("AUDICLE_SETUP_TOKEN must be at least 16 characters")
+        return value
+
     @field_validator("TTS_API_EXTRA_BODY")
     @classmethod
     def _validate_extra_body(cls, value: str) -> str:

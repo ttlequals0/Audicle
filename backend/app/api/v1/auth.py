@@ -93,8 +93,11 @@ class AuthActionResponse(BaseModel):
     csrf_token: str | None = None
 
 
-def _enforce_setup_token(request: Request, conn: sqlite3.Connection, settings: Settings) -> None:
+def _enforce_setup_token(request: Request, conn: sqlite3.Connection) -> None:
     """Gate setting the first password: 403 without the setup token, 423 while locked out."""
+
+    # Env settings, not the overlay: a caller in open mode must not loosen the lockout.
+    settings = get_settings()
 
     # The decision reads the socket peer, never the proxy-resolved client address, so
     # forwarded headers can only tighten the rule; only the lockout key uses _client_id.
@@ -187,7 +190,7 @@ async def put_password(
     already_set = auth.is_password_set(conn)
     verified_generation: int | None = None
     if not already_set:
-        _enforce_setup_token(request, conn, settings)
+        _enforce_setup_token(request, conn)
     # Changing an existing password requires the current one; first-time set
     # in convenience mode does not.
     if already_set:
