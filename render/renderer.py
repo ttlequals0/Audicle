@@ -224,6 +224,15 @@ def word_estimate(text: str) -> int:
     return len(text.split())
 
 
+# IPv6 prefixes that embed an IPv4 address; Python reports some as global, so a
+# NAT64/6to4/Teredo gateway could relay a fetch to a private IPv4 host. Refused outright.
+# Keep in step with the copy in backend/app/services/ssrf.py.
+_TRANSITION_NETWORKS = tuple(
+    ipaddress.ip_network(n)
+    for n in ("64:ff9b::/96", "64:ff9b:1::/48", "2002::/16", "2001::/32", "::/96")
+)
+
+
 def is_public_url(url: str, proxied: bool = False) -> bool:
     """Defense in depth: refuse to drive the browser at a private/loopback host.
 
@@ -259,6 +268,10 @@ def is_public_url(url: str, proxied: bool = False) -> bool:
     # resolved address is non-global.
     for ip in addresses:
         classified = getattr(ip, "ipv4_mapped", None) or ip
-        if not classified.is_global or classified.is_multicast:
+        if (
+            not classified.is_global
+            or classified.is_multicast
+            or any(classified in net for net in _TRANSITION_NETWORKS)
+        ):
             return False
     return True
