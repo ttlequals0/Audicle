@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { api } from "../lib/api";
+import { api, ApiError } from "../lib/api";
 import { useInvalidateFeedData } from "../lib/feeds";
 import {
   CULVERT_KEY,
@@ -64,8 +64,13 @@ export default function CulvertSettings() {
       setConfirmMove(false);
       setUrlDraft(null);
     },
-    onError: (e) => {
+    onError: (e, body) => {
       setConfirmOn(false);
+      // The server knows about an address this page does not: warn, then resend with confirm.
+      if (e instanceof ApiError && e.status === 409 && body.server_url && !body.confirm) {
+        setConfirmMove(true);
+        return;
+      }
       status.fail("Could not save the Culvert settings")(e);
     },
   });

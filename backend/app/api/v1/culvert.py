@@ -109,7 +109,10 @@ async def put_culvert(
     if (body.server_url is not None or enabled) and not valid_setting_url(server_url):
         raise HTTPException(status_code=400, detail=_BAD_SERVER_URL)
     current_valid = valid_setting_url(current.server_url)
-    moved = current_valid and not _same_server(server_url, current.server_url)
+    # An unreadable current URL cannot be compared, so a replacement counts as a move.
+    moved = body.server_url is not None and (
+        not current_valid or not _same_server(server_url, current.server_url)
+    )
     store_url = body.server_url is not None and (
         body.server_url != current.server_url or not current_valid
     )

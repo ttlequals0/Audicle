@@ -468,3 +468,27 @@ def test_an_enabled_environment_with_a_bad_url_fails_at_startup(monkeypatch: pyt
 
     with pytest.raises(ValueError, match="CULVERT_SERVER_URL must be an https URL"):
         Settings(CULVERT_ENABLED=True, CULVERT_SERVER_URL=BAD_URL)
+
+
+def test_replacing_an_unreadable_url_with_an_identity_needs_confirm(
+    env: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with _bad_env_client(env, monkeypatch) as client:
+        identity.ensure_identity(settings_db(get_settings()))
+        before = _ident()
+        refused = client.put(CULVERT, json={"server_url": "https://relay.example.test"})
+        assert refused.status_code == 409 and "confirm" in refused.json()["error"]
+        assert _ident() == before
+        assert client.get(CULVERT).json()["server_url"] == BAD_URL
+
+        done = client.put(CULVERT, json={"server_url": "https://relay.example.test", "confirm": True})
+        assert done.status_code == 200 and done.json()["server_url"] == "https://relay.example.test"
+        assert _ident().route_token != before.route_token
+
+
+def test_replacing_an_unreadable_url_without_an_identity_needs_no_confirm(
+    env: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with _bad_env_client(env, monkeypatch) as client:
+        done = client.put(CULVERT, json={"server_url": "https://relay.example.test"})
+        assert done.status_code == 200 and done.json()["server_url"] == "https://relay.example.test"

@@ -154,11 +154,16 @@ describe("Culvert settings", () => {
     );
   });
 
-  it("shows the server's message on a 409", async () => {
+  it("warns on a server 409 and resends with confirm: true", async () => {
     const user = userEvent.setup();
-    apiMock.mockImplementation((_path: string, init?: { method?: string }) => {
+    apiMock.mockImplementation((_path: string, init?: { method?: string; body?: string }) => {
       if (init?.method === "PUT") {
-        return Promise.reject(new ApiError(409, { detail: "A different relay server needs a new address.", status: 409 }));
+        const body = JSON.parse(init.body!);
+        if (!body.confirm) {
+          return Promise.reject(new ApiError(409, { detail: "A different relay server needs a new address.", status: 409 }));
+        }
+        current = { ...current, server_url: body.server_url };
+        return Promise.resolve(current);
       }
       return Promise.resolve(current);
     });
@@ -166,6 +171,23 @@ describe("Culvert settings", () => {
     const field = await screen.findByLabelText("Relay server");
     fireEvent.change(field, { target: { value: "https://other.example.com" } });
     await user.click(screen.getByRole("button", { name: "Save server" }));
-    expect(await screen.findByText("A different relay server needs a new address.")).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent(/every remote URL changes and listeners must subscribe again/i);
+    await user.click(screen.getByRole("button", { name: "Change server" }));
+    await waitFor(() =>
+      expect(puts().at(-1)).toEqual({ path: "/api/v1/culvert", body: { server_url: "https://other.example.com", confirm: true } })
+    );
+  });
+
+  it("still shows a non-confirm failure message", async () => {
+    const user = userEvent.setup();
+    apiMock.mockImplementation((_path: string, init?: { method?: string }) =>
+      init?.method === "PUT"
+        ? Promise.reject(new ApiError(400, { detail: "server_url must be an https URL with a host and no path", status: 400 }))
+        : Promise.resolve(current)
+    );
+    renderWithClient(<CulvertSettings />);
+    fireEvent.change(await screen.findByLabelText("Relay server"), { target: { value: "http://x.example.com" } });
+    await user.click(screen.getByRole("button", { name: "Save server" }));
+    expect(await screen.findByText("server_url must be an https URL with a host and no path")).toBeInTheDocument();
   });
 });
