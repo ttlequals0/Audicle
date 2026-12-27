@@ -30,6 +30,9 @@ export interface Culvert {
 
 export const CULVERT_KEY = ["culvert"] as const;
 export const CULVERT_PATH = "/api/v1/culvert";
+export const CULVERT_DOCS_URL = "https://github.com/ttlequals0/Audicle/blob/main/docs/culvert.md";
+export const CULVERT_ACCEPTABLE_USE_URL = "https://github.com/ttlequals0/Culvert/blob/main/docs/acceptable-use.md";
+export const CULVERT_PRIVACY_URL = "https://github.com/ttlequals0/Culvert/blob/main/docs/privacy.md";
 
 export type Tone = "ok" | "warn" | "bad" | "neutral";
 
