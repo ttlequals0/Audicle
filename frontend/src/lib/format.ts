@@ -20,6 +20,7 @@ export function formatEpisodeDuration(secs: number | null): string {
 }
 
 export function formatHoursMinutes(secs: number): string {
+  if (secs < 59.5) return `${Math.max(1, Math.round(secs))}s`;
   const { h, m } = splitDuration(Math.round(secs / 60) * 60);
   return h > 0 ? `${h}h ${m}m` : `${m}m`;
 }
