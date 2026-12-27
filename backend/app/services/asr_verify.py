@@ -58,11 +58,123 @@ def _collapse_single_letter_runs(words: list[str]) -> list[str]:
     return out
 
 
-def normalize_words(text: str) -> list[str]:
-    """Lowercase, strip punctuation, and split into a word list for comparison."""
+_UNITS = {
+    "one": 1, "two": 2, "three": 3, "four": 4, "five": 5,
+    "six": 6, "seven": 7, "eight": 8, "nine": 9,
+}  # fmt: skip
+_TEENS = {
+    "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14,
+    "fifteen": 15, "sixteen": 16, "seventeen": 17, "eighteen": 18, "nineteen": 19,
+}  # fmt: skip
+_TENS = {
+    "twenty": 20, "thirty": 30, "forty": 40, "fifty": 50,
+    "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90,
+}  # fmt: skip
+_SCALES = {"thousand": 1_000, "million": 1_000_000, "billion": 1_000_000_000}
+_ZEROS = {"zero", "oh"}
 
-    cleaned = _NON_WORD.sub(" ", text.lower())
-    return _collapse_single_letter_runs(cleaned.split())
+# Digits with a suffix ("58s") or a short letter stem ("v4").
+_MIXED_SPLIT = re.compile(r"\d+\D*|\D{1,2}\d+")
+
+# Spoken-form words the narration spells out around numbers that ASR writes as
+# symbols ("$0.0093", "5%"); dropped when they touch a digit token.
+_NUMBER_FILLER = {"point", "dollar", "dollars", "percent", "cents"}
+
+
+def _spell_numbers(words: list[str]) -> list[str]:
+    """Replace runs of English number words with their integer, as a digit string."""
+
+    out: list[str] = []
+    total = cur = 0
+    started = False
+    last = ""
+
+    def flush() -> None:
+        nonlocal total, cur, started, last
+        if started:
+            out.append(str(total + cur))
+        total = cur = 0
+        started = False
+        last = ""
+
+    for word in words:
+        if word in _ZEROS:
+            flush()
+            out.append("0")
+        elif word in _UNITS:
+            if last in ("unit", "teen"):
+                flush()
+            cur += _UNITS[word]
+            started, last = True, "unit"
+        elif word in _TEENS:
+            if last in ("unit", "teen", "tens"):
+                flush()
+            cur += _TEENS[word]
+            started, last = True, "teen"
+        elif word in _TENS:
+            if last in ("unit", "teen", "tens"):
+                flush()
+            cur += _TENS[word]
+            started, last = True, "tens"
+        elif word == "hundred":
+            if last == "unit" and cur < 10:
+                cur *= 100
+            else:
+                flush()
+                cur = 100
+            started, last = True, "hundred"
+        elif word in _SCALES:
+            total += (cur or 1) * _SCALES[word]
+            cur = 0
+            started, last = True, "scale"
+        else:
+            flush()
+            out.append(word)
+    flush()
+    return out
+
+
+def _split_digits(words: list[str]) -> list[str]:
+    """One token per digit; mixed tokens ("58s", "v4") split into letters and digits.
+
+    A mixed token with a long letter stem ("word12", "episode7") stays whole: it
+    is an identifier, not a number with a suffix, and splitting it only adds
+    tokens.
+    """
+
+    out: list[str] = []
+    for word in words:
+        if word.isdigit() or _MIXED_SPLIT.fullmatch(word):
+            out.extend(re.findall(r"\d|\D+", word))
+        else:
+            out.append(word)
+    return out
+
+
+def _drop_number_filler(words: list[str]) -> list[str]:
+    is_digit = [w.isdigit() for w in words]
+    last = len(words) - 1
+    return [
+        w
+        for i, w in enumerate(words)
+        if not (
+            w in _NUMBER_FILLER
+            and ((i > 0 and is_digit[i - 1]) or (i < last and is_digit[i + 1]))
+        )
+    ]
+
+
+def normalize_words(text: str) -> list[str]:
+    """Lowercase, strip punctuation, and split into a word list for comparison.
+
+    Numbers are canonicalized to one token per digit on both sides, so the
+    narration's "forty five thousand one hundred fifty five" and ASR's "45 155"
+    compare equal.
+    """
+
+    cleaned = _NON_WORD.sub(" ", text.lower().replace("$", " ").replace("%", " "))
+    words = _split_digits(_spell_numbers(cleaned.split()))
+    return _collapse_single_letter_runs(_drop_number_filler(words))
 
 
 class AsrAnalysis(NamedTuple):

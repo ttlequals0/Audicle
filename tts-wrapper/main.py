@@ -43,7 +43,14 @@ from engine import (
     InferenceBusyError,
 )
 from log_setup import apply_logging, setup_logging
-from memory import maybe_cleanup, over_hard_limit, over_soft_limit, rss_mb
+from memory import (
+    maybe_cleanup,
+    over_hard_limit,
+    over_soft_limit,
+    over_vram_limit,
+    rss_mb,
+    vram_stats,
+)
 from whisper_verify import WhisperVerifier
 
 setup_logging()
@@ -89,6 +96,9 @@ _TORCH_VERSION = _pkg_version("torch")
 
 # Per-request inference budget. Without this a wedged
 # torch call holds the lock forever and the wrapper stops serving anything.
+
+
+_VRAM_RESTART_MIN_CHUNKS = 20
 
 
 def _request_restart() -> None:
@@ -222,6 +232,7 @@ class SelectModelRequest(BaseModel):
 _RUNTIME_CONFIG_MAP = {
     "TTS_MEMORY_SOFT_LIMIT_MB": "memory_soft_limit_mb",
     "TTS_MEMORY_HARD_LIMIT_MB": "memory_hard_limit_mb",
+    "TTS_VRAM_LIMIT_PERCENT": "vram_limit_percent",
     "TTS_IDLE_UNLOAD_SECONDS": "idle_unload_seconds",
     "WHISPER_ENABLED": "whisper_enabled",
     "WHISPER_MODEL": "whisper_model",
@@ -411,6 +422,7 @@ def create_app(
     app.state.last_gpu_use = time.monotonic()
     app.state.intentionally_idle = False
     app.state.active_gpu_task = None
+    app.state.chunks_served = 0
     app.state.runtime_overrides = initial_runtime_overrides
 
     @app.get("/runtime-config")
@@ -527,6 +539,7 @@ def create_app(
             # rather than waiting for the mid-job hard-limit restart.
             "rss_mb": current_rss,
             "restart_recommended": over_soft_limit(cfg.memory_soft_limit_mb, current_rss),
+            **(vram_stats(getattr(engine, "torch_module", None)) or {}),
         }
         if not ok:
             # 503 body includes a diagnostic "error".
@@ -652,16 +665,22 @@ def create_app(
                     },
                 ) from exc
             except GPUOutOfMemoryError as exc:
-                logger.warning(
-                    "GPU OOM during synthesis; cache cleared",
+                logger.error(
+                    "GPU OOM during synthesis; restarting",
                     extra={
                         "event": "tts_oom",
                         "episode_id": body.episode_id,
                         "chunk_index": body.chunk_index,
+                        "cause": str(exc),
+                        **(vram_stats(getattr(engine, "torch_module", None)) or {}),
                     },
                 )
+                # The HTTPException response skips BackgroundTasks, so schedule
+                # the restart on the loop; the short delay lets the 503 go out.
+                asyncio.get_running_loop().call_later(0.5, _request_restart)
                 raise HTTPException(
-                    status_code=500, detail={"error": "GPU OOM", "cause": str(exc)}
+                    status_code=503,
+                    detail={"error": "GPU OOM", "restarting": True, "cause": str(exc)},
                 ) from exc
             except InferenceBusyError as exc:
                 # A prior inference (often an orphaned thread left running after a
@@ -736,6 +755,7 @@ def create_app(
         _atomic_write_bytes(wav_path, wav_bytes)
         duration = _wav_duration_seconds(wav_bytes)
 
+        vram = vram_stats(getattr(engine, "torch_module", None))
         logger.info(
             "Chunk synthesized",
             extra={
@@ -749,6 +769,7 @@ def create_app(
                 # Per-chunk RSS, so the growth curve over a long job is visible
                 # in the log rather than inferred after an OOM kill.
                 "rss_mb": rss_mb(),
+                **(vram or {}),
             },
         )
 
@@ -759,7 +780,8 @@ def create_app(
         # Cleanup runs after the response is built but before it is returned, so
         # it never overlaps another chunk's inference.
         maybe_cleanup(cfg.memory_soft_limit_mb, getattr(engine, "torch_module", None))
-        if over_hard_limit(cfg.memory_hard_limit_mb):
+        restart_queued = over_hard_limit(cfg.memory_hard_limit_mb)
+        if restart_queued:
             # Still too large after cleaning. Restart at this chunk boundary
             # rather than wait for the kernel to do it mid-inference: the client
             # gets this chunk's result, and only its next request meets a
@@ -777,6 +799,27 @@ def create_app(
             # Queued as a background task so it runs after this response is
             # delivered. SIGTERM gives uvicorn a graceful shutdown; the
             # container's restart policy brings the process back.
+            background_tasks.add_task(_request_restart)
+
+        request.app.state.chunks_served += 1
+        # Measured after cleanup. The served-chunk floor stops a restart loop
+        # when another process, not this one, is holding the GPU.
+        vram_after = vram_stats(getattr(engine, "torch_module", None))
+        if (
+            not restart_queued
+            and request.app.state.chunks_served >= _VRAM_RESTART_MIN_CHUNKS
+            and over_vram_limit(vram_after, cfg.vram_limit_percent)
+        ):
+            logger.warning(
+                "VRAM above the limit after cleanup; restarting",
+                extra={
+                    "event": "tts_vram_restart",
+                    **(vram_after or {}),
+                    "vram_limit_percent": cfg.vram_limit_percent,
+                    "episode_id": body.episode_id,
+                    "chunk_index": body.chunk_index,
+                },
+            )
             background_tasks.add_task(_request_restart)
 
         return GenerateResponse(
@@ -963,6 +1006,7 @@ def _validate_runtime_setting(key: str, value: Any) -> None:
     bounds: dict[str, tuple[int | float, int | float, bool]] = {
         "TTS_MEMORY_SOFT_LIMIT_MB": (0, 100_000, True),
         "TTS_MEMORY_HARD_LIMIT_MB": (0, 100_000, True),
+        "TTS_VRAM_LIMIT_PERCENT": (0, 100, True),
         "TTS_IDLE_UNLOAD_SECONDS": (0, 86_400, True),
         "TTS_REQUEST_TIMEOUT_SECONDS": (1, 3600, False),
     }

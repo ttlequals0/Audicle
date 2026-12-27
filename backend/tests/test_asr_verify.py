@@ -197,3 +197,49 @@ def test_analysis_reports_the_longest_of_several_runs() -> None:
 def test_analysis_identical_text_has_no_run_words() -> None:
     result = asr_verify.analyze("two words", "two words")
     assert (result.run_expected, result.run_heard) == ([], [])
+
+
+def test_spelled_numbers_match_digit_transcripts() -> None:
+    pairs = [
+        (
+            "zero point four eight seven nine dollars zero point four six seven eight dollars "
+            "zero point zero two zero one dollars",
+            "0 4879 0 4678 0 0201",
+        ),
+        (
+            "one point one forty five thousand one hundred fifty five zero point zero zero two nine",
+            "1 1 45 155 0 0029",
+        ),
+        ("eight hundred forty one thousand four hundred thirty six", "841 436"),
+        ("one hundred twenty seven thousand eight hundred", "127,800"),
+        ("twenty twenty five", "20 25"),
+    ]
+    for expected, heard in pairs:
+        assert _div(expected, heard) < 0.15, expected
+
+
+def test_normalize_words_numbers_become_single_digits() -> None:
+    assert asr_verify.normalize_words("45,155") == ["4", "5", "1", "5", "5"]
+    assert asr_verify.normalize_words("forty five thousand one hundred fifty five") == [
+        "4", "5", "1", "5", "5",
+    ]
+    assert asr_verify.normalize_words("twenty twenty five") == ["2", "0", "2", "5"]
+    assert asr_verify.normalize_words("zero zero") == ["0", "0"]
+    assert asr_verify.normalize_words("four eight seven nine") == ["4", "8", "7", "9"]
+
+
+def test_normalize_words_splits_mixed_alphanumeric_tokens() -> None:
+    assert asr_verify.normalize_words("58s of v4 glm5") == ["5", "8", "s", "of", "v", "4", "glm5"]
+    assert asr_verify.normalize_words("word12") == ["word12"]
+
+
+def test_normalize_words_drops_unit_words_next_to_digits() -> None:
+    assert asr_verify.normalize_words("$3.50 and 5% at 2 cents") == [
+        "3", "5", "0", "and", "5", "at", "2",
+    ]
+    assert asr_verify.normalize_words("the point is made") == ["the", "point", "is", "made"]
+
+
+def test_different_numbers_still_diverge() -> None:
+    assert _div("four eight seven nine", "1 2 3 4") > 0.5
+    assert _div("eight hundred forty one thousand", "") == 1.0
