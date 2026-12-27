@@ -93,7 +93,7 @@ export default function CulvertSettings() {
         <a
           href={CULVERT_DOCS_URL}
           target="_blank"
-          rel="noreferrer noopener"
+          rel="noreferrer"
           className="text-sm text-accent hover:underline whitespace-nowrap"
         >
           Culvert docs
@@ -183,7 +183,7 @@ export default function CulvertSettings() {
           </button>
         </div>
         <p className="text-sm text-mute">
-          Changing to a different relay server creates a new address, so every remote URL changes.
+          Changing to a different relay server creates a new address, so every remote feed URL changes.
         </p>
         {confirmMove && (
           <div className="space-y-2 p-3 border border-line rounded-md" role="alert">

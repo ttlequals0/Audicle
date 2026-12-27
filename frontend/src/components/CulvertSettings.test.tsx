@@ -8,7 +8,12 @@ import {
   CULVERT_ACCEPTABLE_USE_URL,
   CULVERT_DOCS_URL,
   CULVERT_PRIVACY_URL,
-  STATE_TEXT, lastErrorText, stateText, type Culvert, type CulvertState } from "../lib/culvert";
+  STATE_TEXT,
+  lastErrorText,
+  stateText,
+  type Culvert,
+  type CulvertState,
+} from "../lib/culvert";
 import { renderWithClient } from "../test/feedFixtures";
 
 const { apiMock } = vi.hoisted(() => ({ apiMock: vi.fn() }));
@@ -100,7 +105,11 @@ describe("Culvert settings", () => {
     renderWithClient(<CulvertSettings />);
     await user.click(await screen.findByRole("switch", { name: "Use Culvert" }));
     expect(screen.getByText("Your feed address becomes public through the Culvert relay.")).toBeInTheDocument();
-    expect(screen.getByText(/Your feeds and audio pass through the relay to reach your podcast app\./)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /Your feeds and audio pass through the relay to reach your podcast app\. The official relay keeps no copy and no record of what you listen to\./
+      )
+    ).toBeInTheDocument();
     expect(screen.getByText(/This server must stay on/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "acceptable use policy" })).toHaveAttribute("href", CULVERT_ACCEPTABLE_USE_URL);
     expect(screen.getByRole("link", { name: "privacy statement" })).toHaveAttribute("href", CULVERT_PRIVACY_URL);
@@ -111,7 +120,7 @@ describe("Culvert settings", () => {
     const link = await screen.findByRole("link", { name: "Culvert docs" });
     expect(link).toHaveAttribute("href", CULVERT_DOCS_URL);
     expect(link).toHaveAttribute("target", "_blank");
-    expect(link).toHaveAttribute("rel", "noreferrer noopener");
+    expect(link).toHaveAttribute("rel", "noreferrer");
     expect(screen.getByText(/so this server needs no open port/)).toBeInTheDocument();
   });
 
@@ -124,24 +133,13 @@ describe("Culvert settings", () => {
     expect(screen.queryByText(/official relay keeps no copy/)).not.toBeInTheDocument();
   });
 
-  it("says the official relay keeps no copy when the server is the default", async () => {
-    const user = userEvent.setup();
-    renderWithClient(<CulvertSettings />);
-    await user.click(await screen.findByRole("switch", { name: "Use Culvert" }));
-    expect(
-      screen.getByText(/The official relay keeps no copy and no record of what you listen to\./)
-    ).toBeInTheDocument();
-  });
-
   it("shows the feed key bullet only while the default feed has no key requirement", async () => {
     current = culvert({ feed_auth_enabled: true });
     const user = userEvent.setup();
     renderWithClient(<CulvertSettings />);
     await user.click(await screen.findByRole("switch", { name: "Use Culvert" }));
+    expect(screen.getByText("Turn on Culvert?")).toBeInTheDocument();
     expect(screen.queryByText(/feed keys will be turned on/i)).not.toBeInTheDocument();
-    expect(
-      screen.getByText("Your feed address becomes public through the Culvert relay.")
-    ).toBeInTheDocument();
   });
 
   it("cancels the disclosure without a request", async () => {

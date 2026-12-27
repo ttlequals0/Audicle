@@ -35,7 +35,7 @@ Switching categories, collapsing a section or searching preserves unsaved edits 
 
 Everything that shapes how an episode sounds, in setup order: pick a [voice](voices-and-tts.md), choose the model, tune generation, check the result, shape the output.
 
-- **TTS generation** is the Chatterbox sampling group: lower temperature reads steadier, raise the repetition penalty if words loop, seed 0 is random. It also holds the [chunk cache](how-it-works.md#the-chunk-cache) toggles (`TTS_CHUNK_CACHE_ENABLED`, `TTS_CACHE_RETENTION_DAYS`; note that seed 0 disables caching) and [adaptive chunk sizing](how-it-works.md#adaptive-chunk-sizing) (`TTS_ADAPTIVE_MAX_CHARS_ENABLED`).
+- **TTS generation** is the Chatterbox sampling group: lower temperature reads steadier, raise the repetition penalty if words loop, seed 0 is random. It also holds the [chunk cache](how-it-works.md#the-chunk-cache) toggles (`TTS_CHUNK_CACHE_ENABLED`, `TTS_CACHE_RETENTION_DAYS`; seed 0 disables caching) and [adaptive chunk sizing](how-it-works.md#adaptive-chunk-sizing) (`TTS_ADAPTIVE_MAX_CHARS_ENABLED`).
 - **Verification** and **Audio analysis** are the [quality gates](how-it-works.md#the-quality-gates).
 - **Audio output** covers silence handling, loudness normalization, and the MP3 encode. Audiobook bitrate (`M4B_BITRATE_KBPS`, 16 to 320, default 64) is the mono AAC bitrate for audiobook export. Changing it marks existing audiobooks out of date. A value outside the range is refused with a 400.
 - **TTS delivery** is how long to keep trying when the wrapper is slow or restarting; see [the memory ladder](how-it-works.md#the-wrappers-memory-ladder) for why the connect budget must outlast a wrapper restart. The idle restart toggle (`TTS_IDLE_RESTART_ENABLED`) lives here too.
@@ -50,7 +50,7 @@ A table for words the narrator mispronounces. Each row is a match term, the spok
 
 ## Publishing
 
-Feeds are configured here, not from the environment. Each feed has its own metadata, key and retention, and a field left unset follows the default feed; see [Multiple feeds](feeds-and-podcasting.md#multiple-feeds). The `FEED_*` variables and `RETENTION_DAYS` only seed the default feed on upgrade or first start, and `FEED_AUTH_ENABLED` and `FEED_AUTH_KEY` apply to it until you save a value; [Environment variables](environment-variables.md#identity-and-feed) has the details. Existing `.env` files keep working.
+Feeds are configured here, not from the environment. Each feed has its own metadata, key and retention, and a field left unset follows the default feed; see [Multiple feeds](feeds-and-podcasting.md#multiple-feeds). The `FEED_*` variables and `RETENTION_DAYS` only seed the default feed on upgrade or first start, and `FEED_AUTH_ENABLED` and `FEED_AUTH_KEY` apply to it until you save a value. [Environment variables](environment-variables.md#identity-and-feed) has the details. Existing `.env` files keep working.
 
 The podcast as subscribers receive it: [artwork](feeds-and-podcasting.md#episode-artwork), [chapters](feeds-and-podcasting.md#chapters), and the RSS cache window. Feed metadata, an uploaded [feed image](feeds-and-podcasting.md#feed-artwork), [authenticated feeds](feeds-and-podcasting.md#authenticated-feeds) and episode retention (`RETENTION_DAYS`) are set per feed under Feeds. The Retention group holds the cleanup hour (`RETENTION_SWEEP_HOUR_UTC`) and `MIGRATION_BACKUP_RETENTION_DAYS`, which sets how long database migration snapshots are kept.
 

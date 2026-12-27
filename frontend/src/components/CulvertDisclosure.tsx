@@ -31,11 +31,11 @@ export default function CulvertDisclosure({ official, feedKeysOn }: Props) {
       </ul>
       <p className="text-mute">
         Read the{" "}
-        <a href={CULVERT_ACCEPTABLE_USE_URL} target="_blank" rel="noreferrer noopener" className={LINK}>
+        <a href={CULVERT_ACCEPTABLE_USE_URL} target="_blank" rel="noreferrer" className={LINK}>
           acceptable use policy
         </a>{" "}
         and the{" "}
-        <a href={CULVERT_PRIVACY_URL} target="_blank" rel="noreferrer noopener" className={LINK}>
+        <a href={CULVERT_PRIVACY_URL} target="_blank" rel="noreferrer" className={LINK}>
           privacy statement
         </a>{" "}
         first.

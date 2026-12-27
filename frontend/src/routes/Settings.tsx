@@ -307,6 +307,8 @@ const CATEGORIES: { name: string; description: string; entries: string[] }[] = [
   },
 ];
 
+const SECTION_BADGES: Record<string, string> = { Culvert: "Beta" };
+
 const SECTION_SUMMARIES: Record<string, string> = {
   Extraction: "Choose how articles are fetched and when to try a fallback.",
   "Site overrides": "Set extraction rules for individual websites.",
@@ -1102,7 +1104,7 @@ export default function SettingsRoute() {
                     key={name}
                     title={name}
                     description={SECTION_SUMMARIES[name]}
-                    badge={name === "Culvert" ? "Beta" : undefined}
+                    badge={SECTION_BADGES[name]}
                     active={active}
                     storageKey={name === "Admin access" ? "settings-section-security" : undefined}
                     searchKey={name}
