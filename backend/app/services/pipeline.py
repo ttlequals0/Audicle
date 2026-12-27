@@ -197,6 +197,8 @@ class _Watchdog:
 # parameter because the beat sites (``_set_stage``, ``_set_progress``, the TTS
 # regen loop) sit several frames deep behind call signatures that have no
 # business carrying it.
+# Pre-normalize chunk text for the secs_per_input_char log field (set by _run_stages).
+_source_chunks_ctx: ContextVar[list[str] | None] = ContextVar("pipeline_source_chunks", default=None)
 _watchdog_ctx: ContextVar[_Watchdog | None] = ContextVar("pipeline_watchdog", default=None)
 
 
@@ -511,6 +513,7 @@ async def _run_stages(
             job.id,
             settings,
         )
+        _source_chunks_ctx.set(chunks)
         chunk_results = await _run_stage(
             "tts",
             lambda: _stage_tts(job, narrations, settings),
@@ -1436,6 +1439,7 @@ async def _generate_chunk_quality_checked(
     pitch_tracker: audio_analysis.PitchTracker | None = None,
     model_confirmed: bool = True,
     base_max_chars: int | None = None,
+    source_text: str | None = None,
 ) -> tuple[tts.GenerateResult, int]:
     """Synthesize one chunk, then (if enabled) check the audio and regenerate it
     when it came back degraded. Returns ``(result, attempts_used)`` so the
@@ -1586,7 +1590,9 @@ async def _generate_chunk_quality_checked(
         verdict = None
         if audio_enabled:
             try:
-                verdict = audio_analysis.analyze_wav_path(result.wav_path, word_count, settings)
+                verdict = audio_analysis.analyze_wav_path(
+                    result.wav_path, word_count, settings, text=text
+                )
             except audio.AudioError as exc:
                 logger.warning(
                     "Chunk audio analysis failed; passing chunk through",
@@ -1702,6 +1708,14 @@ async def _generate_chunk_quality_checked(
                 worst_window_zcr=verdict.metrics.worst_window_zcr,
                 median_f0_hz=verdict.metrics.median_f0_hz,
                 pitch_deviation_semitones=pitch_dev,
+                clipped_fraction=verdict.metrics.clipped_fraction,
+                repeat_max_similarity=verdict.metrics.repeat_max_similarity,
+                repeat_window_count=verdict.metrics.repeat_window_count,
+                expected_secs_punct=verdict.metrics.expected_secs_punct,
+                duration_ratio_punct=verdict.metrics.duration_ratio_punct,
+                secs_per_input_char=(
+                    result.duration_secs / len(source_text) if source_text else None
+                ),
             )
         logger.warning("Bad chunk audio detected", extra=log_extra)
 
@@ -1742,7 +1756,9 @@ async def _generate_chunk_quality_checked(
 
 
 async def _stage_tts(
-    job: jobs.Job, chunks: list[str], settings: Settings
+    job: jobs.Job,
+    chunks: list[str],
+    settings: Settings,
 ) -> list[tts.GenerateResult]:
     """For each chunk, POST to the wrapper with client-side retry on
     transient failures. Returns the list of GenerateResult so the audio
@@ -1800,6 +1816,9 @@ async def _stage_tts(
 
     results: list[tts.GenerateResult] = []
     total = len(chunks)
+    source_chunks = _source_chunks_ctx.get()
+    if source_chunks is not None and len(source_chunks) != total:
+        source_chunks = None
     pitch_tracker = (
         audio_analysis.PitchTracker(settings) if settings.AUDIO_ANALYSIS_ENABLED else None
     )
@@ -1816,7 +1835,15 @@ async def _stage_tts(
         _raise_if_cancelled(job.id, settings)
         chunk_started = time.monotonic()
         result, attempts = await _generate_chunk_quality_checked(
-            job, text, index, settings, target_slot, pitch_tracker, model_confirmed, base_max_chars
+            job,
+            text,
+            index,
+            settings,
+            target_slot,
+            pitch_tracker,
+            model_confirmed,
+            base_max_chars,
+            **({"source_text": source_chunks[index]} if source_chunks else {}),
         )
         synth_ms = int((time.monotonic() - chunk_started) * 1000)
         results.append(result)
