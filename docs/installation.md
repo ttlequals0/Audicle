@@ -75,7 +75,7 @@ If you set `FORWARDED_ALLOW_IPS` for uvicorn, list IPv4 proxies in mapped form t
 
 ## File permissions
 
-The app and TTS wrapper run as uid 1000. The renderer starts with limited privileges to configure its firewall, then drops to uid 1000. If you bind-mount host directories (or set `user:` in compose), make them writable by uid 1000 so the app can write the database and media and seed the default prompt and corrections:
+The app and TTS wrapper run as uid 1000. The renderer starts with limited privileges to configure its firewall, then drops to uid 1000. If you bind-mount host directories (or set `user:` in compose), make them writable by uid 1000. The app writes the database and media there and seeds the default prompt and corrections:
 
 ```bash
 chown -R 1000:1000 ./data ./backend/app/prompts ./backend/app/corrections ./backend/app/reference
@@ -85,7 +85,7 @@ When upgrading from a TTS image that ran as root, stop the stack and run `sudo c
 
 ## First-run model download
 
-The first run downloads about 2 GB of model weights, which persist on the `./data` volume under `hf_cache/` and `tts_home/` (the wrapper sets `HF_HOME`/`TTS_HOME` there), so restarts load from disk.
+The first run downloads about 2 GB of model weights. They persist on the `./data` volume under `hf_cache/` and `tts_home/` (the wrapper sets `HF_HOME`/`TTS_HOME` there), so restarts load from disk.
 
 ## CPU-only deployment
 
