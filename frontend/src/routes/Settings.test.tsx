@@ -88,6 +88,29 @@ afterEach(() => {
 });
 
 describe("SettingsRoute saves", () => {
+  it("never sends CULVERT keys through the generic settings form", async () => {
+    const user = userEvent.setup();
+    const withCulvert = {
+      ...settings,
+      allowlist: [settingKey, "CULVERT_ENABLED", "CULVERT_SERVER_URL"],
+      values: { CULVERT_ENABLED: "true", CULVERT_SERVER_URL: "https://relay.example.com" },
+    };
+    const base = apiMock.getMockImplementation()!;
+    apiMock.mockImplementation((path: string, options?: RequestInit) =>
+      path === "/api/v1/settings" ? Promise.resolve(withCulvert) : base(path, options)
+    );
+    renderSettings();
+    fireEvent.change(await screen.findByLabelText("LLM timeout (seconds)"), { target: { value: "75" } });
+    await user.click(screen.getByRole("button", { name: "Save settings" }));
+    await waitFor(() =>
+      expect(apiMock).toHaveBeenCalledWith("/api/v1/settings", expect.objectContaining({ method: "PUT" }))
+    );
+    const put = apiMock.mock.calls.find(([, o]) => (o as RequestInit | undefined)?.method === "PUT")!;
+    const body = JSON.parse((put[1] as { body: string }).body);
+    expect(Object.keys(body).some((k) => k.startsWith("CULVERT_"))).toBe(false);
+    expect(body.LLM_TIMEOUT_SECONDS).toBeDefined();
+  });
+
   it("shows an error instead of treating an empty numeric setting as saved", async () => {
     const user = userEvent.setup();
     renderSettings();

@@ -16,6 +16,7 @@ import { useAuth } from "../lib/auth";
 import { useHealthLive } from "../lib/useHealthLive";
 import { useUnsavedChanges } from "../lib/useUnsavedChanges";
 import CollapsibleSection from "../components/CollapsibleSection";
+import CulvertSettings from "../components/CulvertSettings";
 import FeedRulesWidget from "../components/FeedRulesSettings";
 import FeedsWidget from "../components/FeedsSettings";
 import { SettingsSearchContext } from "../components/SettingsSearchContext";
@@ -247,6 +248,7 @@ const STANDALONE_SECTIONS = [
   "Admin access",
   "System info",
   "Sidecar settings",
+  "Culvert",
 ];
 
 // Settings arranged by the question an operator is answering, not by which
@@ -293,7 +295,7 @@ const CATEGORIES: { name: string; description: string; entries: string[] }[] = [
     // what a self-hoster already calls these.
     name: "Services",
     description: "AI providers, connections and integrations",
-    entries: ["LLM", "Connections", "Timeouts", "Webhooks", "Sidecar settings"],
+    entries: ["LLM", "Connections", "Timeouts", "Webhooks", "Sidecar settings", "Culvert"],
   },
   {
     // Running the app itself. Small on purpose: anything that belongs to a
@@ -331,6 +333,7 @@ const SECTION_SUMMARIES: Record<string, string> = {
   Timeouts: "Set request time limits for upstream services.",
   Webhooks: "Send episode notifications to another service.",
   "Sidecar settings": "Configure the browser renderer and speech wrapper.",
+  Culvert: "Reach your feeds from anywhere through a relay, with no open port.",
   "Job timeouts": "Set limits for stalled jobs and total processing time.",
   Operations: "Set how often the worker checks the queue.",
   Logging: "Choose the log level and output format.",
@@ -462,6 +465,7 @@ const SIDECAR_LABELS: Record<string, string> = {
 
 const WIDGET_SEARCH_TERMS: Record<string, string[]> = {
   "Sidecar settings": SIDECAR_GROUPS.flatMap(group => [group.title, ...group.keys, ...group.keys.map(key => SIDECAR_LABELS[key])]),
+  Culvert: ["relay", "remote feed", "remote URL", "public address", "tunnel", "CULVERT_ENABLED", "CULVERT_SERVER_URL", "relay server"],
   "Site overrides": ["domain", "default strategy", "teaser threshold", "proxy template", "cookie jar", "subscriber login", "test URL"],
   Voices: ["reference voice slots", "audition sample text", "upload", "replace", "rename"],
   "End chime": ["CHIME_ENABLED", "upload clip", "preview"],
@@ -555,7 +559,7 @@ const MASKED_KEYS = new Set([
   "WHISPER_API_KEY",
 ]);
 // Allowlisted so the backend overlay reads them, but written only through the
-// feeds API (the Feeds widget). Keep them out of the generic form's draft so
+// feeds API (the Feeds widget) or the Culvert API. Keep them out of the generic form's draft so
 // "save all" never PUTs them; PUT /settings only keeps them as aliases for the default feed.
 const ENDPOINT_MANAGED_KEYS = new Set([
   "FEED_TITLE",
@@ -569,6 +573,8 @@ const ENDPOINT_MANAGED_KEYS = new Set([
   "FEED_AUTH_ENABLED",
   "FEED_AUTH_KEY",
   "RETENTION_DAYS",
+  "CULVERT_ENABLED",
+  "CULVERT_SERVER_URL",
 ]);
 const PROVIDER_OPTIONS = ["openai-compatible", "anthropic", "openrouter", "ollama"];
 // Keep in sync with the EXTRACTION_ENGINE Literal in backend/app/config.py. The
@@ -935,6 +941,7 @@ export default function SettingsRoute() {
       <SecuritySection passwordSet={authStatus.password_set} onChanged={refreshAuth} />
     ) : null,
     "Sidecar settings": <SidecarSettingsWidget />,
+    Culvert: <CulvertSettings />,
     "System info": (
       <>
         <ReadOnlyRow label="Version" value={healthQ.data?.version ?? "loading"} />

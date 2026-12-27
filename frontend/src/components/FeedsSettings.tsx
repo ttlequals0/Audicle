@@ -1,6 +1,7 @@
 import { ReactNode, useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, Feed, FeedAuthStatus, FeedPatch } from "../lib/api";
+import { useCulvert } from "../lib/culvert";
 import { feedAuthKey, useFeeds, useInvalidateFeedData } from "../lib/feeds";
 import { useCopy } from "../lib/useCopy";
 import { useUnsavedChanges } from "../lib/useUnsavedChanges";
@@ -429,7 +430,7 @@ function FeedUrlRow({ feed }: { feed: Feed }) {
       <span className="text-xs text-mute flex-1 min-w-0 truncate" title={feed.feed_url}>
         {feed.feed_url}
       </span>
-      <FeedUrlActions title={feed.title} url={feed.feed_url} />
+      <FeedUrlActions title={feed.title} url={feed.feed_url} remoteUrl={feed.remote_feed_url} />
     </div>
   );
 }
@@ -439,11 +440,12 @@ function FeedAccess({ feed }: { feed: Feed }) {
   const qc = useQueryClient();
   const invalidate = useInvalidateFeedData();
   const base = `/api/v1/feeds/${feed.id}/auth`;
+  const culvertOn = useCulvert().data?.enabled === true;
   // The key and URL only exist while access is on, so an open feed costs no request.
   const authQ = useQuery({
     queryKey: feedAuthKey(feed.id),
     queryFn: () => api<FeedAuthStatus>(base),
-    enabled: feed.auth_enabled,
+    enabled: feed.auth_enabled || culvertOn,
   });
   const urlCopy = useCopy();
   const keyCopy = useCopy();
@@ -473,7 +475,7 @@ function FeedAccess({ feed }: { feed: Feed }) {
   };
   const data = authQ.data;
   // The route's answer wins until the feed list refetches.
-  const enabled = data?.enabled ?? feed.auth_enabled;
+  const enabled = culvertOn || (data?.enabled ?? feed.auth_enabled);
   const copyFailed: Msg | null =
     urlCopy.failed || keyCopy.failed
       ? { ok: false, text: "Copy failed. Select the field and copy manually." }
@@ -492,13 +494,16 @@ function FeedAccess({ feed }: { feed: Feed }) {
           id={`fe-${feed.id}-auth`}
           label={`Require a key for ${feed.title}`}
           checked={enabled}
-          disabled={authQ.isLoading || toggleM.isPending}
+          disabled={culvertOn || authQ.isLoading || toggleM.isPending}
           onChange={(on) => {
             status.clear();
             toggleM.mutate(on);
           }}
         />
       </div>
+      {culvertOn && (
+        <p className="text-sm text-mute">Culvert is on, so every feed requires a key.</p>
+      )}
       {enabled && (
         <p className="text-sm text-danger">
           Subscribe again using the URL below. Apps with the old URL cannot reach the feed.

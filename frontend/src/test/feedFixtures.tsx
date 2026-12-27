@@ -21,6 +21,7 @@ export const feedRow = (id: string, title: string, over: Partial<Feed> = {}): Fe
   inherited: [],
   episode_count: 0,
   feed_url: `https://feeds.test/${id}.xml`,
+  remote_feed_url: null,
   created_at: "2026-01-01T00:00:00Z",
   ...over,
 });
