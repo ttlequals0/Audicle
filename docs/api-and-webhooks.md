@@ -25,8 +25,8 @@ Send `null` for an individual setting to reset it. The app stores desired values
 | Episodes | `GET /episodes?page=&per_page=&q=&feed=` (paginated, `X-Total-Count` header carries the filtered total; `q` matches title, source URL, and uploaded filename), `PATCH /episodes/{id}` (move to another feed), `DELETE /episodes/{id}`, `POST /episodes/{id}/chapters` |
 | Feed | `GET/POST /feed-auth`, `POST /feed-auth/regenerate`, `POST /feed/recreate?confirm=true` (GUID reset for the default feed; every subscriber of it re-downloads; returns `podcast_guid` and `guid_epoch`). See [Feeds and feed rules](#feeds-and-feed-rules) for the per-feed routes |
 | Feeds | `GET/POST /feeds`, `GET/PATCH/DELETE /feeds/{id}`, `POST /feeds/{id}/recreate`, `GET/PUT /feeds/{id}/auth`, `POST /feeds/{id}/auth/regenerate`, `POST/DELETE /feeds/{id}/artwork`, `GET/PUT /feed-rules` |
-| Culvert | `GET/PUT /culvert` (`enabled`, `server_url`, `confirm`; a server change with an existing address returns 409 without `confirm: true`), `POST /culvert/rotate`, `POST /culvert/reset?confirm=true`. See [Culvert](culvert.md). `GET /feeds` returns `remote_feed_url`, null while Culvert is off |
-| Settings | `GET/PUT /settings` (the runtime allowlist), `GET/PUT /settings/sidecars`, `GET /settings/ocr/languages`, `GET/PUT/DELETE /prompt?kind=` (`cleanup`, `summary`, `pronunciation`, `chapters`), `/corrections` (GET, PUT, DELETE, plus `/seed`, `/lookup`, `/export`), `GET/PUT /source-fallbacks`, `POST /source-fallbacks/test` |
+| Culvert | `GET/PUT /culvert` (`enabled`, `server_url`, `confirm`; a server change with an existing address returns 409 without `confirm: true` and `details.code` `relay_address_exists`), `POST /culvert/rotate`, `POST /culvert/reset?confirm=true`. See [Culvert](culvert.md). `GET /feeds` returns `remote_feed_url`, null while Culvert is off |
+| Settings | `GET/PUT /settings` (the runtime allowlist), `GET/PUT /settings/sidecars`, `GET /settings/ocr/languages`, `GET/PUT/DELETE /prompt?kind=` (`cleanup`, `summary`, `pronunciation`, `chapters`), `/corrections` (GET, PUT, DELETE, plus `/seed`, `/lookup`, `/export`), `GET/PUT /source-fallbacks`, `POST /source-fallbacks/test` (see [Site override rules](#site-override-rules)) |
 | Voice | `/reference/slots` (list, upload, delete, rename, preview, audition), `/chime` (GET, POST, DELETE, `/preview`), `GET /tts/models` |
 | LLM | `GET /llm/models`, `POST /llm/models/refresh`, `POST /llm/test` |
 | Ops | `POST /purge?confirm=true&older_than_days=N` (default `0` wipes every episode; returns the removed ids), `POST /webhooks/test` |
@@ -260,6 +260,18 @@ Submitting the same URL to the same feed keeps the existing behaviour: 409 unles
 ### Existing routes
 
 `POST /feed/recreate`, `GET/POST /feed-auth`, `POST /feed-auth/regenerate` and the `FEED_*`, `FEED_AUTH_*` and `RETENTION_DAYS` keys on `PUT /settings` keep working. They act on the default feed, so existing scripts need no change. `GET /settings` reports the default feed's values for those keys. `POST /purge` still covers every feed.
+
+## Site override rules
+
+`GET /source-fallbacks` returns `default_proxy`, `min_chars` and the `rules`. `PUT` replaces them. Each rule has `id`, `host`, `proxy`, `custom_template`, `cookies` and `cookies_unreadable`.
+
+- `id` is a short hex string the server assigns when a rule is saved without one. It stays with the rule across saves, and no two rules in a config share one. Send it back on every save of an existing rule. Rules saved before ids existed get one on the first `GET`.
+- `cookies` is never returned in clear. It is the mask `********` when a jar is stored, otherwise an empty string. In a request, the mask, `null` or leaving the field out means unchanged, an empty string deletes the jar, and any other value is a new jar and needs an encryption key (`409` without one).
+- An unchanged jar stays with the stored rule that has the same `id`, even when rules are removed or reordered. It also stays with that rule's host. If the host differs from the stored one, the save returns `400` and stores nothing: send the cookies again, or an empty string. A host change with a new value or an empty string is fine.
+- A rule that is unchanged and has no `id`, or an `id` that is not stored, takes the one stored rule with its host when exactly one is left. Otherwise the save returns `400` (ambiguous cookie jar: resend the rule with its `id` or with the cookie value) and stores nothing. A rule with no stored host is new and has no jar.
+- `cookies_unreadable` is true only when an encryption key is loaded and cannot open the stored jar. With no key the jar is reported as stored and not flagged.
+
+Errors use `{error, status, details?}`. `details.code` is a stable machine-readable value. `crypto_unavailable` is a `409` for any save that needs an encryption key when none exists. `relay_address_exists` is the `409` from `PUT /culvert` for a server change that would replace an existing address. The `error` text is for people and can change.
 
 ## Webhooks
 
