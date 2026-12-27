@@ -182,4 +182,12 @@ describe("Feed page with one feed", () => {
     await user.click(screen.getAllByRole("button", { name: /Redo actions/ })[0]);
     expect(screen.queryByRole("menuitem", { name: /Move to feed/ })).not.toBeInTheDocument();
   });
+
+  it("shows Local and Remote rows when the feed has a Culvert address", async () => {
+    feedList = [feedRow("f1", "Audicle", { is_default: true, remote_feed_url: "https://relay.test/r/abc/rss/x.xml?key=k" })];
+    renderFeed();
+    expect(await screen.findByRole("button", { name: "QR code for remote Audicle" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Copy local feed URL for Audicle" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Copy feed URL" })).not.toBeInTheDocument();
+  });
 });

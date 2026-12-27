@@ -32,7 +32,7 @@ const culvert = (over: Partial<Culvert> = {}, state: CulvertState = "disabled"):
   identity_exists: false,
   feed_auth_enabled: false,
   remote_base: null,
-  status: { state, lastError: null, lastConnectedAt: null },
+  status: { state, lastError: null, lastConnectedAt: null, addPage: false },
   ...over,
 });
 
@@ -169,7 +169,7 @@ describe("Culvert settings", () => {
 
   it("shows the last error while not connected", async () => {
     current = culvert(
-      { enabled: true, status: { state: "offline", lastError: "http_502", lastConnectedAt: null } },
+      { enabled: true, status: { state: "offline", lastError: "http_502", lastConnectedAt: null, addPage: false } },
       "offline"
     );
     renderWithClient(<CulvertSettings />);

@@ -56,6 +56,8 @@ export default function Feed() {
   const feeds = feedsQ.data ?? [];
   // With one feed the page looks as it always has: no list, no tags, no filter.
   const multiFeed = feeds.length > 1;
+  // A single feed with a Culvert address still needs its Remote row and QR.
+  const remoteFeed = !multiFeed && feeds[0]?.remote_feed_url ? feeds[0] : null;
   // A filtered feed that no longer exists (deleted elsewhere) would show an empty list.
   const feedFilter =
     pickedFeed && feedsQ.data && !feedsQ.data.some((f) => f.id === pickedFeed) ? null : pickedFeed;
@@ -203,6 +205,10 @@ export default function Feed() {
             </li>
           ))}
         </ul>
+      ) : remoteFeed ? (
+        <div className="mb-5">
+          <FeedUrlActions title={remoteFeed.title} url={remoteFeed.feed_url} remoteUrl={remoteFeed.remote_feed_url} />
+        </div>
       ) : (
         <>
           <button
