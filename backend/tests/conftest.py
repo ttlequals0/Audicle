@@ -286,3 +286,14 @@ def culvert_db(env):
     database.run_migrations(env)
     return SettingsDb(lambda: database.connect(database.db_path(env)))
 
+
+_PROXY_VARS = ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy")
+
+
+@pytest.fixture(autouse=True)
+def _culvert_no_proxy(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The Culvert client honours proxy variables; its loopback tests must not go through one."""
+
+    if request.node.path.name.startswith("test_culvert_"):
+        for name in _PROXY_VARS:
+            monkeypatch.delenv(name, raising=False)
