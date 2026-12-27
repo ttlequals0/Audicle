@@ -241,14 +241,23 @@ async def _process_one(settings: Settings) -> bool:
 
 
 async def _start_m4b_build(settings: Settings) -> asyncio.Task[None] | None:
-    """Claim the oldest queued audiobook build and run it in a thread beside the job loop."""
+    """Claim the oldest queued audiobook build and run it as a task beside the job loop."""
 
     with database.connection(settings.DATA_DIR) as conn:
         book_id = m4b.claim_next(conn)
         if book_id is None:
             return None
         effective = runtime_settings.overlay_from_conn(settings, conn)
-    return asyncio.create_task(asyncio.to_thread(m4b.build, effective, book_id))
+    return asyncio.create_task(m4b.build(effective, book_id))
+
+
+def _log_m4b_result(task: asyncio.Task[None] | None) -> None:
+    if task is not None and not task.cancelled() and task.exception() is not None:
+        logger.error(
+            "audiobook build task crashed",
+            exc_info=task.exception(),
+            extra={"event": "m4b_task_crashed"},
+        )
 
 
 async def _maybe_restart_idle_wrapper(settings: Settings) -> None:
@@ -347,6 +356,7 @@ async def run() -> None:
     try:
         while not shutdown.is_set():
             if m4b_task is None or m4b_task.done():
+                _log_m4b_result(m4b_task)
                 try:
                     m4b_task = await _start_m4b_build(settings)
                 except Exception:
@@ -391,6 +401,8 @@ async def run() -> None:
         shutdown.set()
         if m4b_task is not None:
             m4b_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await m4b_task
         log_refresh.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await log_refresh

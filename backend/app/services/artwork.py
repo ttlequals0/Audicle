@@ -139,6 +139,23 @@ async def process_artwork(
     return _render_and_store(data, source_url, episode_id, output_dir, settings)
 
 
+async def fetch_cover_jpeg(url: str, settings: Settings) -> bytes | None:
+    """Download and render a remote cover as JPG bytes through the guarded fetch.
+    Returns None on any failure; never raises."""
+
+    if _validate_scheme(url) is not None:
+        return None
+    try:
+        data = await _download(url, settings)
+        return _decode_and_render(data, settings, pad_square=True).embed_jpg_bytes
+    except Exception as exc:
+        logger.warning(
+            "Cover fetch failed",
+            extra={"event": "cover_fetch_failed", "error_class": type(exc).__name__},
+        )
+        return None
+
+
 def _render_and_store(
     data: bytes,
     source_url: str,

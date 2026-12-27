@@ -176,25 +176,28 @@ def _repeat_scores(frame_rms: np.ndarray, hop_ms: int, floor: float) -> tuple[fl
     step = max(1, round(_REPEAT_HOP_SECS * fps))
     lag_lo = max(1, round(_REPEAT_MIN_LAG_SECS * fps))
     lag_hi = round(_REPEAT_MAX_LAG_SECS * fps)
-    best = 0.0
-    flagged = 0
-    for start in range(0, frame_rms.shape[0] - win + 1, step):
-        seg = frame_rms[start : start + win].astype(np.float64)
-        if seg.mean() < floor:
-            continue
-        seg = seg - seg.mean()
-        score = 0.0
-        if float(seg @ seg) > _EPS:
-            for lag in range(lag_lo, min(lag_hi, win - 2) + 1):
-                a, b = seg[:-lag], seg[lag:]
-                denom = float(np.sqrt((a @ a) * (b @ b)))
-                if denom > _EPS:
-                    score = max(score, float(a @ b) / denom)
-        score = min(1.0, max(0.0, score))
-        best = max(best, score)
-        if score >= _REPEAT_FLAG_SIMILARITY:
-            flagged += 1
-    return best, flagged
+    starts = np.arange(0, frame_rms.shape[0] - win + 1, step)
+    if starts.size == 0:
+        return 0.0, 0
+    segs = frame_rms[starts[:, None] + np.arange(win)].astype(np.float64)
+    segs = segs[segs.mean(axis=1) >= floor]
+    if segs.shape[0] == 0:
+        return 0.0, 0
+    segs = segs - segs.mean(axis=1, keepdims=True)
+    energy = np.sum(segs**2, axis=1)
+    lags = np.arange(lag_lo, min(lag_hi, win - 2) + 1)
+    scores = np.zeros(segs.shape[0])
+    if lags.size:
+        nfft = 1 << int(np.ceil(np.log2(2 * win)))
+        spec = np.fft.rfft(segs, n=nfft, axis=1)
+        ac = np.fft.irfft(spec * np.conj(spec), n=nfft, axis=1)[:, lags]
+        cum = np.concatenate([np.zeros((segs.shape[0], 1)), np.cumsum(segs**2, axis=1)], axis=1)
+        # a = seg[:-lag] and b = seg[lag:], so their energies are a prefix and a suffix sum
+        denom = np.sqrt(cum[:, win - lags] * (cum[:, win : win + 1] - cum[:, lags]))
+        sims = np.where(denom > _EPS, ac / np.where(denom > _EPS, denom, 1.0), 0.0)
+        scores = np.where(energy > _EPS, sims.max(axis=1), 0.0)
+    scores = np.clip(scores, 0.0, 1.0)
+    return float(scores.max()), int((scores >= _REPEAT_FLAG_SIMILARITY).sum())
 
 
 def _punct_pause_secs(text: str) -> float:

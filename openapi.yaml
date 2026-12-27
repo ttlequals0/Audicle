@@ -2869,6 +2869,24 @@ components:
           type: array
           title: Skipped
           default: []
+        m4b_state:
+          type: string
+          enum:
+          - none
+          - queued
+          - building
+          - ready
+          - failed
+          title: M4B State
+          default: none
+        m4b_stale:
+          type: boolean
+          title: M4B Stale
+          default: false
+        m4b_download_available:
+          type: boolean
+          title: M4B Download Available
+          default: false
       type: object
       required:
       - book_id
@@ -3508,22 +3526,27 @@ components:
           - ready
           - failed
           title: State
+          default: none
         stale:
           type: boolean
           title: Stale
           description: Chapters or the bitrate setting changed since the file was
             built.
+          default: false
         chapters_included:
           type: integer
           title: Chapters Included
+          default: 0
         chapters_total:
           type: integer
           title: Chapters Total
+          default: 0
         skipped:
           items:
             $ref: '#/components/schemas/M4bSkipped'
           type: array
           title: Skipped
+          default: []
         size_bytes:
           anyOf:
           - type: integer
@@ -3554,19 +3577,8 @@ components:
           title: Download Available
           description: A good file exists, even when a later build is queued, running
             or failed.
+          default: false
       type: object
-      required:
-      - state
-      - stale
-      - chapters_included
-      - chapters_total
-      - skipped
-      - size_bytes
-      - duration_secs
-      - bitrate_kbps
-      - built_at
-      - error
-      - download_available
       title: M4bStatus
     ModelEntry:
       properties:

@@ -230,6 +230,49 @@ def test_repeat_zero_for_short_audio(env: Path) -> None:
     assert m.repeat_window_count == 0
 
 
+def _repeat_scores_loop(frame_rms: np.ndarray, hop_ms: int, floor: float) -> tuple[float, int]:
+    fps = 1000.0 / hop_ms
+    win = round(audio_analysis._REPEAT_WINDOW_SECS * fps)
+    step = max(1, round(audio_analysis._REPEAT_HOP_SECS * fps))
+    lag_lo = max(1, round(audio_analysis._REPEAT_MIN_LAG_SECS * fps))
+    lag_hi = round(audio_analysis._REPEAT_MAX_LAG_SECS * fps)
+    best, flagged = 0.0, 0
+    for start in range(0, frame_rms.shape[0] - win + 1, step):
+        seg = frame_rms[start : start + win].astype(np.float64)
+        if seg.mean() < floor:
+            continue
+        seg = seg - seg.mean()
+        score = 0.0
+        if float(seg @ seg) > audio_analysis._EPS:
+            for lag in range(lag_lo, min(lag_hi, win - 2) + 1):
+                a, b = seg[:-lag], seg[lag:]
+                denom = float(np.sqrt((a @ a) * (b @ b)))
+                if denom > audio_analysis._EPS:
+                    score = max(score, float(a @ b) / denom)
+        score = min(1.0, max(0.0, score))
+        best = max(best, score)
+        if score >= audio_analysis._REPEAT_FLAG_SIMILARITY:
+            flagged += 1
+    return best, flagged
+
+
+def test_repeat_scores_match_the_per_lag_reference() -> None:
+    rng = np.random.default_rng(7)
+    cases = [
+        rng.uniform(0.05, 1.0, 3000),
+        np.tile(rng.uniform(0.05, 1.0, 50), 60),
+        np.concatenate([np.zeros(400), rng.uniform(0.0, 0.5, 800), np.full(500, 0.2)]),
+        np.zeros(1000),
+        rng.uniform(0.0, 1.0, 100),
+    ]
+    for hop_ms in (10, 20):
+        for rms in cases:
+            got = audio_analysis._repeat_scores(rms, hop_ms, 0.01)
+            want = _repeat_scores_loop(rms, hop_ms, 0.01)
+            assert got[1] == want[1]
+            assert abs(got[0] - want[0]) < 1e-6
+
+
 def test_punctuation_lengthens_expected_duration(env: Path) -> None:
     wave = _speechlike(duration_secs=3.0)
     s = get_settings()

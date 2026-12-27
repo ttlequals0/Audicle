@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import io
 import json
+import os
 import shutil
 import sqlite3
 import subprocess
@@ -13,7 +14,7 @@ from app import worker
 from app.config import get_settings
 from app.core import database
 from app.main import create_app
-from app.services import auth, books, m4b, runtime_settings
+from app.services import artwork, auth, books, m4b, runtime_settings
 from fastapi.testclient import TestClient
 from PIL import Image
 
@@ -25,6 +26,14 @@ pytestmark = pytest.mark.skipif(
 )
 
 PASSWORD = "m4b-test-pass"
+
+
+@pytest.fixture(autouse=True)
+def _no_cover_download(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def none(url: str, settings: object) -> None:
+        return None
+
+    monkeypatch.setattr(artwork, "fetch_cover_jpeg", none)
 
 
 def _mp3(path: Path, secs: float, freq: int = 440) -> Path:
@@ -91,7 +100,8 @@ def _publish(env: Path, book_id: str, idx: int, secs: float, token: str = "t1") 
 def _status(env: Path, book_id: str) -> dict:
     conn = _db(env)
     try:
-        return m4b.status(conn, runtime_settings.overlay_from_conn(get_settings(), conn), book_id)
+        status = m4b.status(conn, runtime_settings.overlay_from_conn(get_settings(), conn), book_id)
+        return status.model_dump()
     finally:
         conn.close()
 
@@ -101,7 +111,7 @@ def _build(env: Path, book_id: str) -> dict:
     m4b.request_build(conn, book_id)
     assert m4b.claim_next(conn) == book_id
     conn.close()
-    m4b.build(get_settings(), book_id)
+    asyncio.run(m4b.build(get_settings(), book_id))
     return _status(env, book_id)
 
 
@@ -307,7 +317,7 @@ def test_failed_rebuild_keeps_last_good_file(env: Path, monkeypatch: pytest.Monk
     runtime_settings.set_value(conn, "M4B_BITRATE_KBPS", 96)
     conn.close()
 
-    def boom(*args: object, **kwargs: object) -> None:
+    async def boom(*args: object, **kwargs: object) -> None:
         raise m4b.FfmpegError(1, "encoder exploded")
 
     monkeypatch.setattr(m4b, "_encode", boom)
@@ -338,7 +348,10 @@ def test_failed_rebuild_keeps_last_good_file(env: Path, monkeypatch: pytest.Monk
 def test_never_built_book_has_no_download(env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     book_id = _make_book(env)
     _publish(env, book_id, 1, 1.0)
-    monkeypatch.setattr(m4b, "_encode", lambda *a, **k: (_ for _ in ()).throw(m4b.FfmpegError(1, "x")))
+    async def boom(*args: object, **kwargs: object) -> None:
+        raise m4b.FfmpegError(1, "x")
+
+    monkeypatch.setattr(m4b, "_encode", boom)
     failed = _build(env, book_id)
     assert failed["state"] == "failed" and failed["download_available"] is False
     with TestClient(create_app()) as client:
@@ -352,3 +365,129 @@ def test_bitrate_bounds_enforced_on_put(env: Path) -> None:
             assert res.status_code == 400
             assert "M4B_BITRATE_KBPS must be" in res.text
         assert client.put("/api/v1/settings", json={"M4B_BITRATE_KBPS": 96}).status_code == 200
+
+
+def test_unreadable_chapter_file_is_not_stale_forever(env: Path) -> None:
+    book_id = _make_book(env)
+    _publish(env, book_id, 1, 1.0)
+    bad = _publish(env, book_id, 2, 1.0)
+    bad.write_bytes(b"not an mp3")
+    gone = _publish(env, book_id, 3, 1.0)
+    gone.unlink()
+    status = _build(env, book_id)
+    assert status["state"] == "ready" and status["chapters_included"] == 1
+    assert {s["reason"] for s in status["skipped"]} == {"audio file unreadable", "audio file missing"}
+    assert status["stale"] is False
+    _publish(env, book_id, 3, 1.0, token="t2")
+    assert _status(env, book_id)["stale"] is True
+
+
+def test_list_and_detail_carry_the_audiobook_summary(env: Path) -> None:
+    book_id = _make_book(env)
+    _publish(env, book_id, 1, 1.0)
+    with TestClient(create_app()) as client:
+        row = client.get("/api/v1/books").json()[0]
+        assert (row["m4b_state"], row["m4b_stale"], row["m4b_download_available"]) == ("none", False, False)
+        _build(env, book_id)
+        row = client.get("/api/v1/books").json()[0]
+        detail = client.get(f"/api/v1/books/{book_id}").json()
+    for body in (row, detail):
+        assert (body["m4b_state"], body["m4b_stale"], body["m4b_download_available"]) == ("ready", False, True)
+
+
+def test_claim_next_is_a_read_when_nothing_is_queued(env: Path) -> None:
+    database.run_migrations(env)
+    conn = _db(env)
+    assert m4b.claim_next(conn) is None
+    conn.close()
+
+
+def test_cancelling_a_build_stops_ffmpeg_and_leaves_the_row_building(
+    env: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    book_id = _make_book(env)
+    _publish(env, book_id, 1, 1.0)
+    conn = _db(env)
+    m4b.request_build(conn, book_id)
+    assert m4b.claim_next(conn) == book_id
+    conn.close()
+    pidfile = env / "ffmpeg.pid"
+    real = m4b.run_ffmpeg
+
+    async def slow(cmd: list[str], timeout: float) -> tuple[int, str]:
+        script = f"echo $$ > {pidfile}; exec sleep 60"
+        return await real(["sh", "-c", script], timeout)
+
+    monkeypatch.setattr(m4b, "run_ffmpeg", slow)
+
+    async def run() -> None:
+        task = asyncio.create_task(m4b.build(get_settings(), book_id))
+        for _ in range(100):
+            if pidfile.exists() and pidfile.read_text().strip():
+                break
+            await asyncio.sleep(0.05)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    asyncio.run(run())
+    pid = int(pidfile.read_text())
+    with pytest.raises(ProcessLookupError):
+        os.kill(pid, 0)
+    out = m4b.m4b_path(get_settings(), book_id)
+    assert not list(out.parent.glob("*.tmp")) and not out.exists()
+    assert _status(env, book_id)["state"] == "building"
+
+
+def test_reaping_a_crashed_build_task_logs_it(caplog: pytest.LogCaptureFixture) -> None:
+    async def crash() -> None:
+        raise RuntimeError("boom")
+
+    async def run() -> asyncio.Task[None]:
+        task = asyncio.create_task(crash())
+        await asyncio.sleep(0)
+        await asyncio.sleep(0)
+        return task
+
+    task = asyncio.run(run())
+    with caplog.at_level("ERROR"):
+        worker._log_m4b_result(task)
+        worker._log_m4b_result(None)
+    assert [r.event for r in caplog.records if hasattr(r, "event")] == ["m4b_task_crashed"]
+
+
+def test_remote_feed_artwork_becomes_the_cover(env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    book_id = _make_book(env)
+    _publish(env, book_id, 1, 1.0)
+    conn = _db(env)
+    default = conn.execute("SELECT id FROM feeds WHERE is_default = 1").fetchone()[0]
+    conn.execute("UPDATE feeds SET artwork_url = ? WHERE id = ?", ("https://example.com/a.jpg", default))
+    conn.close()
+    seen: list[str] = []
+
+    async def fake(url: str, settings: object) -> bytes:
+        seen.append(url)
+        return _jpeg()
+
+    monkeypatch.setattr(artwork, "fetch_cover_jpeg", fake)
+    _build(env, book_id)
+    out = m4b.m4b_path(get_settings(), book_id)
+    streams = _probe(out, "-show_streams")["streams"]
+    assert seen == ["https://example.com/a.jpg"]
+    assert any(s["codec_type"] == "video" for s in streams)
+
+
+def test_failed_cover_fetch_does_not_fail_the_build(env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    book_id = _make_book(env)
+    _publish(env, book_id, 1, 1.0)
+    conn = _db(env)
+    conn.execute("UPDATE feeds SET artwork_url = 'https://example.com/a.jpg' WHERE is_default = 1")
+    conn.close()
+
+    async def none(url: str, settings: object) -> None:
+        return None
+
+    monkeypatch.setattr(artwork, "fetch_cover_jpeg", none)
+    status = _build(env, book_id)
+    assert status["state"] == "ready"
+    assert all(s["codec_type"] != "video" for s in _probe(m4b.m4b_path(get_settings(), book_id), "-show_streams")["streams"])

@@ -44,6 +44,9 @@ const makeBook = (over: Record<string, unknown> = {}) => ({
   created_at: "2026-01-01T00:00:00Z",
   counts: counts({ done: 12, queued: 2, failed: 1 }),
   can_resume: true,
+  m4b_state: "none",
+  m4b_stale: false,
+  m4b_download_available: false,
   chapters: [],
   queued: [],
   skipped: [],
@@ -200,6 +203,19 @@ describe("BooksSection", () => {
     renderSection();
     await screen.findByText("Bad Blood");
     await waitFor(() => expect(booksFetches()).toBeGreaterThanOrEqual(3));
+  });
+
+  it("polls the list while an audiobook builds, and makes one request for the whole list", async () => {
+    settings = fastPoll;
+    books = [
+      makeBook({ counts: counts({ done: 3 }), can_resume: false, m4b_state: "building" }),
+      makeBook({ book_id: "b2", title: "Other", counts: counts({ done: 3 }), can_resume: false }),
+    ];
+    renderSection();
+    await screen.findByText("Other");
+    await waitFor(() => expect(booksFetches()).toBeGreaterThanOrEqual(3));
+    const detailPaths = apiMock.mock.calls.map(([p]) => p).filter((p) => String(p).endsWith("/m4b"));
+    expect(new Set(detailPaths)).toEqual(new Set(["/api/v1/books/b1/m4b"]));
   });
 
   it("reflects open state in aria-expanded and returns focus on close", async () => {

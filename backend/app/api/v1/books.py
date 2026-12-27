@@ -6,7 +6,7 @@ import re
 import sqlite3
 from collections import Counter
 from dataclasses import replace
-from typing import Annotated, Literal
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 from fastapi.responses import FileResponse
@@ -18,6 +18,7 @@ from app.api.v1.jobs import _EPISODE_ID_RE
 from app.config import Settings, get_settings
 from app.core import database
 from app.services import books, feed_revision, feeds, jobs, m4b, runtime_settings, voices
+from app.services.m4b import M4bState, M4bStatus
 
 router = APIRouter(prefix="/books", tags=["books"])
 _STATUSES = ("not_queued", "queued", "processing", "done", "failed", "cancelled", "removed")
@@ -51,28 +52,9 @@ class BookResponse(BaseModel):
     chapters: list[BookChapterOut]
     queued: list[int] = []
     skipped: list[int] = []
-
-
-class M4bSkipped(BaseModel):
-    index: int
-    title: str
-    reason: str
-
-
-class M4bStatus(BaseModel):
-    state: Literal["none", "queued", "building", "ready", "failed"]
-    stale: bool = Field(description="Chapters or the bitrate setting changed since the file was built.")
-    chapters_included: int
-    chapters_total: int
-    skipped: list[M4bSkipped]
-    size_bytes: int | None
-    duration_secs: float | None
-    bitrate_kbps: int | None
-    built_at: str | None
-    error: str | None
-    download_available: bool = Field(
-        description="A good file exists, even when a later build is queued, running or failed."
-    )
+    m4b_state: M4bState = "none"
+    m4b_stale: bool = False
+    m4b_download_available: bool = False
 
 
 class QueueChaptersRequest(BaseModel):
@@ -92,6 +74,7 @@ def _response(
     summary: books.BookSummary,
     chapters: list[BookChapterOut],
     feed: FeedRef | None,
+    export: M4bStatus,
     queued: list[int] | None = None,
     skipped: list[int] | None = None,
 ) -> BookResponse:
@@ -111,6 +94,9 @@ def _response(
         chapters=chapters,
         queued=queued or [],
         skipped=skipped or [],
+        m4b_state=export.state,
+        m4b_stale=export.stale,
+        m4b_download_available=export.download_available,
     )
 
 
@@ -142,7 +128,9 @@ def book_response(
         )
         for c in chapters
     ]
-    return _response(book, summary, outs, ref_by_id(conn, book.feed_id), queued, skipped)
+    effective = runtime_settings.overlay_from_conn(get_settings(), conn)
+    export = m4b.status(conn, effective, book.id)
+    return _response(book, summary, outs, ref_by_id(conn, book.feed_id), export, queued, skipped)
 
 
 def queue_selection(
@@ -178,9 +166,12 @@ async def list_books(conn: Annotated[sqlite3.Connection, Depends(get_conn)]) -> 
     summaries = books.book_summaries(conn)
     empty = books.BookSummary(counts={}, can_resume=False)
     refs = refs_by_id(conn)
+    listed = books.list_books(conn)
+    effective = runtime_settings.overlay_from_conn(get_settings(), conn)
+    exports = m4b.status_many(conn, effective, [b.id for b in listed])
     return [
-        _response(b, summaries.get(b.id, empty), [], refs.get(b.feed_id or ""))
-        for b in books.list_books(conn)
+        _response(b, summaries.get(b.id, empty), [], refs.get(b.feed_id or ""), exports[b.id])
+        for b in listed
     ]
 
 
@@ -219,7 +210,7 @@ async def queue_chapters(
 
 def _m4b_status(conn: sqlite3.Connection, settings: Settings, book_id: str) -> M4bStatus:
     effective = runtime_settings.overlay_from_conn(settings, conn)
-    return M4bStatus(**m4b.status(conn, effective, book_id))
+    return m4b.status(conn, effective, book_id)
 
 
 @router.post(

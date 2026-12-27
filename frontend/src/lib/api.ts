@@ -367,4 +367,7 @@ export interface Book {
   queued: number[];
   skipped: number[];
   feed: FeedRef | null;
+  m4b_state: M4bState;
+  m4b_stale: boolean;
+  m4b_download_available: boolean;
 }

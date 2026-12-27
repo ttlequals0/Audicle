@@ -46,19 +46,28 @@ const built = {
 };
 
 let current = status();
-const statusFetches = () =>
+const detailFetches = () =>
   apiMock.mock.calls.filter(([p, o]) => p === "/api/v1/books/b1/m4b" && !o?.method).length;
 
-function renderIt() {
+const row = (over: Record<string, unknown> = {}) => ({
+  book_id: "b1",
+  title: "Bad Blood",
+  m4b_state: "none",
+  m4b_stale: false,
+  m4b_download_available: false,
+  ...over,
+});
+
+function renderIt(book = row()) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
-      <M4bExport bookId="b1" title="Bad Blood" />
+      <M4bExport book={book as never} />
     </QueryClientProvider>
   );
 }
 
-beforeEach(async () => {
+beforeEach(() => {
   localStorage.clear();
   current = status();
   apiMock.mockImplementation((path: string) => {
@@ -74,18 +83,20 @@ afterEach(() => {
 });
 
 describe("M4bExport", () => {
-  it("offers Build audiobook when nothing is built, with no download", async () => {
+  it("offers Build audiobook when nothing is built, with no download and no detail fetch", async () => {
     renderIt();
     expect(await screen.findByRole("button", { name: /Build audiobook/ })).toBeInTheDocument();
     expect(screen.queryByRole("link")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Rebuild/ })).not.toBeInTheDocument();
+    expect(detailFetches()).toBe(0);
   });
 
   it("build posts through the api client and shows the queued state", async () => {
     const user = userEvent.setup();
     apiMock.mockImplementation((path: string, options?: RequestInit) => {
       if (path === "/api/v1/settings") return Promise.resolve({ values: {}, defaults: {} });
-      return Promise.resolve(options?.method === "POST" ? status({ state: "queued" }) : current);
+      if (options?.method === "POST") current = status({ state: "queued" });
+      return Promise.resolve(current);
     });
     renderIt();
     await user.click(await screen.findByRole("button", { name: /Build audiobook/ }));
@@ -106,28 +117,37 @@ describe("M4bExport", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("book not found");
   });
 
-  it("ready: download link, size, duration and chapters, no rebuild", async () => {
+  it("ready: download link from the list row, no rebuild, details on demand", async () => {
+    const user = userEvent.setup();
     current = status(built);
-    renderIt();
+    renderIt(row({ m4b_state: "ready", m4b_download_available: true }));
     const link = await screen.findByRole("link", { name: /Download audiobook/ });
     expect(link).toHaveAttribute("href", "/api/v1/books/b1/m4b/download");
     expect(link).toHaveAttribute("download");
-    expect(screen.getByText(/50\.3 MB, 2h 30m - 2 of 3 chapters/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Rebuild/ })).not.toBeInTheDocument();
     expect(screen.queryByText(/out of date/)).not.toBeInTheDocument();
+    expect(detailFetches()).toBe(0);
+    await user.click(screen.getByRole("button", { name: /Audiobook details/ }));
+    expect(await screen.findByText(/50\.3 MB, 2h 30m - 2 of 3 chapters/)).toBeInTheDocument();
   });
 
   it("stale: rebuild button and out-of-date note", async () => {
-    current = status({ ...built, stale: true });
-    renderIt();
+    renderIt(row({ m4b_state: "ready", m4b_stale: true, m4b_download_available: true }));
     expect(await screen.findByRole("button", { name: /Rebuild/ })).toBeInTheDocument();
     expect(screen.getByText("This file is out of date.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Download audiobook/ })).toBeInTheDocument();
   });
 
+  it.each(["queued", "building"])("%s with a stale file offers no build action", async (state) => {
+    current = status({ ...built, state, stale: true });
+    renderIt(row({ m4b_state: state, m4b_stale: true, m4b_download_available: true }));
+    await screen.findByRole("link", { name: /Download audiobook/ });
+    expect(screen.queryByRole("button", { name: /Build audiobook|Rebuild/ })).not.toBeInTheDocument();
+  });
+
   it("failed with a previous file: error, rebuild and the download link", async () => {
     current = status({ ...built, state: "failed", error: "encoder exploded" });
-    renderIt();
+    renderIt(row({ m4b_state: "failed", m4b_download_available: true }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Build failed: encoder exploded");
     expect(screen.getByRole("button", { name: /Rebuild/ })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Download audiobook/ })).toBeInTheDocument();
@@ -135,36 +155,37 @@ describe("M4bExport", () => {
 
   it("failed without a file: rebuild but no download", async () => {
     current = status({ state: "failed", error: "no chapter of this book has published audio" });
-    renderIt();
+    renderIt(row({ m4b_state: "failed" }));
     expect(await screen.findByRole("button", { name: /Rebuild/ })).toBeInTheDocument();
     expect(screen.queryByRole("link")).not.toBeInTheDocument();
   });
 
-  it("lists skipped chapters with reasons", async () => {
+  it("lists skipped chapters with reasons when the details are open", async () => {
+    const user = userEvent.setup();
     current = status({
       ...built,
       skipped: [{ index: 3, title: "Chapter 3", reason: "no published audio" }],
     });
-    renderIt();
+    renderIt(row({ m4b_state: "ready", m4b_download_available: true }));
+    await user.click(await screen.findByRole("button", { name: /Audiobook details/ }));
     expect(await screen.findByText("Chapter 3: no published audio")).toBeInTheDocument();
   });
 
-  it.each(["queued", "building"])("polls while %s and stops once ready", async (state) => {
+  it.each(["queued", "building"])("polls the detail while %s and stops once ready", async (state) => {
     current = status(state === "building" ? { ...built, state } : { state });
-    renderIt();
-    await waitFor(() => expect(statusFetches()).toBeGreaterThan(2));
+    renderIt(row({ m4b_state: state }));
+    await waitFor(() => expect(detailFetches()).toBeGreaterThan(2));
     current = status(built);
     await screen.findByText("Ready");
-    const seen = statusFetches();
+    const seen = detailFetches();
     await new Promise((r) => setTimeout(r, 300));
-    expect(statusFetches()).toBeLessThanOrEqual(seen + 1);
+    expect(detailFetches()).toBeLessThanOrEqual(seen + 1);
   });
 
-  it.each(["none", "ready", "failed"])("does not poll while %s", async (state) => {
-    current = status({ state });
-    renderIt();
+  it.each(["none", "ready"])("makes no detail request while %s and closed", async (state) => {
+    renderIt(row({ m4b_state: state }));
     await screen.findByText(/Audiobook:/);
-    await new Promise((r) => setTimeout(r, 300));
-    expect(statusFetches()).toBe(1);
+    await new Promise((r) => setTimeout(r, 200));
+    expect(detailFetches()).toBe(0);
   });
 });
