@@ -210,3 +210,23 @@ def test_feed_access_rejects_bad_input(open_env: Path, body) -> None:
     with _client() as client:
         assert client.put("/api/v1/setup/feed-access", json=body).status_code == 400
         assert client.get(STATE).json()["steps"]["feed_access"] is False
+
+
+def test_open_mode_can_finish_setup_without_a_password(open_env: Path) -> None:
+    with _client() as client:
+        assert client.get("/api/v1/auth/status").json()["setup_complete"] is False
+        done = client.post("/api/v1/setup/complete")
+        assert done.status_code == 200
+        body = done.json()
+        assert body["complete"] is True
+        assert body["password_set"] is False
+        assert client.get(STATE).json()["complete"] is True
+        assert client.get("/api/v1/auth/status").json()["setup_complete"] is True
+
+
+def test_auth_status_setup_complete_follows_the_marker(open_env: Path) -> None:
+    with database.connection(open_env) as conn:
+        auth.set_password(conn, PW)
+    with _client() as client:
+        _login(client)
+        assert client.get("/api/v1/auth/status").json()["setup_complete"] is True

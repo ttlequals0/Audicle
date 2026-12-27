@@ -55,10 +55,10 @@ def _state(request: Request, conn: sqlite3.Connection, base: Settings) -> SetupS
         token_required = decision.access != setup_token.SETUP_NONE
     effective = runtime_settings.overlay_from_conn(base, conn)
     return SetupState(
-        complete=setup.is_complete(conn),
+        complete=setup.is_complete(conn, password_set),
         password_set=password_set,
         token_required=token_required,
-        steps=SetupSteps(**setup.steps(conn, effective)),
+        steps=SetupSteps(**setup.steps(conn, effective, password_set)),
         is_mac_app=base.AUDICLE_MAC_APP,
     )
 

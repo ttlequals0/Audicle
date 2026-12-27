@@ -37,16 +37,33 @@ def _label(origin: tuple[str, str, int | None]) -> str:
     return f"{origin[1]}:{origin[2]}"
 
 
+def _secret_and_env_url(sidecar: Sidecar, settings: Settings) -> tuple[str, str]:
+    if sidecar == "tts_wrapper":
+        return settings.TTS_SERVICE_SECRET.get_secret_value(), get_settings().TTS_URL
+    return settings.RENDER_SERVICE_SECRET.get_secret_value(), get_settings().RENDER_URL
+
+
+def withheld_note(sidecar: Sidecar, settings: Settings, url: str) -> str | None:
+    """Plain-language reason the secret is not sent to ``url`` (hosts only), or None."""
+
+    secret, env_url = _secret_and_env_url(sidecar, settings)
+    if not secret:
+        return None
+    target, configured = _origin(url), _origin(env_url)
+    if target == configured and target[1]:
+        return None
+    return (
+        f"The service secret is not sent because the URL ({_label(target)}) differs "
+        f"from the environment value ({_label(configured)}), so the service will refuse requests."
+    )
+
+
 def headers(sidecar: Sidecar, settings: Settings, url: str) -> dict[str, str]:
     """The auth header for a request to ``url``, or an empty dict when no secret is
     set or ``url`` is not the origin the environment configured for ``sidecar``."""
 
-    if sidecar == "tts_wrapper":
-        secret, env_url = settings.TTS_SERVICE_SECRET, get_settings().TTS_URL
-    else:
-        secret, env_url = settings.RENDER_SERVICE_SECRET, get_settings().RENDER_URL
-    value = secret.get_secret_value()
-    if not value:
+    secret, env_url = _secret_and_env_url(sidecar, settings)
+    if not secret:
         return {}
     target, configured = _origin(url), _origin(env_url)
     if target != configured or not target[1]:
@@ -62,4 +79,4 @@ def headers(sidecar: Sidecar, settings: Settings, url: str) -> dict[str, str]:
                 },
             )
         return {}
-    return {SECRET_HEADER: value}
+    return {SECRET_HEADER: secret}

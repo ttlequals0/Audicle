@@ -18,6 +18,7 @@ function SetupFlow({ state }: { state: SetupState }) {
   const [index, setIndex] = useState(() => firstUndoneIndex(state));
   const headingRef = useRef<HTMLHeadingElement>(null);
   const mounted = useRef(false);
+  const [openMode, setOpenMode] = useState(false);
 
   useEffect(() => {
     if (mounted.current) headingRef.current?.focus();
@@ -26,6 +27,7 @@ function SetupFlow({ state }: { state: SetupState }) {
 
   const last = SETUP_STEP_IDS.length;
   const passwordDone = state.steps.password;
+  const unlocked = passwordDone || (openMode && !state.token_required);
   const go = (i: number) => setIndex(Math.max(0, Math.min(last, i)));
 
   const body: ReactNode =
@@ -33,6 +35,10 @@ function SetupFlow({ state }: { state: SetupState }) {
       <PasswordStep
         passwordSet={passwordDone}
         tokenRequired={state.token_required}
+        onContinueWithout={() => {
+          setOpenMode(true);
+          setIndex(1);
+        }}
         onChanged={() => {
           refresh();
           qc.invalidateQueries({ queryKey: SETUP_STATE_KEY });
@@ -61,7 +67,7 @@ function SetupFlow({ state }: { state: SetupState }) {
                 type="button"
                 className={`btn-ghost ${i === index ? "border-accent" : ""}`}
                 aria-current={i === index ? "step" : undefined}
-                disabled={i !== 0 && !passwordDone}
+                disabled={i !== 0 && !unlocked}
                 onClick={() => go(i)}
               >
                 {i + 1}. {title}
@@ -92,7 +98,7 @@ function SetupFlow({ state }: { state: SetupState }) {
             {state.steps[SETUP_STEP_IDS[index]] ? "Continue" : "Do this later in Settings"}
           </button>
         )}
-        {index === 0 && passwordDone && (
+        {index === 0 && unlocked && (
           <button type="button" className="btn-primary" onClick={() => go(1)}>
             Continue
           </button>

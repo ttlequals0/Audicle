@@ -113,6 +113,18 @@ describe("App setup gate", () => {
     expect(await screen.findByRole("heading", { name: "Home page" })).toBeInTheDocument();
   });
 
+  it("does not fetch setup state once auth status reports setup complete", async () => {
+    apiMock.mockImplementation((path: string) => {
+      if (path === "/api/v1/auth/status") {
+        return Promise.resolve({ password_set: true, authenticated: true, setup_complete: true });
+      }
+      return Promise.resolve({});
+    });
+    renderApp();
+    await screen.findByRole("heading", { name: "Home page" });
+    expect(apiMock).not.toHaveBeenCalledWith("/api/v1/setup/state");
+  });
+
   it("leaves a complete install alone", async () => {
     withSetup({ complete: true, password_set: true, steps: { ...steps, password: true } }, true);
     renderApp();

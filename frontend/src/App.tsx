@@ -64,7 +64,7 @@ function Shell() {
   const healthQ = useHealthLive();
   const qc = useQueryClient();
   const locked = !!status?.password_set && !status.authenticated;
-  const setupQ = useSetupState(!loading && !failed && !locked);
+  const setupQ = useSetupState(!loading && !failed && !locked && !status?.setup_complete);
   // App-wide pull-to-refresh: a no-arg invalidate refetches every active
   // query, so a pull on Home/Feed/Settings refreshes whatever that page shows.
   const refreshAll = useCallback(() => qc.invalidateQueries(), [qc]);

@@ -1,20 +1,13 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, SettingsPayload } from "../../lib/api";
-import { PASSWORD_MANAGER_IGNORE, PROVIDER_OPTIONS, SECRET_INPUT_TYPE } from "../../lib/llmProviders";
+import { PASSWORD_MANAGER_IGNORE, PROVIDER_FIELDS, PROVIDER_OPTIONS, SECRET_INPUT_TYPE } from "../../lib/llmProviders";
 import { SETUP_STATE_KEY } from "../../lib/setup";
 import ModelField from "../ModelField";
 import StatusMessage, { useStatusMessage } from "../StatusMessage";
 
-const KEY_FIELD: Record<string, string | undefined> = {
-  "openai-compatible": "OPENAI_API_KEY",
-  anthropic: "ANTHROPIC_API_KEY",
-  openrouter: "OPENROUTER_API_KEY",
-};
-const BASE_URL_FIELD: Record<string, string | undefined> = {
-  "openai-compatible": "OPENAI_BASE_URL",
-  ollama: "OLLAMA_BASE_URL",
-};
+const fieldEnding = (provider: string, suffix: string) =>
+  [...(PROVIDER_FIELDS[provider] ?? [])].find((k) => k.endsWith(suffix));
 
 export default function AiProviderStep() {
   const qc = useQueryClient();
@@ -29,8 +22,8 @@ export default function AiProviderStep() {
 
   const value = (key: string) => edits[key] ?? saved?.[key] ?? "";
   const provider = value("LLM_PROVIDER") || PROVIDER_OPTIONS[0];
-  const keyField = KEY_FIELD[provider];
-  const baseField = BASE_URL_FIELD[provider];
+  const keyField = fieldEnding(provider, "_API_KEY");
+  const baseField = fieldEnding(provider, "_BASE_URL");
   const set = (key: string, v: string) => {
     setEdits((e) => ({ ...e, [key]: v }));
     status.clear();

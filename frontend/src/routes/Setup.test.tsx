@@ -163,6 +163,23 @@ describe("Setup", () => {
     expect(callsTo("/api/v1/setup/complete")[0][1]).toMatchObject({ method: "POST" });
   });
 
+  it("lets open mode continue without a password and finish", async () => {
+    const user = userEvent.setup();
+    renderSetup();
+    expect(await screen.findByText(/anyone who can reach this app/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /3\. Voice/ })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Continue without a password" }));
+    expect(await screen.findByRole("heading", { name: "AI provider" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /3\. Voice/ })).toBeEnabled();
+  });
+
+  it("hides continue without a password when a token is required", async () => {
+    setState({ token_required: true });
+    renderSetup();
+    await screen.findByLabelText("Setup token");
+    expect(screen.queryByRole("button", { name: "Continue without a password" })).not.toBeInTheDocument();
+  });
+
   it("redirects home when setup is complete", async () => {
     setState({ complete: true, password_set: true, steps: { ...allUndone, password: true } });
     renderSetup();

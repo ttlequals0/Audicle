@@ -161,6 +161,8 @@ export interface AuthStatus {
   password_set: boolean;
   authenticated: boolean;
   csrf_token: string | null;
+  // The setup marker, so the app skips /setup/state once setup is done.
+  setup_complete?: boolean;
 }
 
 export interface LlmModel {
@@ -292,6 +294,8 @@ export interface SidecarSettingsState {
   values: Record<string, unknown>;
   defaults: Record<string, unknown>;
   pending: boolean;
+  // Why the service secret is not sent to this sidecar; null when it is.
+  secret_note: string | null;
 }
 
 export interface SidecarSettingsPayload {

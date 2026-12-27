@@ -28,6 +28,7 @@ from app.services import (
     feed_revision,
     feeds,
     runtime_settings,
+    sidecar_auth,
     sidecar_settings,
     slug,
 )
@@ -98,8 +99,8 @@ async def get_sidecar_settings(
     render_config = await sidecar_settings.fetch_config(effective.RENDER_URL, "render")
     tts_config = await sidecar_settings.fetch_config(effective.TTS_URL, "tts_wrapper")
     return {
-        "render": _sidecar_response(render_config, render_values, "render"),
-        "tts_wrapper": _sidecar_response(tts_config, tts_values, "tts_wrapper"),
+        "render": _sidecar_response(render_config, render_values, "render", effective.RENDER_URL),
+        "tts_wrapper": _sidecar_response(tts_config, tts_values, "tts_wrapper", effective.TTS_URL),
     }
 
 
@@ -151,13 +152,13 @@ async def put_sidecar_settings(
     render_values = sidecar_settings.get_saved(conn, "render")
     tts_values = sidecar_settings.get_saved(conn, "tts_wrapper")
     return {
-        "render": _sidecar_response(render_config, render_values, "render"),
-        "tts_wrapper": _sidecar_response(tts_config, tts_values, "tts_wrapper"),
+        "render": _sidecar_response(render_config, render_values, "render", effective.RENDER_URL),
+        "tts_wrapper": _sidecar_response(tts_config, tts_values, "tts_wrapper", effective.TTS_URL),
     }
 
 
 def _sidecar_response(
-    config: dict[str, Any] | None, saved: dict[str, Any], sidecar: str
+    config: dict[str, Any] | None, saved: dict[str, Any], sidecar: Literal["render", "tts_wrapper"], url: str
 ) -> dict[str, Any]:
     defaults = config.get("defaults", {}) if config else {}
     pending = not sidecar_settings.config_matches_desired(config, sidecar, saved)
@@ -166,6 +167,7 @@ def _sidecar_response(
         "values": saved,
         "defaults": defaults,
         "pending": pending,
+        "secret_note": sidecar_auth.withheld_note(sidecar, get_settings(), url),
     }
 
 

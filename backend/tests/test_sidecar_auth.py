@@ -281,3 +281,20 @@ async def test_redirects_are_not_followed_with_the_header(
         await tts.reload(settings)
     await sidecar_settings.fetch_config(settings.TTS_URL, "tts_wrapper")
     assert {r.url.host for r in seen} == {"wrapper.test"}
+
+
+def test_withheld_note_names_hosts_only(env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.services import sidecar_auth
+
+    settings = _configure(monkeypatch, secrets=True)
+    assert sidecar_auth.withheld_note("tts_wrapper", settings, settings.TTS_URL) is None
+    note = sidecar_auth.withheld_note("tts_wrapper", settings, "http://evil.test:8000")
+    assert note is not None and "evil.test:8000" in note
+    assert SECRET not in note
+
+
+def test_withheld_note_is_none_without_a_secret(env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.services import sidecar_auth
+
+    settings = _configure(monkeypatch, secrets=False)
+    assert sidecar_auth.withheld_note("render", settings, "http://evil.test:9000") is None

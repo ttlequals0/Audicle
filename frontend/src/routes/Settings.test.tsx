@@ -28,6 +28,7 @@ const settings = {
 };
 
 let sidecarOnline = false;
+let secretNote: string | null = null;
 
 function sidecarState(available: boolean) {
   return {
@@ -35,6 +36,7 @@ function sidecarState(available: boolean) {
     values: {},
     defaults: available ? { RENDER_NAV_TIMEOUT_MS: 12000 } : {},
     pending: false,
+    secret_note: secretNote,
   };
 }
 
@@ -58,6 +60,7 @@ function renderSettings(client = createClient(), category = "services") {
 beforeEach(() => {
   localStorage.clear();
   sidecarOnline = false;
+  secretNote = null;
   apiMock.mockImplementation((path: string, options?: RequestInit) => {
     if (options?.method === "PUT" && path === "/api/v1/settings") {
       return Promise.resolve(settings);
@@ -134,6 +137,15 @@ describe("SettingsRoute saves", () => {
 
     expect(await screen.findByText("1 unsaved change")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Save settings" })).toBeEnabled();
+  });
+
+  it("shows why the service secret is not sent", async () => {
+    const user = userEvent.setup();
+    secretNote = "The service secret is not sent because the URL differs.";
+    renderSettings();
+
+    await user.click(await screen.findByRole("button", { name: /sidecar settings/i }));
+    expect(await screen.findAllByText(/service secret is not sent/)).toHaveLength(2);
   });
 
   it("loads sidecar defaults when an offline sidecar becomes available", async () => {

@@ -31,21 +31,24 @@ def set_feed_access(conn: sqlite3.Connection, choice: str) -> None:
     settings_store.set_(conn, FEED_ACCESS_KEY, choice)
 
 
-def is_complete(conn: sqlite3.Connection) -> bool:
-    """Complete when finished explicitly, or when a password predates the setup flow."""
+def is_complete(conn: sqlite3.Connection, password_set: bool | None = None) -> bool:
+    """Complete when finished explicitly (with or without a password), or when a
+    password predates the setup flow."""
 
     if settings_store.get(conn, SETUP_COMPLETED_KEY):
         return True
-    return auth.is_password_set(conn) and not settings_store.get(conn, SETUP_STARTED_KEY)
+    if password_set is None:
+        password_set = auth.is_password_set(conn)
+    return password_set and not settings_store.get(conn, SETUP_STARTED_KEY)
 
 
-def steps(conn: sqlite3.Connection, settings: Settings) -> dict[str, bool]:
+def steps(conn: sqlite3.Connection, settings: Settings, password_set: bool) -> dict[str, bool]:
     """Each flag from live state; ``settings`` is the runtime-overlaid view."""
 
     default_feed = feeds.get_default(conn)
     packaged_title = Settings.model_fields["FEED_TITLE"].default
     return {
-        "password": auth.is_password_set(conn),
+        "password": password_set,
         "ai_provider": llm.is_configured(settings),
         "voice": voices.is_ready(conn, settings),
         # Changed from the packaged title, or an author saved: the operator touched the feed.

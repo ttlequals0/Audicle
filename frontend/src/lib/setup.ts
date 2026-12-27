@@ -20,7 +20,7 @@ export function useSetupState(enabled = true) {
     queryKey: SETUP_STATE_KEY,
     queryFn: () => api<SetupState>("/api/v1/setup/state"),
     enabled,
-    staleTime: 0,
+    staleTime: 30_000,
   });
 }
 

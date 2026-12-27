@@ -2156,6 +2156,11 @@ function SidecarSettingsWidget() {
                 Sidecar is offline. Saved overrides can still be edited for when it returns.
               </p>
             )}
+            {state.secret_note && (
+              <p className="text-danger text-sm" role="alert">
+                {state.secret_note}
+              </p>
+            )}
             {state.pending && (
               <p className="text-danger text-sm" role="status">
                 Saved settings have not reached the sidecar yet.

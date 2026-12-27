@@ -3915,6 +3915,10 @@ components:
           type: boolean
           title: Is Mac App
           default: false
+        setup_complete:
+          type: boolean
+          title: Setup Complete
+          default: false
       additionalProperties: false
       type: object
       required:

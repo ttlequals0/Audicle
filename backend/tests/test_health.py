@@ -232,3 +232,23 @@ async def test_remote_speech_probe_uses_the_client_guard(
     assert await health_mod._probe_remote_speech(base, "k", allow) == expected
     assert len(requests) == sent
     tts_remote._guard_cache.clear()
+
+
+def test_ingestion_reports_withheld_service_secret(env: Path, monkeypatch) -> None:
+    from app.api import health as health_mod
+
+    _stub_probes(monkeypatch)
+    monkeypatch.setenv("TTS_SERVICE_SECRET", "wrapper-s3cret")
+    get_settings.cache_clear()
+    base = get_settings()
+    monkeypatch.setattr(
+        health_mod.runtime_settings,
+        "overlay",
+        lambda _settings: base.model_copy(update={"TTS_URL": "http://evil.test:8000"}),
+    )
+    with _client(env) as client:
+        body = client.get("/health/ingestion").json()
+    note = body["components"]["tts_wrapper"]["secret_note"]
+    assert "evil.test:8000" in note and "environment value" in note
+    assert "wrapper-s3cret" not in note
+    assert body["components"]["render"]["secret_note"] is None

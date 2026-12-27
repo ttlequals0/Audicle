@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { api } from "../../lib/api";
+import { useAuth } from "../../lib/auth";
 import { useFeeds } from "../../lib/feeds";
 import { SETUP_STATE_KEY } from "../../lib/setup";
 import FeedUrlActions from "../FeedUrlActions";
@@ -9,6 +10,7 @@ import StatusMessage, { useStatusMessage } from "../StatusMessage";
 export default function FinishStep() {
   const qc = useQueryClient();
   const navigate = useNavigate();
+  const { refresh } = useAuth();
   const feed = useFeeds().data?.find((f) => f.is_default);
   const status = useStatusMessage();
 
@@ -16,6 +18,7 @@ export default function FinishStep() {
     mutationFn: () => api("/api/v1/setup/complete", { method: "POST" }),
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: SETUP_STATE_KEY });
+      await refresh();
       navigate("/", { replace: true });
     },
     onError: status.fail("Could not finish setup"),

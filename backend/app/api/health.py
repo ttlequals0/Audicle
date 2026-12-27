@@ -171,7 +171,11 @@ async def health_ingestion(request: Request, response: Response) -> dict[str, An
         "app": __version__,
         "python": platform.python_version(),
         "ffmpeg": ffmpeg_version,
-        "tts_wrapper": {**tts_detail, "reachable": _reachable(tts_check)},
+        "tts_wrapper": {
+            **tts_detail,
+            "reachable": _reachable(tts_check),
+            "secret_note": sidecar_auth.withheld_note("tts_wrapper", settings, settings.TTS_URL),
+        },
         "firecrawl": {
             "url": settings.FIRECRAWL_URL,
             "selected": settings.EXTRACTION_ENGINE == "firecrawl",
@@ -187,6 +191,7 @@ async def health_ingestion(request: Request, response: Response) -> dict[str, An
             "url": settings.RENDER_URL or None,
             **render_detail,
             "reachable": _reachable(render_check),
+            "secret_note": sidecar_auth.withheld_note("render", settings, settings.RENDER_URL),
         },
         "tts_remote": {
             "url": remote_tts_url,
