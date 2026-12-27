@@ -2,6 +2,7 @@
 
 State lives in the ``book_m4b`` table (one row per book). The worker claims ``queued``
 rows and runs ``build`` in a thread. Staleness is computed on read, never stored.
+A failed rebuild keeps the last good file and its metadata.
 """
 
 from __future__ import annotations
@@ -102,6 +103,7 @@ def status(conn: sqlite3.Connection, settings: Settings, book_id: str) -> dict[s
         "bitrate_kbps": None,
         "built_at": None,
         "error": None,
+        "download_available": False,
     }
     if row is None:
         return out
@@ -116,7 +118,8 @@ def status(conn: sqlite3.Connection, settings: Settings, book_id: str) -> dict[s
         built_at=row["built_at"],
         error=row["error"],
     )
-    if row["built_at"] and row["state"] != "failed":
+    if row["built_at"]:
+        out["download_available"] = m4b_path(settings, book_id).is_file()
         current = [(s.idx, s.token) for s in sources if s.audio_path]
         out["stale"] = (
             current != _signature(included) or row["bitrate_kbps"] != settings.M4B_BITRATE_KBPS
@@ -124,11 +127,11 @@ def status(conn: sqlite3.Connection, settings: Settings, book_id: str) -> dict[s
     return out
 
 
-def ready_file(conn: sqlite3.Connection, settings: Settings, book_id: str) -> Path | None:
-    """The built file when the row says ready and the file exists."""
+def built_file(conn: sqlite3.Connection, settings: Settings, book_id: str) -> Path | None:
+    """The last good file: kept while a later build is queued, running or failed."""
 
-    row = conn.execute("SELECT state FROM book_m4b WHERE book_id = ?", (book_id,)).fetchone()
-    if row is None or row["state"] != "ready":
+    row = conn.execute("SELECT built_at FROM book_m4b WHERE book_id = ?", (book_id,)).fetchone()
+    if row is None or not row["built_at"]:
         return None
     path = m4b_path(settings, book_id)
     return path if path.is_file() else None
@@ -232,9 +235,7 @@ def build(settings: Settings, book_id: str) -> None:
             )
             with suppress(OSError):
                 tmp_out.unlink()
-            _finish(
-                conn, book_id, state="failed", error=str(exc)[-500:], chapters_json=None, skipped_json=None
-            )
+            _finish(conn, book_id, state="failed", error=str(exc)[-500:])
     finally:
         conn.close()
 

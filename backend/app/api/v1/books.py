@@ -70,6 +70,9 @@ class M4bStatus(BaseModel):
     bitrate_kbps: int | None
     built_at: str | None
     error: str | None
+    download_available: bool = Field(
+        description="A good file exists, even when a later build is queued, running or failed."
+    )
 
 
 class QueueChaptersRequest(BaseModel):
@@ -256,7 +259,7 @@ async def download_m4b(
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> FileResponse:
     book = _get_or_404(conn, book_id)
-    path = m4b.ready_file(conn, settings, book_id)
+    path = m4b.built_file(conn, settings, book_id)
     if path is None:
         raise HTTPException(status_code=404, detail="audiobook not built")
     stem = re.sub(r"[^A-Za-z0-9._ -]+", "", book.title).strip(" .") or "audiobook"

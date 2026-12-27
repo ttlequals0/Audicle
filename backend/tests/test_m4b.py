@@ -294,3 +294,61 @@ def test_worker_starts_queued_build(env: Path) -> None:
 
     asyncio.run(run())
     assert _status(env, book_id)["state"] == "ready"
+
+
+def test_failed_rebuild_keeps_last_good_file(env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    book_id = _make_book(env)
+    _publish(env, book_id, 1, 1.0)
+    first = _build(env, book_id)
+    assert first["state"] == "ready" and first["download_available"] is True
+    out = m4b.m4b_path(get_settings(), book_id)
+    old_bytes = out.read_bytes()
+    conn = _db(env)
+    runtime_settings.set_value(conn, "M4B_BITRATE_KBPS", 96)
+    conn.close()
+
+    def boom(*args: object, **kwargs: object) -> None:
+        raise m4b.FfmpegError(1, "encoder exploded")
+
+    monkeypatch.setattr(m4b, "_encode", boom)
+    failed = _build(env, book_id)
+    assert failed["state"] == "failed"
+    assert "encoder exploded" in failed["error"]
+    assert failed["download_available"] is True and failed["stale"] is True
+    for key in ("size_bytes", "duration_secs", "bitrate_kbps", "built_at", "chapters_included"):
+        assert failed[key] == first[key]
+    assert out.read_bytes() == old_bytes
+    assert not list(out.parent.glob("*.tmp"))
+
+    url = f"/api/v1/books/{book_id}/m4b/download"
+    with TestClient(create_app()) as client:
+        full = client.get(url)
+        part = client.get(url, headers={"Range": "bytes=0-9"})
+        conn = _db(env)
+        m4b.request_build(conn, book_id)
+        conn.close()
+        queued = client.get(f"/api/v1/books/{book_id}/m4b").json()
+        still = client.get(url)
+    assert full.status_code == 200 and full.content == old_bytes
+    assert part.status_code == 206 and part.content == old_bytes[:10]
+    assert queued["state"] == "queued" and queued["download_available"] is True
+    assert still.status_code == 200
+
+
+def test_never_built_book_has_no_download(env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    book_id = _make_book(env)
+    _publish(env, book_id, 1, 1.0)
+    monkeypatch.setattr(m4b, "_encode", lambda *a, **k: (_ for _ in ()).throw(m4b.FfmpegError(1, "x")))
+    failed = _build(env, book_id)
+    assert failed["state"] == "failed" and failed["download_available"] is False
+    with TestClient(create_app()) as client:
+        assert client.get(f"/api/v1/books/{book_id}/m4b/download").status_code == 404
+
+
+def test_bitrate_bounds_enforced_on_put(env: Path) -> None:
+    with TestClient(create_app()) as client:
+        for bad in (15, 321):
+            res = client.put("/api/v1/settings", json={"M4B_BITRATE_KBPS": bad})
+            assert res.status_code == 400
+            assert "M4B_BITRATE_KBPS must be" in res.text
+        assert client.put("/api/v1/settings", json={"M4B_BITRATE_KBPS": 96}).status_code == 200

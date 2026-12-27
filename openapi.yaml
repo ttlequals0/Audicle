@@ -3549,6 +3549,11 @@ components:
           - type: string
           - type: 'null'
           title: Error
+        download_available:
+          type: boolean
+          title: Download Available
+          description: A good file exists, even when a later build is queued, running
+            or failed.
       type: object
       required:
       - state
@@ -3561,6 +3566,7 @@ components:
       - bitrate_kbps
       - built_at
       - error
+      - download_available
       title: M4bStatus
     ModelEntry:
       properties:
