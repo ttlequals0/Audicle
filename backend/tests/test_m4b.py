@@ -13,8 +13,9 @@ import pytest
 from app import worker
 from app.config import get_settings
 from app.core import database
+from app.core.paths import feed_artwork_path
 from app.main import create_app
-from app.services import artwork, auth, books, m4b, runtime_settings
+from app.services import artwork, auth, books, feeds, m4b, runtime_settings
 from fastapi.testclient import TestClient
 from PIL import Image
 
@@ -491,3 +492,81 @@ def test_failed_cover_fetch_does_not_fail_the_build(env: Path, monkeypatch: pyte
     status = _build(env, book_id)
     assert status["state"] == "ready"
     assert all(s["codec_type"] != "video" for s in _probe(m4b.m4b_path(get_settings(), book_id), "-show_streams")["streams"])
+
+
+def _upload_art(env: Path, feed_id: str, version: str = "v1") -> None:
+    path = feed_artwork_path(get_settings(), feed_id, version)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(_jpeg())
+    conn = _db(env)
+    conn.execute("UPDATE feeds SET artwork_version = ? WHERE id = ?", (version, feed_id))
+    conn.close()
+
+
+def _forbid_fetch(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def boom(url: str, settings: object) -> None:
+        raise AssertionError("uploaded artwork must not be fetched")
+
+    monkeypatch.setattr(artwork, "fetch_cover_jpeg", boom)
+
+
+def _has_cover(book_id: str) -> bool:
+    streams = _probe(m4b.m4b_path(get_settings(), book_id), "-show_streams")["streams"]
+    return any(s["codec_type"] == "video" for s in streams)
+
+
+def test_uploaded_feed_artwork_becomes_the_cover(env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    book_id = _make_book(env)
+    _publish(env, book_id, 1, 1.0)
+    conn = _db(env)
+    feed_id = conn.execute("SELECT feed_id FROM books WHERE id = ?", (book_id,)).fetchone()[0]
+    conn.close()
+    _upload_art(env, feed_id)
+    _forbid_fetch(monkeypatch)
+    assert _build(env, book_id)["state"] == "ready"
+    assert _has_cover(book_id)
+
+
+def test_inheriting_feed_uses_default_feed_upload(env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    book_id = _make_book(env)
+    _publish(env, book_id, 1, 1.0)
+    conn = _db(env)
+    default = conn.execute("SELECT id FROM feeds WHERE is_default = 1").fetchone()[0]
+    other = feeds.create(conn, get_settings(), title="Other").id
+    conn.execute("UPDATE books SET feed_id = ? WHERE id = ?", (other, book_id))
+    conn.close()
+    _upload_art(env, default)
+    _forbid_fetch(monkeypatch)
+    assert _build(env, book_id)["state"] == "ready"
+    assert _has_cover(book_id)
+
+
+def test_own_cover_beats_feed_upload(env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    book_id = _make_book(env, cover=True)
+    _publish(env, book_id, 1, 1.0)
+    conn = _db(env)
+    feed_id = conn.execute("SELECT feed_id FROM books WHERE id = ?", (book_id,)).fetchone()[0]
+    conn.close()
+    _upload_art(env, feed_id)
+    seen: list[object] = []
+    real = m4b._cover_for
+
+    async def spy(conn, settings, book):
+        seen.append(await real(conn, settings, book))
+        return seen[-1]
+
+    monkeypatch.setattr(m4b, "_cover_for", spy)
+    _build(env, book_id)
+    assert seen[0] == books.cover_file(get_settings(), book_id)
+
+
+def test_missing_uploaded_file_means_no_cover_and_build_succeeds(env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    book_id = _make_book(env)
+    _publish(env, book_id, 1, 1.0)
+    conn = _db(env)
+    feed_id = conn.execute("SELECT feed_id FROM books WHERE id = ?", (book_id,)).fetchone()[0]
+    conn.execute("UPDATE feeds SET artwork_version = 'gone' WHERE id = ?", (feed_id,))
+    conn.close()
+    _forbid_fetch(monkeypatch)
+    assert _build(env, book_id)["state"] == "ready"
+    assert not _has_cover(book_id)

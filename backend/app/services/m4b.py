@@ -24,7 +24,7 @@ from pydantic import BaseModel, Field
 
 from app.config import Settings
 from app.core import database
-from app.core.paths import book_dir, default_artwork_path
+from app.core.paths import book_dir, default_artwork_path, feed_artwork_path
 from app.services import artwork, books, feeds
 from app.services.audio import FfmpegError, read_mp3_duration, run_ffmpeg
 
@@ -232,10 +232,13 @@ async def _cover_for(conn: sqlite3.Connection, settings: Settings, book: books.B
     feed = feeds.get(conn, book.feed_id) if book.feed_id else None
     if feed is None:
         return None
-    url = feeds.effective(feed, feeds.get_default(conn)).artwork_url
-    if url:
+    art = feeds.resolve_artwork(feed, feeds.get_default(conn))
+    if art.owner is not None:
+        uploaded = feed_artwork_path(settings, art.owner.id, art.owner.artwork_version or "")
+        return uploaded if uploaded.is_file() else None
+    if art.url:
         with suppress(TimeoutError):
-            return await asyncio.wait_for(artwork.fetch_cover_jpeg(url, settings), _COVER_TIMEOUT_SECS)
+            return await asyncio.wait_for(artwork.fetch_cover_jpeg(art.url, settings), _COVER_TIMEOUT_SECS)
         return None
     local = default_artwork_path(settings)
     return local if local.is_file() else None
