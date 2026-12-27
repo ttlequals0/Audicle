@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { keepPreviousData, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { api, apiList, Episode, SettingsPayload } from "../lib/api";
+import { api, apiList, Episode, MoveEpisodeResponse, SettingsPayload } from "../lib/api";
+import { errorMessage, FEEDS_KEY, useFeeds } from "../lib/feeds";
 import { fileExt, formatBytes, formatDateTime, formatEpisodeDuration } from "../lib/format";
 import ActionMenu from "../components/ActionMenu";
 import AudioPlayer from "../components/AudioPlayer";
+import FeedUrlActions from "../components/FeedUrlActions";
+import MoveToFeed from "../components/MoveToFeed";
 
 // Cards are tall (artwork, player, action row), so a page is about a screen of
 // scrolling. The endpoint caps per_page at 500.
@@ -15,6 +18,10 @@ export default function Feed() {
   const [actionMsg, setActionMsg] = useState<string | null>(null);
   const [actionFailed, setActionFailed] = useState(false);
   const [page, setPage] = useState(1);
+  // Feed id the list is filtered to; null shows every feed.
+  const [feedFilter, setFeedFilter] = useState<string | null>(null);
+  const [moveId, setMoveId] = useState<string | null>(null);
+  const [moveError, setMoveError] = useState<string | null>(null);
   // qInput is what the box shows; q is the debounced value the server sees.
   const [qInput, setQInput] = useState("");
   const [q, setQ] = useState("");
@@ -44,6 +51,21 @@ export default function Feed() {
     queryFn: () => api<SettingsPayload>("/api/v1/settings"),
   });
   const feedUrl = settingsQ.data?.feed_url ?? "";
+  const feedsQ = useFeeds();
+  const feeds = feedsQ.data ?? [];
+  // With one feed the page looks as it always has: no list, no tags, no filter.
+  const multiFeed = feeds.length > 1;
+  const activeFeed = feeds.find((f) => f.id === feedFilter) ?? null;
+  const toggleFeed = (id: string) => {
+    setFeedFilter((cur) => (cur === id ? null : id));
+    setPage(1);
+  };
+  // A filtered feed that no longer exists (deleted elsewhere) would show an empty list.
+  useEffect(() => {
+    if (feedFilter && feedsQ.data && !feedsQ.data.some((f) => f.id === feedFilter)) {
+      setFeedFilter(null);
+    }
+  }, [feedsQ.data, feedFilter]);
 
   const onActionError = (verb: string) => (err: unknown) => {
     setActionFailed(true);
@@ -57,11 +79,12 @@ export default function Feed() {
   };
 
   const episodesQ = useQuery({
-    queryKey: ["episodes", page, q],
+    queryKey: ["episodes", page, q, feedFilter],
     queryFn: () =>
       apiList<Episode>(
         `/api/v1/episodes?page=${page}&per_page=${PER_PAGE}` +
-          (q ? `&q=${encodeURIComponent(q)}` : "")
+          (q ? `&q=${encodeURIComponent(q)}` : "") +
+          (feedFilter ? `&feed=${encodeURIComponent(feedFilter)}` : "")
       ),
     // Keep the current page on screen while the next one loads instead of
     // blanking the list on every click.
@@ -108,6 +131,27 @@ export default function Feed() {
     onError: onActionError("chapter regeneration"),
   });
 
+  const moveM = useMutation({
+    mutationFn: ({ id, feed }: { id: string; feed: string }) =>
+      api<MoveEpisodeResponse>(`/api/v1/episodes/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ feed }),
+      }),
+    onSuccess: (r) => {
+      setMoveId(null);
+      setMoveError(null);
+      setActionFailed(false);
+      const n = r.moved_episode_ids.length;
+      setActionMsg(`moved ${n} episode${n === 1 ? "" : "s"} to ${r.feed.title}`);
+      setTimeout(() => setActionMsg(null), 5000);
+      qc.invalidateQueries({ queryKey: ["episodes"] });
+      qc.invalidateQueries({ queryKey: FEEDS_KEY });
+      qc.invalidateQueries({ queryKey: ["jobs"] });
+      qc.invalidateQueries({ queryKey: ["books"] });
+    },
+    onError: (e) => setMoveError(errorMessage(e, "move failed")),
+  });
+
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(feedUrl);
@@ -140,22 +184,50 @@ export default function Feed() {
         <h1 className="text-2xl font-black tracking-tight">Feed</h1>
         <div className="text-xs text-mute">
           {q ? `${total} matching` : `${total} episode${total === 1 ? "" : "s"}`}
+          {activeFeed ? ` in ${activeFeed.title}` : ""}
         </div>
       </div>
 
-      <button
-        className="btn-ghost w-full mb-2 flex items-center justify-center gap-2"
-        onClick={copy}
-        disabled={!feedUrl}
-      >
-        {copied ? "Copied" : "Copy feed URL"}
-      </button>
-      {copyError && <p className="text-danger text-sm mb-2" role="alert">Could not copy the feed URL. Copy it from Settings.</p>}
-      {/* URL is redundant with the copy button on mobile (and gets cut off), so
-          hide it there; show it on wider screens where there's room. */}
-      <p className="text-xs text-mute truncate mb-5 hidden sm:block" title={feedUrl} role={settingsQ.isError ? "alert" : undefined}>
-        {feedUrl || (settingsQ.isError ? "feed URL unavailable" : "loading...")}
-      </p>
+      {multiFeed ? (
+        <ul className="space-y-2 mb-5" aria-label="Feeds">
+          {feeds.map((f) => (
+            <li key={f.id} className="card p-3 flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                className="flex-1 min-w-0 text-left min-h-11 hover:text-accent"
+                aria-pressed={feedFilter === f.id}
+                aria-label={`Show only ${f.title}`}
+                onClick={() => toggleFeed(f.id)}
+              >
+                <span className={`text-sm font-bold truncate block ${feedFilter === f.id ? "text-accent" : ""}`}>
+                  {f.title}
+                </span>
+                <span className="text-xs text-mute">
+                  {f.episode_count} episode{f.episode_count === 1 ? "" : "s"}
+                  {feedFilter === f.id ? " · showing" : ""}
+                </span>
+              </button>
+              <FeedUrlActions title={f.title} url={f.feed_url} />
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <>
+          <button
+            className="btn-ghost w-full mb-2 flex items-center justify-center gap-2"
+            onClick={copy}
+            disabled={!feedUrl}
+          >
+            {copied ? "Copied" : "Copy feed URL"}
+          </button>
+          {copyError && <p className="text-danger text-sm mb-2" role="alert">Could not copy the feed URL. Copy it from Settings.</p>}
+          {/* URL is redundant with the copy button on mobile (and gets cut off), so
+              hide it there; show it on wider screens where there's room. */}
+          <p className="text-xs text-mute truncate mb-5 hidden sm:block" title={feedUrl} role={settingsQ.isError ? "alert" : undefined}>
+            {feedUrl || (settingsQ.isError ? "feed URL unavailable" : "loading...")}
+          </p>
+        </>
+      )}
 
       <div className="search-wrap mb-4">
         <span className="search-icon" aria-hidden="true" />
@@ -194,7 +266,11 @@ export default function Feed() {
       )}
       {episodes.length === 0 && !episodesQ.isLoading && !episodesQ.isError && (
         <p className="text-mute text-sm">
-          {q ? `No episodes match "${q}".` : "No episodes yet."}
+          {q
+            ? `No episodes match "${q}"${activeFeed ? ` in ${activeFeed.title}` : ""}.`
+            : activeFeed
+              ? `No episodes in ${activeFeed.title} yet.`
+              : "No episodes yet."}
         </p>
       )}
 
@@ -223,6 +299,17 @@ export default function Feed() {
                     >
                       {ep.title ?? ep.original_url}
                     </a>
+                  )}
+                  {multiFeed && ep.feed && (
+                    <button
+                      type="button"
+                      className="format-badge normal-case hover:text-fg"
+                      aria-pressed={feedFilter === ep.feed.id}
+                      aria-label={`Feed ${ep.feed.title}: filter by this feed`}
+                      onClick={() => toggleFeed(ep.feed!.id)}
+                    >
+                      {ep.feed.title}
+                    </button>
                   )}
                   <span className="tag tag-done">done</span>
                 </div>
@@ -309,6 +396,18 @@ export default function Feed() {
                     hint: "keeps the existing audio",
                     run: () => chaptersM.mutate(ep.id),
                   },
+                  ...(multiFeed
+                    ? [
+                        {
+                          label: "Move to feed...",
+                          hint: "publish it in another feed",
+                          run: () => {
+                            setMoveError(null);
+                            setMoveId(ep.id);
+                          },
+                        },
+                      ]
+                    : []),
                 ]}
               />
               <button
@@ -322,6 +421,18 @@ export default function Feed() {
                 Delete
               </button>
             </div>
+            {moveId === ep.id && (
+              <MoveToFeed
+                title={ep.title ?? ep.source_filename ?? sourceDomain(ep.original_url)}
+                currentFeedId={ep.feed?.id}
+                feeds={feeds}
+                isChapter={ep.source_type === "upload" && ep.original_url.includes("#chapter=")}
+                pending={moveM.isPending}
+                error={moveError}
+                onMove={(feed) => moveM.mutate({ id: ep.id, feed })}
+                onClose={() => setMoveId(null)}
+              />
+            )}
           </article>
         ))}
       </div>
