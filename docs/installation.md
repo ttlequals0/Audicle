@@ -17,7 +17,7 @@ Open the web UI. On a fresh install you land on the setup page (`/setup`) with f
 2. AI provider. Pick a provider, enter the key or base URL, choose a model and test the connection.
 3. Voice. Upload a reference clip into slot 1, or skip if your speech backend needs none.
 4. Feed. Set the title, author and optional artwork URL of the default feed.
-5. Feed access. Choose your own address or local network only.
+5. Feed access. Choose the Culvert relay, your own address or local network only. The Culvert choice turns Culvert on; see [Culvert](culvert.md).
 
 Every other step can be skipped and finished later in Settings. Progress comes from the server, so a reload resumes at the first step still open. The last screen shows the feed URL with Copy and QR, and Open Audicle ends setup.
 

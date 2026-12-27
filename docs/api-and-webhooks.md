@@ -39,7 +39,7 @@ Send `null` for an individual setting to reset it. The app stores desired values
 
 `GET /setup/state` returns `complete`, `password_set`, `token_required` (whether this caller must send the setup token to set the first password), `steps` (`password`, `ai_provider`, `voice`, `feed`, `feed_access`, each from live state) and `is_mac_app`. It needs no session only while no admin password exists; afterwards it needs a session like every other route. It never returns the token.
 
-`PUT /setup/feed-access` takes `{"choice": "culvert" | "own_address" | "local_only"}` and stores it; it does not change any feed setting. `POST /setup/complete` marks setup finished, with or without a password, and can be repeated. `GET /auth/status` carries `setup_complete`, so the app reads one small value and skips `GET /setup/state` once setup is done. Both need a session and CSRF once a password exists.
+`PUT /setup/feed-access` takes `{"choice": "culvert" | "own_address" | "local_only"}` and stores it; it does not change any feed setting. Choosing `culvert` returns 409 while Culvert is off, so turn it on first with `PUT /culvert`. `POST /setup/complete` marks setup finished, with or without a password, and can be repeated. `GET /auth/status` carries `setup_complete`, so the app reads one small value and skips `GET /setup/state` once setup is done. Both need a session and CSRF once a password exists.
 
 Setting the first password with `PUT /auth/password` while no password exists may need the setup token in the `X-Audicle-Setup-Token` header. Without it the route returns 403; repeated failures from one address return 423. Changing an existing password is unchanged. An install that already had a password before this flow existed reports `complete: true`.
 

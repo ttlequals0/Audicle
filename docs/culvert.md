@@ -18,7 +18,7 @@ With Culvert off, Audicle behaves as before and `remote_feed_url` is empty.
   <img src="screenshots/settings-culvert-desktop.png" alt="Settings, Culvert section, desktop" width="600">
 </p>
 
-1. Open Settings > Services > Culvert.
+1. Open Settings > Services > Culvert. The first-run setup page can also turn it on, through the Culvert relay choice in its feed access step.
 2. Read the notice, then choose Turn on Culvert.
 3. Wait for the status to read Connected. The worker notices the switch within 5 seconds. The public address appears below the status.
 4. In Settings > Publishing > Feeds, or on the Feed page, each feed now has a Local and a Remote URL, each with Copy and QR.
