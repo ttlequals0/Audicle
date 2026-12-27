@@ -130,7 +130,7 @@ async def upload(
                 source_uri=source_uri,
                 chapters=chapters,
                 min_chars=effective.MIN_EXTRACTION_CHARS,
-                feed_id=target.id,
+                feed_id=target.id if feed is not None else None,
             )
         except ValueError as exc:  # BookFormatError or a bad `chapters` selection
             raise HTTPException(status_code=400, detail=str(exc)) from exc
