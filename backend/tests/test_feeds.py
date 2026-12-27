@@ -104,7 +104,7 @@ def test_new_feed_inherits_every_field_from_default(env: Path) -> None:
     resolved = feeds.effective(feed, default)
     for field in feeds.INHERITABLE:
         assert getattr(feed, field) is None
-        assert getattr(resolved, field) == getattr(default, field)
+        assert getattr(resolved, field) == getattr(feeds.effective(default, default), field)
     settings = feeds.as_settings(get_settings(), feed, default)
     assert settings.FEED_TITLE == "Second Show"
     assert default.description == settings.FEED_DESCRIPTION
@@ -126,7 +126,8 @@ def test_override_then_reset_returns_to_inherit(env: Path, field: str) -> None:
 
     reset = feeds.update(conn, feed.id, {field: None})
     assert getattr(reset, field) is None
-    assert getattr(feeds.effective(reset, default), field) == getattr(default, field)
+    resolved_default = feeds.effective(default, default)
+    assert getattr(feeds.effective(reset, default), field) == getattr(resolved_default, field)
 
 
 def test_inherited_value_follows_default_changes(env: Path) -> None:
@@ -758,3 +759,90 @@ def test_feed_auth_routes_act_on_default_feed(env: Path) -> None:
         assert feed_auth.effective_auth(conn, feeds.get(conn, second.id))[0] is True  # inherited
     finally:
         conn.close()
+
+
+# --- environment fallback for the default feed's auth ------------------------
+
+_ENV_KEY = "e" * 64
+
+
+def _env_auth(monkeypatch: pytest.MonkeyPatch, key: str = _ENV_KEY, enabled: str = "true") -> None:
+    monkeypatch.setenv("FEED_AUTH_ENABLED", enabled)
+    monkeypatch.setenv("FEED_AUTH_KEY", key)
+    get_settings.cache_clear()
+
+
+def test_env_auth_applies_to_feed_and_media_with_no_override(
+    env: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _env_auth(monkeypatch)
+    media = media_dir(get_settings())
+    media.mkdir(parents=True, exist_ok=True)
+    (media / "default.jpg").write_bytes(b"\xff\xd8\xffDEFAULT")
+    with _client(env) as client:
+        assert client.get("/rss/test_feed.xml").status_code == 401
+        assert client.get(f"/rss/test_feed.xml?key={_ENV_KEY}").status_code == 200
+        assert client.get("/media/default.jpg").status_code == 401
+        assert client.get(f"/media/default-{_ENV_KEY}.jpg").status_code == 200
+        body = client.get(f"/rss/test_feed.xml?key={_ENV_KEY}").text
+        assert f"key={_ENV_KEY}" in body
+
+
+def test_stored_override_false_beats_env_true(env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _env_auth(monkeypatch)
+    conn = _conn(env)
+    runtime_settings.set_value(conn, "FEED_AUTH_ENABLED", False)
+    conn.close()
+    with _client(env) as client:
+        assert client.get("/rss/test_feed.xml").status_code == 200
+
+
+def test_env_key_change_after_upgrade_takes_effect_without_stored_key(
+    env: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _env_auth(monkeypatch)
+    _conn(env).close()
+    new_key = "f" * 64
+    _env_auth(monkeypatch, new_key)
+    with _client(env) as client:
+        assert client.get(f"/rss/test_feed.xml?key={new_key}").status_code == 200
+        assert client.get(f"/rss/test_feed.xml?key={_ENV_KEY}").status_code == 401
+
+
+def test_stored_key_beats_env_key(env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _env_auth(monkeypatch)
+    conn = _conn(env)
+    stored = "d" * 64
+    runtime_settings.set_value(conn, "FEED_AUTH_KEY", stored)
+    conn.close()
+    with _client(env) as client:
+        assert client.get(f"/rss/test_feed.xml?key={stored}").status_code == 200
+        assert client.get(f"/rss/test_feed.xml?key={_ENV_KEY}").status_code == 401
+
+
+def test_non_default_feed_inherits_env_enabled_with_its_own_key(
+    env: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _env_auth(monkeypatch)
+    conn = _conn(env)
+    second = _second_feed(conn)
+    enabled, key = feed_auth.effective_auth(conn, second)
+    conn.close()
+    assert enabled is True
+    assert key == second.auth_key != _ENV_KEY
+    with _client(env) as client:
+        assert client.get("/rss/second_show.xml").status_code == 401
+        assert client.get(f"/rss/second_show.xml?key={_ENV_KEY}").status_code == 401
+        assert client.get(f"/rss/second_show.xml?key={second.auth_key}").status_code == 200
+
+
+def test_gets_settings_reports_the_same_effective_auth(
+    env: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _env_auth(monkeypatch)
+    conn = _conn(env)
+    stored = runtime_settings.get_all(conn)
+    assert stored["FEED_AUTH_ENABLED"] == "true"
+    assert stored["FEED_AUTH_KEY"] == _ENV_KEY
+    default = feeds.get_default(conn)
+    assert feeds.as_settings(get_settings(), default, default).FEED_AUTH_KEY == _ENV_KEY

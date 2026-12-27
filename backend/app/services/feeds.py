@@ -168,15 +168,32 @@ def list_feeds(conn: sqlite3.Connection) -> list[Feed]:
     return [_row_to_feed(row) for row in rows]
 
 
+def _with_env_auth(default: Feed) -> Feed:
+    """The default feed with its unset auth fields taken from the environment.
+
+    ``auth_enabled`` NULL and ``auth_key`` '' mean "no operator override", so
+    ``FEED_AUTH_ENABLED``/``FEED_AUTH_KEY`` from the environment still apply.
+    This is the one place that fallback is resolved.
+    """
+
+    env = get_settings()
+    return replace(
+        default,
+        auth_enabled=env.FEED_AUTH_ENABLED if default.auth_enabled is None else default.auth_enabled,
+        auth_key=default.auth_key or env.FEED_AUTH_KEY or "",
+    )
+
+
 def effective(feed: Feed, default: Feed) -> Feed:
     """``feed`` with every inherited (NULL) field filled from the default feed."""
 
+    resolved_default = _with_env_auth(default)
     if feed.is_default:
-        return feed
+        return resolved_default
     return replace(
         feed,
         **{
-            field: getattr(default, field)
+            field: getattr(resolved_default, field)
             for field in INHERITABLE
             if getattr(feed, field) is None
         },
@@ -186,12 +203,12 @@ def effective(feed: Feed, default: Feed) -> Feed:
 def as_settings(base: Settings, feed: Feed, default: Feed) -> Settings:
     """``base`` with the feed's effective values as ``FEED_*``/``RETENTION_DAYS``.
 
-    ``FEED_AUTH_KEY`` is the feed's own stored key whether auth is on or off,
-    which is what the fingerprint reads.
+    ``FEED_AUTH_KEY`` is the feed's own key (the default feed's falls back to
+    the environment) whether auth is on or off, which is what the fingerprint reads.
     """
 
     resolved = effective(feed, default)
-    update: dict[str, Any] = {AUTH_KEY_SETTING: feed.auth_key}
+    update: dict[str, Any] = {AUTH_KEY_SETTING: resolved.auth_key}
     for key, column in SETTING_FIELDS.items():
         value = getattr(resolved, column)
         if value is not None:
@@ -264,7 +281,8 @@ def create(conn: sqlite3.Connection, settings: Settings, *, title: str, **fields
 
 def update(conn: sqlite3.Connection, feed_id: str, changes: dict[str, Any]) -> Feed:
     """Apply ``changes``; ``None`` returns a field to inherit (on the default feed,
-    to the environment default, since that feed has nothing to inherit from)."""
+    to the environment default, since that feed has nothing to inherit from;
+    ``auth_enabled`` stays NULL there and is resolved against the environment on read)."""
 
     feed = get(conn, feed_id)
     if feed is None:
@@ -280,7 +298,7 @@ def update(conn: sqlite3.Connection, feed_id: str, changes: dict[str, Any]) -> F
             assignments["title"] = _clean_title(value)
             assignments["slug"] = slug.feed_slug(assignments["title"])
             continue
-        if value is None and feed.is_default:
+        if value is None and feed.is_default and field != "auth_enabled":
             value = getattr(get_settings(), _FIELD_SETTINGS[field])
         assignments[field] = _clean_field(field, value)
     if "slug" in assignments:

@@ -41,16 +41,15 @@ def generate_key() -> str:
 def effective_auth(conn: sqlite3.Connection, feed: Feed) -> tuple[bool, str | None]:
     """Effective ``(enabled, key)`` of ``feed`` for the route guard.
 
-    The key is the feed's own; only the on/off toggle inherits from the default
-    feed. Read per request on the request connection, so a rotation applies with
+    The key is the feed's own (the default feed's falls back to the environment);
+    only the on/off toggle inherits from the default feed. Read per request on the request connection, so a rotation applies with
     no restart.
     """
 
-    enabled = feed.auth_enabled
-    if enabled is None:
-        row = conn.execute("SELECT auth_enabled FROM feeds WHERE is_default = 1").fetchone()
-        enabled = bool(row["auth_enabled"]) if row else False
-    return enabled, (feed.auth_key or None)
+    from app.services import feeds  # feeds imports this module
+
+    resolved = feeds.effective(feed, feeds.get_default(conn))
+    return bool(resolved.auth_enabled), (resolved.auth_key or None)
 
 
 def cache_control(conn: sqlite3.Connection, feed: Feed, public_max_age: int) -> str:

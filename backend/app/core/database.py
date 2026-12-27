@@ -29,6 +29,8 @@ from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import asynccontextmanager, contextmanager, suppress
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 
 from app.services import lexicon
 
@@ -852,7 +854,7 @@ def _m034_feeds(conn: sqlite3.Connection) -> None:
     """Multiple feeds: move the single feed's settings, guid, epoch and revision
     state into a ``feeds`` default row, and tag every episode, job and book with it."""
 
-    from app.config import get_settings
+    from app.config import Settings, get_settings
     from app.services import feeds, runtime_settings, settings_store, slug
 
     conn.execute(
@@ -881,13 +883,44 @@ def _m034_feeds(conn: sqlite3.Connection) -> None:
         "feed_id TEXT NOT NULL REFERENCES feeds(id) ON DELETE CASCADE)"
     )
 
-    # Raw rows, not the bridged runtime_settings.get_all: the feeds table is still empty.
+    # Frozen key list: a later edit to the live constants must not change this migration.
+    feed_keys = (
+        "FEED_TITLE",
+        "FEED_DESCRIPTION",
+        "FEED_AUTHOR",
+        "FEED_EMAIL",
+        "FEED_LANGUAGE",
+        "FEED_CATEGORY",
+        "FEED_EXPLICIT",
+        "FEED_ARTWORK_URL",
+        "FEED_AUTH_ENABLED",
+        "FEED_AUTH_KEY",
+        "RETENTION_DAYS",
+    )
+    # Auth fields with no stored override stay unset so the environment keeps applying.
+    auth_keys = ("FEED_AUTH_ENABLED", "FEED_AUTH_KEY")
+    base = get_settings()
     stored = {
         row["key"]: row["value"]
         for row in conn.execute("SELECT key, value FROM runtime_settings")
-        if row["key"] in runtime_settings.ALLOWED_KEYS
+        if row["key"] in (*feed_keys, "BASE_URL")
     }
-    effective = runtime_settings.validated_overlay(get_settings(), stored)
+
+    def _stored_value(key: str) -> Any:
+        # One bad stored value falls back to the env value for that key only.
+        if key not in stored:
+            return None if key in auth_keys else getattr(base, key)
+        try:
+            coerced = runtime_settings._coerce_for_field(stored[key], Settings.model_fields[key].annotation)
+            return getattr(Settings.model_validate({**base.model_dump(), key: coerced}), key)
+        except ValueError:
+            logger.warning(
+                "Stored feed setting is invalid; using the environment value",
+                extra={"event": "feed_migration_setting_fallback", "key": key},
+            )
+            return None if key in auth_keys else getattr(base, key)
+
+    effective = SimpleNamespace(**{key: _stored_value(key) for key in (*feed_keys, "BASE_URL")})
 
     def _setting(key: str) -> str | None:
         row = conn.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
@@ -920,7 +953,7 @@ def _m034_feeds(conn: sqlite3.Connection) -> None:
             effective.FEED_CATEGORY,
             effective.FEED_ARTWORK_URL,
             int(effective.FEED_EXPLICIT),
-            int(effective.FEED_AUTH_ENABLED),
+            None if effective.FEED_AUTH_ENABLED is None else int(effective.FEED_AUTH_ENABLED),
             effective.FEED_AUTH_KEY or "",
             effective.RETENTION_DAYS,
             guid,
@@ -942,10 +975,9 @@ def _m034_feeds(conn: sqlite3.Connection) -> None:
         "CREATE INDEX IF NOT EXISTS idx_episodes_feed_pub ON episodes(feed_id, pub_date DESC)"
     )
 
-    placeholders = ",".join("?" for _ in runtime_settings.FEED_BACKED_KEYS)
     conn.execute(
-        f"DELETE FROM runtime_settings WHERE key IN ({placeholders})",
-        tuple(runtime_settings.FEED_BACKED_KEYS),
+        f"DELETE FROM runtime_settings WHERE key IN ({','.join('?' for _ in feed_keys)})",
+        feed_keys,
     )
     conn.execute("DELETE FROM settings WHERE key IN ('podcast_guid', 'feed_guid_epoch')")
     conn.execute("DROP TABLE feed_state")

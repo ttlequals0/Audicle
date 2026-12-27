@@ -151,10 +151,64 @@ def test_migration_on_empty_database_seeds_default_feed_from_environment(env: Pa
         feed = conn.execute("SELECT * FROM feeds WHERE is_default = 1").fetchone()
         assert feed["title"] == "Test Feed"
         assert feed["slug"] == "test_feed"
-        assert feed["auth_enabled"] == 0
+        assert feed["auth_enabled"] is None
         assert feed["auth_key"] == ""
         assert feed["retention_days"] == 90
         assert feed["revision"] == 0
         assert feed["podcast_guid"] == settings_store.derive_podcast_guid(get_settings().BASE_URL)
+    finally:
+        conn.close()
+
+
+def _seed_with_extra(env: Path, extra: dict[str, str]) -> None:
+    _seed_033(env)
+    conn = database.connect(database.db_path(env))
+    try:
+        for key, value in extra.items():
+            conn.execute(
+                "INSERT OR REPLACE INTO runtime_settings(key, value) VALUES(?, ?)", (key, value)
+            )
+    finally:
+        conn.close()
+
+
+def test_invalid_unrelated_stored_value_does_not_stop_migration(env: Path) -> None:
+    _seed_with_extra(env, {"MP3_BITRATE": "not-a-number", "UPLOAD_MAX_MB": "-5"})
+    assert database.run_migrations(env) == ["034_feeds"]
+    conn = database.connect(database.db_path(env))
+    try:
+        feed = conn.execute("SELECT * FROM feeds WHERE is_default = 1").fetchone()
+        assert feed["title"] == "Renamed Show"
+        assert feed["retention_days"] == 45
+        kept = {r["key"] for r in conn.execute("SELECT key FROM runtime_settings")}
+        assert {"MP3_BITRATE", "UPLOAD_MAX_MB"} <= kept
+    finally:
+        conn.close()
+
+
+def test_invalid_stored_retention_falls_back_to_env(env: Path, caplog) -> None:
+    _seed_with_extra(env, {"RETENTION_DAYS": "-9"})
+    with caplog.at_level("WARNING", logger="app.core.database"):
+        database.run_migrations(env)
+    conn = database.connect(database.db_path(env))
+    try:
+        feed = conn.execute("SELECT * FROM feeds WHERE is_default = 1").fetchone()
+        assert feed["retention_days"] == get_settings().RETENTION_DAYS
+        assert feed["title"] == "Renamed Show"
+    finally:
+        conn.close()
+    records = [r for r in caplog.records if getattr(r, "event", "") == "feed_migration_setting_fallback"]
+    assert [r.key for r in records] == ["RETENTION_DAYS"]
+    assert "-9" not in caplog.text
+
+
+def test_migration_leaves_auth_unset_without_stored_override(env: Path) -> None:
+    _migrate_to_033(env)
+    database.run_migrations(env)
+    conn = database.connect(database.db_path(env))
+    try:
+        feed = conn.execute("SELECT auth_enabled, auth_key FROM feeds WHERE is_default = 1").fetchone()
+        assert feed["auth_enabled"] is None
+        assert feed["auth_key"] == ""
     finally:
         conn.close()
