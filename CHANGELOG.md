@@ -6,6 +6,23 @@ work lives under `[Unreleased]`.
 
 ## [Unreleased]
 
+### Added
+
+- Multiple feeds (#275). Settings > Publishing > Feeds creates extra feeds, each with its own title and URL, artwork and other metadata, key, retention and `podcast:guid`. A field left unset follows the default feed. Choose a feed when you submit, upload or queue book chapters, or add feed rules that send a source host to a feed. A rule for `example.com` also matches its subdomains, the longest host wins, and rules apply to new submissions only. The Feed page lists every feed with a copy button and a QR code and filters episodes by feed. It can also move an episode, or a whole book, to another feed. The GUID does not change. Deleting a feed deletes its episodes and is refused while it has jobs in flight. The new routes are `/feeds`, `/feeds/{id}`, `/feeds/{id}/recreate`, `/feeds/{id}/auth`, `/feeds/{id}/auth/regenerate`, `/feed-rules` and `PATCH /episodes/{id}`. `POST /submit`, `POST /upload` and the book routes take an optional `feed`, responses carry the feed, and `GET /episodes` takes a `feed` filter.
+- Webhook payloads carry `feed_id`, `feed_slug` and `feed_title`.
+- The iOS shortcut can send a feed. The build script has a third text action for the feed slug; leave it blank to let the server choose. `verify-audicle-api.sh` also checks `GET /feeds` and a submit with `feed`. `Audicle.shortcut` in the repository has to be rebuilt on macOS to pick this up.
+
+### Changed
+
+- Upgrading needs nothing from you. The existing feed becomes the default feed with the same URL, `podcast:guid`, episode GUIDs and key setting, and every episode stays in it. Migration `034_feeds` copies the feed settings into it and drops the old `feed_state` table; the usual pre-migration backup is written first. Rolling back to an earlier release needs that backup.
+- `FEED_TITLE`, `FEED_DESCRIPTION`, `FEED_AUTHOR`, `FEED_EMAIL`, `FEED_LANGUAGE`, `FEED_CATEGORY`, `FEED_EXPLICIT`, `FEED_ARTWORK_URL` and `RETENTION_DAYS` now seed the default feed once, on upgrade or first start. After that the saved feed wins and changing the environment variable has no effect. Existing `.env` files keep working. `FEED_AUTH_ENABLED` and `FEED_AUTH_KEY` stay live for the default feed until you save an on/off setting or a key of your own.
+- `PUT /settings` still accepts the `FEED_*`, `FEED_AUTH_*` and `RETENTION_DAYS` keys and writes them to the default feed. `/feed/recreate`, `/feed-auth` and `/feed-auth/regenerate` act on the default feed.
+- The daily retention sweep runs once per feed with that feed's retention days. A feed with no value of its own uses the default feed's.
+- Every feed has its own key, so one feed's key no longer opens another feed's URLs.
+- Book season numbers still come from one counter shared by all feeds, so a feed can show gaps in its season numbers.
+- Renaming a feed changes its URL. The old URL returns 404, and the feed's `podcast:guid` and episode GUIDs rotate, as before for the single feed.
+- Naming a feed for a URL that already has an episode, or a job in progress, in another feed returns 409. The body names that feed and points to `PATCH /episodes/{id}` to move it. A submit with no feed joins the existing episode's feed.
+
 ## [0.64.6] - 2026-12-12
 
 ### Changed
