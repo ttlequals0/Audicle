@@ -47,7 +47,7 @@ Set `REGISTRATION_EMAIL` (Settings > Content > Extraction, or env) and the rende
 
 Some walls never serve the body to a logged-out request, no matter the IP: every anonymous reader gets the same teaser, so even a fresh FlareSolverr session gets nothing more. If you pay for the site, point the host at the `flaresolverr` or `render` strategy and paste your logged-in session cookies into its cookie jar (`name=value; name2=value2`, copied from your browser). The browser then fetches the article as you. Use `render` for sites behind DataDome, such as wsj.com. FlareSolverr cannot clear DataDome; the render sidecar's browser can. A render rule with cookies goes to it first.
 
-A session cookie is full account access, so use a dedicated login where the site allows one and treat the jar like a password. Audicle holds it with the other secrets, never logs it, and reads it back masked once saved: re-saving the masked value keeps the stored cookies, clearing the field removes them. Needs `FLARESOLVERR_URL` or `RENDER_URL` set, to match the strategy.
+A session cookie is full account access, so use a dedicated login where the site allows one and treat the jar like a password. Audicle stores it encrypted with the other secrets (see [Secret encryption](secret-encryption.md)), never logs it, and reads it back masked once saved: re-saving the masked value keeps the stored cookies, clearing the field removes them. Needs `FLARESOLVERR_URL` or `RENDER_URL` set, to match the strategy. Saving a cookie jar needs an encryption key, and without one the save returns `409`.
 
 ## When it still fails
 

@@ -56,7 +56,7 @@ The podcast as subscribers receive it: [artwork](feeds-and-podcasting.md#episode
 
 ## Services
 
-- **LLM**: the [provider](llm-providers.md), model, keys, and tuning. Saved API keys are stored encrypted and masked when read back; see [Secret encryption](secret-encryption.md).
+- **LLM**: the [provider](llm-providers.md), model, keys, and tuning. Saved API keys are stored encrypted and masked when read back; see [Secret encryption](secret-encryption.md) for what an unreadable secret means after a key change.
 - **Connections**: the URLs of everything the app talks to: Firecrawl, the TTS wrapper, FlareSolverr, the render sidecar, the reader proxy, the wallhop proxy, plus the public base URLs (`BASE_URL`, `UI_BASE_URL`). All live-tunable, so you can point at an external service without an env edit and restart.
 - **Timeouts**: per-request budgets for Firecrawl, the render sidecar, FlareSolverr, the web archive and the webhook. Raise one when an upstream is slow instead of losing the article.
 - **Webhooks**: the notification URL and a test button; see [API and webhooks](api-and-webhooks.md#webhooks).

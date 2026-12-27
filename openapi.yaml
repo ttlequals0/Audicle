@@ -3308,11 +3308,15 @@ components:
         plaintext_secrets:
           type: integer
           title: Plaintext Secrets
+        unreadable_secrets:
+          type: integer
+          title: Unreadable Secrets
       type: object
       required:
       - crypto_ready
       - key_source
       - plaintext_secrets
+      - unreadable_secrets
       title: EncryptionStatus
     EpisodeListItem:
       properties:

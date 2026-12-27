@@ -2,6 +2,8 @@
 
 Audicle encrypts the secrets it keeps in its database. A copy of the database file, or a backup of it, does not give up those secrets without the key. This page covers what is encrypted, where the key comes from, what happens on an existing install, and how to rotate or recover the key.
 
+> **Keep the key.** Losing the passphrase or the `.encryption_key` file loses the stored secrets for good. Setting `AUDICLE_MASTER_PASSPHRASE` on an install that already encrypted with the generated key file does not carry the secrets over: the new passphrase cannot open them, so they read as not set until the key is rotated with the script described in [Moving from the generated key to a passphrase](#moving-from-the-generated-key-to-a-passphrase). `GET /api/v1/settings` reports how many secrets the current key cannot open as `encryption.unreadable_secrets`, and Audicle logs a warning at each start while that count is not zero.
+
 ## What is encrypted
 
 | Secret | Where it is saved |
@@ -9,9 +11,10 @@ Audicle encrypts the secrets it keeps in its database. A copy of the database fi
 | LLM API keys (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY`) | Settings > Services > LLM |
 | `FIRECRAWL_API_KEY`, `READER_API_KEY` | Settings > Services > Connections |
 | `TTS_API_KEY`, `WHISPER_API_KEY` | Settings > Voice > TTS backend |
+| The cookie jar of each per-host source rule | Settings > Site overrides |
 | The Culvert address: route token, instance secret and slug key, plus the pending secret of a rotation in progress | Created when Culvert is turned on |
 
-Each value is stored as `enc:v1:<nonce>:<ciphertext>`. The cipher is AES-256-GCM with a random 12-byte nonce for every write. A value saved as an empty string is not a secret and stays as it is.
+Each value is stored as `enc:v1:<nonce>:<ciphertext>`. The cipher is AES-256-GCM with a random 12-byte nonce for every write. A value saved as an empty string is not a secret and stays as it is. A host rule with no cookie jar is stored as before, so it saves without a key.
 
 ## What is not encrypted
 
@@ -20,7 +23,6 @@ Each value is stored as `enc:v1:<nonce>:<ciphertext>`. The cipher is AES-256-GCM
 | The admin password | Stored as a bcrypt hash. It is checked, never recovered. |
 | The session signing key | Read at start, before encryption is ready, to sign the first session cookie. |
 | Feed keys (`FEED_AUTH_KEY` and each feed's key) | The operator must be able to read them, and they travel in feed URLs. |
-| Cookie jars in host rules | Stored as saved. They are masked in API responses but not encrypted. See [Paywalled articles](paywalls.md#subscriber-paywalls-cookie-jar). |
 | Values in the container environment | They never reach the database. |
 
 ## Where the key comes from
@@ -32,7 +34,14 @@ The encryption key is derived from a passphrase with PBKDF2-HMAC-SHA256 (600,000
 | `AUDICLE_MASTER_PASSPHRASE` | Set in the environment. | The `.env` file or the deployment. It always wins over a generated key. |
 | Generated key | A fresh install with no `AUDICLE_MASTER_PASSPHRASE`, no admin password and no stored secrets. | A file named `.encryption_key` in the data directory, mode `0600`. |
 
-`GET /api/v1/settings` reports three fields under `encryption`. `key_source` is `env`, `generated` or `none`. `crypto_ready` says whether encryption is ready. `plaintext_secrets` counts the secrets still stored as plain text. None of them carries key material.
+`GET /api/v1/settings` reports four fields under `encryption`. None of them carries key material.
+
+| Field | Meaning |
+|---|---|
+| `key_source` | `env`, `generated` or `none`. |
+| `crypto_ready` | Whether a key is available. |
+| `plaintext_secrets` | Secrets still stored as plain text. |
+| `unreadable_secrets` | Encrypted secrets the current key cannot open. It is 0 when no key is available. A non-zero count means the key or the passphrase is not the one that encrypted them. |
 
 The web and worker processes start together. A lock on the data directory makes them agree on one generated key, and an existing key file is never replaced.
 
@@ -40,22 +49,45 @@ The web and worker processes start together. A lock on the data directory makes 
 
 On a fresh install the first start creates the key file. Nothing else is needed, and every secret saved afterward is encrypted.
 
-An existing install that already runs without a passphrase is not changed. No key is generated, and its API keys and Culvert address stay as they are until `AUDICLE_MASTER_PASSPHRASE` is set. Audicle logs a warning at each start while no key is set.
+An existing install that already runs without a passphrase is not changed. No key is generated, and its API keys, cookie jars and Culvert address stay as they are until `AUDICLE_MASTER_PASSPHRASE` is set. Audicle logs a warning at each start while no key is set.
 
-Setting the passphrase and restarting migrates the existing plain-text rows to `enc:v1:` storage. The migration writes a snapshot of the database first, named `podcast.db.backup-pre-secret-migration-<timestamp>`, in the data directory. If the snapshot fails, the migration stops and leaves every row as it was. Each row is checked to decrypt to its original value before it is committed. The migration is safe to repeat, and it does nothing when no plain-text secret is left. The daily backup pruning removes old snapshots with the other migration backups.
+Setting the passphrase and restarting migrates the existing plain-text values to `enc:v1:` storage. The migration writes a snapshot of the database first, named `podcast.db.backup-pre-secret-migration-<timestamp>`, in the data directory. If the snapshot fails, the migration stops and leaves every value as it was. Each value is checked to decrypt to its original before it is committed, and no host rule is dropped. The migration is safe to repeat, and it does nothing when no plain-text secret is left.
+
+## Moving from the generated key to a passphrase
+
+An install that encrypted with the generated key file keeps working as it is. To switch it to a passphrase, rotate the key instead of only setting the variable.
+
+1. Stop the app and the worker.
+2. Make sure `AUDICLE_MASTER_PASSPHRASE` is not set in the shell that runs the script. If it was already added to `.env`, take it out for this one run.
+3. Run the rotation script (see [Rotating the passphrase](#rotating-the-passphrase)). With a generated key it reads the key file as the current key and asks only for the new passphrase, twice.
+4. Set `AUDICLE_MASTER_PASSPHRASE` to the new value and start Audicle.
+
+If the variable was set first and Audicle already started, nothing is lost or rewritten. The affected secrets read as not set, `encryption.unreadable_secrets` is not zero, and the log carries a warning with the count only. Stop the app, remove the variable, and follow the steps above.
+
+## Snapshots and backups hold secrets
+
+Every database snapshot and backup can hold the secrets it was taken with.
+
+- The `podcast.db.backup-pre-secret-migration-<timestamp>` snapshot holds the secrets in plain text, because it is taken before they are encrypted. So does every backup made before encryption was in place, including the usual pre-migration backups, `podcast.db.backup-<timestamp>`.
+- They sit in the data directory next to the database. Audicle writes them with mode `0600`, whatever the mode of the database file.
+- They are pruned with the other backups after `MIGRATION_BACKUP_RETENTION_DAYS` (30 by default).
+- When `plaintext_secrets` is 0 and the app works with the stored keys, the migration is confirmed, and the snapshot and the older backups can be deleted by hand.
+- If a copy of the data directory, a backup or a snapshot left the machine before the migration, treat its secrets as exposed. Replace the API keys at the provider, replace cookie jars by signing in again, and reset the Culvert address.
 
 ## Without a key
 
 With no key, Audicle cannot encrypt, so it refuses to save a secret instead of writing plain text.
 
 - Saving an API key in Settings returns `409` and names `AUDICLE_MASTER_PASSPHRASE`. Other settings in the same request are not saved either. Clearing a key still works.
+- Saving a host rule that carries a cookie jar returns `409` with the same advice. A rule with no cookie jar saves as usual.
 - Turning Culvert on, changing its server and resetting its address return `409` with "Secret encryption must be set up before Culvert can store its address." The Culvert response reports `crypto_ready`.
-- A secret that cannot be decrypted is treated as not set, and the environment value applies. The log names the setting and never the value.
+- A secret that cannot be decrypted is treated as not set, and the environment value applies. A cookie jar that cannot be decrypted reads as no cookies. The log names the setting and never the value.
+- A host rule saved with no cookie jar keeps its stored jar when that jar cannot be decrypted, so a restored key reads it again. Sending a new jar or removing the rule discards it.
 - A Culvert address that cannot be decrypted is reported as unreadable. Audicle never regenerates or clears it. Only an explicit address reset replaces the values.
 
 ## Losing the key
 
-The passphrase or the key file cannot be recovered. Without it the stored secrets are lost for good. Re-enter the API keys in Settings, and reset the Culvert address, which changes every remote URL. Values given through environment variables still work.
+The passphrase or the key file cannot be recovered. Without it the stored secrets are lost for good. Re-enter the API keys and cookie jars in Settings, and reset the Culvert address, which changes every remote URL. Values given through environment variables still work.
 
 - Keep a copy of the passphrase, or of `.encryption_key`, apart from the database.
 - A database backup holds the salt and the encrypted secrets, but not the key. It restores only with the key from the install that made it.
@@ -63,14 +95,16 @@ The passphrase or the key file cannot be recovered. Without it the stored secret
 
 ## Rotating the passphrase
 
-Rotation runs offline. Stop the app and the worker first. They hold a shared lock on the data directory, and the script refuses to run beside them.
+Rotation runs offline. Stop the app and the worker first. They hold a shared lock on the data directory from the start of the process, and the script refuses to run beside them.
 
 ```bash
 docker compose run --rm --no-deps --entrypoint python app scripts/rotate_master_passphrase.py
 ```
 
-The script asks for the current passphrase, unless the install uses a generated key, and for the new one twice. It writes a snapshot named `podcast.db.backup-pre-secret-rotation-<timestamp>` first. It then re-encrypts every value under the new passphrase with a fresh salt in one transaction, and checks each value. Set `AUDICLE_MASTER_PASSPHRASE` to the new value before starting Audicle again.
+The script asks for the current passphrase, unless the install uses a generated key, and for the new one twice. It writes a snapshot named `podcast.db.backup-pre-secret-rotation-<timestamp>` first. It then re-encrypts every value under the new passphrase with a fresh salt in one transaction, and checks each value inside that transaction. Set `AUDICLE_MASTER_PASSPHRASE` to the new value before starting Audicle again.
 
-When the old key was a generated key, the script renames `.encryption_key` to `.encryption_key.retired-<timestamp>` after every value is verified. It is never deleted. Keep it to open backups made before the rotation.
+If the rotation itself fails, the script says the database was left unchanged and prints the error type and message. Once it reports the rotated count, the database holds the new key, and the new passphrase is the only one that opens it.
+
+When the old key was a generated key, the script renames `.encryption_key` to `.encryption_key.retired-<timestamp>` after the rotation. It is never deleted. Keep it to open backups made before the rotation. If the rename fails, the script says so, names the file, and exits with an error although the rotation is done. Move the file aside by hand so it is not taken for the current key.
 
 [< Documentation index](README.md)

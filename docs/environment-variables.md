@@ -2,7 +2,7 @@
 
 Only `BUILD_VERSION` is required in the stock Compose `.env` file. Set it to an existing release tag. Configure the app through Settings or the authenticated API after startup.
 
-Saved settings override legacy environment values, which override code defaults. Existing deployments can keep their environment files. Sending `null` to `PUT /api/v1/settings` removes an override; an empty string is an explicit empty value for text settings. Secrets (the LLM, Firecrawl, reader, TTS and Whisper API keys) are masked in API responses and stored encrypted; see [Secret encryption](secret-encryption.md).
+Saved settings override legacy environment values, which override code defaults. Existing deployments can keep their environment files. Sending `null` to `PUT /api/v1/settings` removes an override; an empty string is an explicit empty value for text settings. Secrets (the LLM, Firecrawl, reader, TTS and Whisper API keys, and the cookie jars of host rules) are masked in API responses and stored encrypted; see [Secret encryption](secret-encryption.md).
 
 Before removing legacy `BASE_URL` or `UI_BASE_URL` values from an environment file, save and verify the desired values in Settings. After the environment values are removed, resetting either setting returns to its code default.
 
@@ -247,7 +247,7 @@ Login protection and cookie policy are runtime settings. Only the signing key an
 | `TRUST_PROXY_HEADERS` | `False` | yes |
 | `TRUSTED_PROXY_HOPS` | `1` | yes |
 
-`AUDICLE_MASTER_PASSPHRASE` unlocks the encrypted store for API keys and the Culvert address. It is optional. A fresh install with no admin password and no stored secrets generates a key file named `.encryption_key` in the data directory instead. When the variable is set, it always wins over that file. Setting it on an install that ran without one encrypts the existing plain-text secrets at the next start, after a database snapshot. Without any key, saving an API key returns `409`. Losing the passphrase or the key file makes the stored secrets unrecoverable, and values given through environment variables still work. See [Secret encryption](secret-encryption.md).
+`AUDICLE_MASTER_PASSPHRASE` unlocks the encrypted store for API keys, cookie jars and the Culvert address. It is optional. A fresh install with no admin password and no stored secrets generates a key file named `.encryption_key` in the data directory instead. When the variable is set, it always wins over that file. Setting it on an install that ran without one encrypts the existing plain-text secrets at the next start, after a database snapshot. Without any key, saving an API key or a cookie jar returns `409`. Setting it on an install that already encrypted with the generated key file makes those secrets unreadable. To fix that, run `scripts/rotate_master_passphrase.py` with the variable unset. `GET /api/v1/settings` counts the affected secrets as `encryption.unreadable_secrets`. Losing the passphrase or the key file makes the stored secrets unrecoverable, and values given through environment variables still work. See [Secret encryption](secret-encryption.md).
 
 ## TTS wrapper settings
 
