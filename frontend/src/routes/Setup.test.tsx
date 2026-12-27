@@ -182,34 +182,6 @@ describe("Setup", () => {
     expect(callsTo("/api/v1/setup/feed-access")).toHaveLength(0);
   });
 
-  it("turns Culvert off before storing another choice", async () => {
-    setState(feedAccessReady);
-    culvertOn = true;
-    const user = userEvent.setup();
-    renderSetup();
-    await screen.findByRole("heading", { name: "Feed access" });
-    await user.click(screen.getByRole("radio", { name: /Local network only/ }));
-    await waitFor(() => expect(apiMock.mock.calls.some((c) => c[0] === "/api/v1/culvert")).toBe(true));
-    await user.click(screen.getByRole("button", { name: "Save choice" }));
-    await waitFor(() => expect(callsTo("/api/v1/setup/feed-access")).toHaveLength(1));
-    const puts = apiMock.mock.calls.filter((c) => c[1]?.method === "PUT").map((c) => [c[0], c[1].body]);
-    expect(puts).toEqual([
-      ["/api/v1/culvert", JSON.stringify({ enabled: false })],
-      ["/api/v1/setup/feed-access", JSON.stringify({ choice: "local_only" })],
-    ]);
-  });
-
-  it("makes no Culvert call when storing another choice while it is off", async () => {
-    setState(feedAccessReady);
-    const user = userEvent.setup();
-    renderSetup();
-    await screen.findByRole("heading", { name: "Feed access" });
-    await user.click(screen.getByRole("radio", { name: /Your own address/ }));
-    await user.click(screen.getByRole("button", { name: "Save choice" }));
-    await waitFor(() => expect(callsTo("/api/v1/setup/feed-access")).toHaveLength(1));
-    expect(apiMock.mock.calls.filter((c) => c[1]?.method === "PUT")).toHaveLength(1);
-  });
-
   it("puts the feed access choice", async () => {
     setState({ password_set: true, steps: { ...allUndone, password: true, ai_provider: true, voice: true, feed: true } });
     const user = userEvent.setup();
@@ -218,6 +190,7 @@ describe("Setup", () => {
     await user.click(screen.getByRole("radio", { name: /Local network only/ }));
     await user.click(screen.getByRole("button", { name: "Save choice" }));
     await waitFor(() => expect(callsTo("/api/v1/setup/feed-access")).toHaveLength(1));
+    expect(apiMock.mock.calls.filter((c) => c[1]?.method === "PUT")).toHaveLength(1);
     expect(callsTo("/api/v1/setup/feed-access")[0][1]).toMatchObject({
       method: "PUT",
       body: JSON.stringify({ choice: "local_only" }),

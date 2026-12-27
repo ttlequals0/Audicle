@@ -37,16 +37,10 @@ export default function FeedAccessStep() {
   const invalidateFeeds = useInvalidateFeedData();
   const culvert = useCulvert({ poll: true }).data;
 
-  const setCulvert = async (enabled: boolean) => {
-    await api<Culvert>(CULVERT_PATH, { method: "PUT", body: JSON.stringify({ enabled }) });
-    qc.invalidateQueries({ queryKey: CULVERT_KEY });
-    invalidateFeeds();
-  };
-
   const saveM = useMutation({
     mutationFn: async (c: Choice) => {
-      if (c === "culvert") await setCulvert(true);
-      else if (culvert?.enabled) await setCulvert(false);
+      if (c === "culvert") await api<Culvert>(CULVERT_PATH, { method: "PUT", body: JSON.stringify({ enabled: true }) });
+      // The server turns Culvert off for the other choices.
       await api("/api/v1/setup/feed-access", { method: "PUT", body: JSON.stringify({ choice: c }) });
       return c;
     },
@@ -56,6 +50,10 @@ export default function FeedAccessStep() {
       qc.invalidateQueries({ queryKey: SETUP_STATE_KEY });
     },
     onError: status.fail("Save failed"),
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: CULVERT_KEY });
+      invalidateFeeds();
+    },
   });
 
   return (
