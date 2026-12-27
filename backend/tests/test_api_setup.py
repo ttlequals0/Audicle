@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 
 import pytest
@@ -7,7 +8,7 @@ from app.config import get_settings
 from app.core import database
 from app.culvert import control
 from app.main import create_app
-from app.services import auth, feeds, runtime_settings, setup, setup_token, voices
+from app.services import auth, feeds, runtime_settings, secrets_crypto, setup, setup_token, voices
 from fastapi.testclient import TestClient
 
 PW = "first-password"
@@ -33,7 +34,15 @@ def _login(client: TestClient) -> dict[str, str]:
 def test_state_is_public_before_a_password_and_shapes_the_response(open_env: Path) -> None:
     with _client() as client:
         body = client.get(STATE).json()
-    assert set(body) == {"complete", "password_set", "token_required", "steps", "is_mac_app"}
+    assert set(body) == {
+        "complete",
+        "password_set",
+        "token_required",
+        "steps",
+        "is_mac_app",
+        "crypto_ready",
+        "key_source",
+    }
     assert set(body["steps"]) == {"password", "ai_provider", "voice", "feed", "feed_access"}
     assert body["password_set"] is False
     assert body["complete"] is False
@@ -206,6 +215,34 @@ def test_feed_access_choice(open_env: Path) -> None:
         ).fetchone()["value"] == "local_only"
 
 
+def test_state_reports_the_generated_key_without_its_material(open_env: Path) -> None:
+    with _client() as client:
+        res = client.get(STATE)
+    body = res.json()
+    assert (body["crypto_ready"], body["key_source"]) == (True, "generated")
+    assert (open_env / ".encryption_key").read_text().strip() not in res.text
+
+
+def test_state_reports_no_key(open_env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(secrets_crypto, "ensure_generated_key", lambda _conn: False)
+    with _client() as client:
+        body = client.get(STATE).json()
+    assert (body["crypto_ready"], body["key_source"]) == (False, "none")
+
+
+def test_culvert_choice_without_a_key_is_refused_and_stores_nothing(
+    open_env: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(secrets_crypto, "ensure_generated_key", lambda _conn: False)
+    with _client() as client:
+        res = client.put("/api/v1/setup/feed-access", json={"choice": "culvert"})
+        assert res.status_code == 409
+        assert res.json()["details"] == {"code": "crypto_unavailable"}
+        assert client.get(STATE).json()["steps"]["feed_access"] is False
+        assert client.get("/api/v1/culvert").json()["enabled"] is False
+        assert client.put("/api/v1/setup/feed-access", json={"choice": "local_only"}).status_code == 200
+
+
 def test_culvert_choice_turns_culvert_on(open_env: Path) -> None:
     with _client() as client:
         res = client.put("/api/v1/setup/feed-access", json={"choice": "culvert"})
@@ -222,7 +259,7 @@ def test_other_choice_turns_culvert_off(open_env: Path) -> None:
 
 
 def test_choice_not_stored_when_the_culvert_update_fails(open_env: Path, monkeypatch) -> None:
-    def boom(_settings, **_kw) -> bool:
+    async def boom(_settings, **_kw) -> None:
         raise RuntimeError("update failed")
 
     monkeypatch.setattr(control, "update", boom)
@@ -245,7 +282,7 @@ def test_culvert_choice_with_an_invalid_relay_url_stores_nothing(
 
 
 def test_update_to_off_while_off_changes_nothing(open_env: Path) -> None:
-    control.update(get_settings(), enabled=False)
+    asyncio.run(control.update(get_settings(), enabled=False))
     with database.connection(open_env) as conn:
         assert conn.execute("SELECT 1 FROM settings WHERE key = 'CULVERT_ENABLED'").fetchone() is None
 

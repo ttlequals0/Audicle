@@ -4301,6 +4301,16 @@ components:
         is_mac_app:
           type: boolean
           title: Is Mac App
+        crypto_ready:
+          type: boolean
+          title: Crypto Ready
+        key_source:
+          type: string
+          enum:
+          - env
+          - generated
+          - none
+          title: Key Source
       type: object
       required:
       - complete
@@ -4308,6 +4318,8 @@ components:
       - token_required
       - steps
       - is_mac_app
+      - crypto_ready
+      - key_source
       title: SetupState
     SetupSteps:
       properties:

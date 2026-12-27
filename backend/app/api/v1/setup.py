@@ -16,7 +16,7 @@ from pydantic import BaseModel, ConfigDict
 from app.api.deps import get_conn
 from app.config import Settings, get_settings
 from app.culvert import control
-from app.services import auth, runtime_settings, setup, setup_token
+from app.services import auth, runtime_settings, secrets_crypto, setup, setup_token
 
 router = APIRouter(prefix="/setup", tags=["setup"])
 
@@ -35,6 +35,8 @@ class SetupState(BaseModel):
     token_required: bool
     steps: SetupSteps
     is_mac_app: bool
+    crypto_ready: bool
+    key_source: Literal["env", "generated", "none"]
 
 
 class FeedAccessRequest(BaseModel):
@@ -55,12 +57,15 @@ def _state(request: Request, conn: sqlite3.Connection, base: Settings) -> SetupS
         )
         token_required = decision.access != setup_token.SETUP_NONE
     effective = runtime_settings.overlay_from_conn(base, conn)
+    _, key_source = secrets_crypto.master_passphrase()
     return SetupState(
         complete=setup.is_complete(conn, password_set),
         password_set=password_set,
         token_required=token_required,
         steps=SetupSteps(**setup.steps(conn, effective, password_set)),
         is_mac_app=base.AUDICLE_MAC_APP,
+        crypto_ready=key_source != secrets_crypto.SOURCE_NONE,
+        key_source=key_source,
     )
 
 
