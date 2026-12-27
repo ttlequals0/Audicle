@@ -78,7 +78,10 @@ curl -b cookies.txt -H "X-CSRF-Token: $CSRF" \
      "selectable": true, "short": false, "requested": false, "status": "not_queued", "episode_id": "c7d8e9f0a1b2"}
   ],
   "queued": [],
-  "skipped": []
+  "skipped": [],
+  "m4b_state": "none",
+  "m4b_stale": false,
+  "m4b_download_available": false
 }
 ```
 
@@ -112,6 +115,8 @@ The response is the book with `queued` (chapter numbers) and `skipped` (chapters
 | `size_bytes`, `duration_secs`, `bitrate_kbps`, `built_at` | describe the last good file; null until a build has succeeded |
 | `error` | the reason when `state` is `failed`; cleared when a new build is queued |
 | `download_available` | `true` when a good file exists, whatever `state` is |
+
+`GET /books` and `GET /books/{book_id}` carry `m4b_state`, `m4b_stale` and `m4b_download_available`, the same values as the status object, so a list needs no extra request per book.
 
 `GET /books/{book_id}/m4b/download` serves the file as an attachment, with Range support. It needs the admin session, returns 404 until a build has succeeded, and is never reachable with a feed key. A stale file can still be downloaded. After a failed rebuild, or while another build is queued or running, the last good file is still served and `state` and `error` describe the newer build. See [How it works](how-it-works.md#audiobook-export).
 

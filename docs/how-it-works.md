@@ -59,10 +59,10 @@ The feed tags chapter episodes with season and episode numbers; see [Feeds > Boo
 
 ### Audiobook export
 
-A book can be exported as one `.m4b` file. The build joins each chapter's published mp3 in chapter order, re-encodes it as mono AAC at `M4B_BITRATE_KBPS` (default 64), and writes one chapter marker per chapter with its title. The file carries the book title, author, and the book's cover. A book with no cover gets the show's local default artwork when the feed uses it; nothing is downloaded during the build.
+A book can be exported as one `.m4b` file. The build joins each chapter's published mp3 in chapter order, re-encodes it as mono AAC at `M4B_BITRATE_KBPS` (default 64), and writes one chapter marker per chapter with its title. The file carries the book title, author, and the book's cover. A book with no cover gets the feed's artwork. A remote artwork URL is fetched with the same size limit and address checks as episode artwork, with a short timeout; if the fetch fails, the file has no cover and the build still succeeds. A feed that uses the local default artwork uses that file.
 
-- **Missing chapters.** A chapter with no published audio is left out and listed under `skipped`. A book with no audio at all fails with an error.
-- **Worker.** The worker starts the build between jobs and runs it in a thread beside the queue, so it does not hold up narration. A build interrupted by a restart is queued again.
+- **Missing chapters.** A chapter with no published audio, or whose file is missing or unreadable, is left out and listed under `skipped`. A book with no audio at all fails with an error.
+- **Worker.** The worker starts the build between jobs and runs it beside the queue, so it does not hold up narration. On shutdown the worker stops the encode. A build interrupted by a restart is queued again.
 - **Stale file.** The file is marked stale when a chapter is regenerated, gains audio, or the bitrate setting changes. It stays downloadable until a new build succeeds.
 - **Failed rebuild.** A rebuild writes to a temporary file and replaces the old one only when it finishes. If it fails, the last good file, its chapters and its size and duration stay as they were, and the status reports the error with `download_available` still true.
 - **Storage and access.** The file lives at `{DATA_DIR}/books/{book_id}/{book_id}.m4b` and is removed with the book. It is never part of a feed and needs the admin session.
