@@ -31,6 +31,7 @@ I read too much, I like my hands free on the go, and the existing article-to-aud
 - produces a real podcast feed any podcatcher can subscribe to
 - uses my own voice (or any voice I have rights to)
 - keeps my reading list private
+- can be reached from anywhere through an optional relay, with no open port ([Culvert](docs/culvert.md))
 
 That's what this is. No GPU? It runs on CPU too (including Apple Silicon), just slower.
 
@@ -93,6 +94,7 @@ The full index is [docs/README.md](docs/README.md). Start with these:
 | [Environment variables](docs/environment-variables.md) | Every variable, runtime-editable ones flagged |
 | [Voices and TTS](docs/voices-and-tts.md) | Voice cloning, running Chatterbox or Whisper on other hosts |
 | [Feeds and Podcasting 2.0](docs/feeds-and-podcasting.md) | RSS feeds, multiple feeds, authenticated feeds, chapters, artwork, retention |
+| [Culvert](docs/culvert.md) | Optional relay for remote feed addresses |
 | [Releasing](docs/releasing.md) | Versioning, build, CVE gate, ship |
 | [Deployment runbook](docs/DEPLOYMENT.md) | Health checks, logs, rollback, disk |
 

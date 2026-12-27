@@ -13,6 +13,8 @@ work lives under `[Unreleased]`.
 - The iOS shortcut can send a feed. The build script has a third text action for the feed slug; leave it blank to let the server choose. `verify-audicle-api.sh` also checks `GET /feeds` and a submit with `feed`. `Audicle.shortcut` in the repository has to be rebuilt on macOS (run the build script there) to get the optional feed field.
 - `TTS_VRAM_LIMIT_PERCENT` (default 90, 0 turns it off). When GPU memory use is at or above this share of the card after a chunk, the wrapper restarts before the next chunk, but only when use has also grown by at least 5 percent of the card since the wrapper started. The job waits for it and carries on. It is editable with the other wrapper memory limits in Settings.
 - The wrapper's chunk log and `/health` now report GPU memory: allocated, reserved, used and total, in MB.
+- Culvert settings (Settings > Services > Culvert). An optional relay gives each feed a public address with no open port. The section has the switch, the relay server and a live status line, and shows the public address once connected. Changing the server while you have an address warns first, because every remote URL changes. Turning Culvert on turns feed keys on for every feed, and the key switch stays on and disabled while it is on. See `docs/culvert.md`.
+- With Culvert connected, each feed lists a Local and a Remote URL with Copy and QR, in Settings > Publishing > Feeds and on the Feed page. `GET /feeds` returns `remote_feed_url`, null while Culvert is off or not connected.
 
 ### Changed
 

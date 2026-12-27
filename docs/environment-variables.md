@@ -39,7 +39,7 @@ The public base URL determines feed and media links. Changing it updates generat
 | `CULVERT_ENABLED` | `False` | yes |
 | `CULVERT_SERVER_URL` | `https://culvert.minuspod.app` | yes |
 
-`CULVERT_ENABLED` turns on the outbound link to a Culvert relay. `CULVERT_SERVER_URL` is the relay address and must be an HTTPS URL with a host and no path.
+`CULVERT_ENABLED` turns on the outbound link to a Culvert relay. `CULVERT_SERVER_URL` is the relay address and must be an HTTPS URL with a host and no path. Both are saved from Settings > Services > Culvert, not the generic form. See [Culvert](culvert.md).
 
 ## LLM provider
 

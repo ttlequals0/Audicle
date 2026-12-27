@@ -15,7 +15,7 @@ Settings are grouped by the question you are answering:
 | Content | Extraction, Site overrides, Cleanup, Cleanup prompt, Uploads |
 | Voice | Voices, TTS, TTS backend, TTS generation, Pronunciation corrections, Verification, Audio analysis, Audio output, End chime, TTS delivery |
 | Publishing | Feeds, Feed rules, Artwork, Chapters, RSS, Retention |
-| Services | LLM, Connections, Timeouts, Webhooks, Sidecar settings |
+| Services | LLM, Connections, Timeouts, Webhooks, Sidecar settings, Culvert |
 | System | Job timeouts, Operations, Logging, Security, Admin access, System info |
 
 Choose a category from the side navigation, or the category selector on mobile. Only that category is shown. Category links such as `/settings?category=voice` support bookmarks and browser Back.
@@ -61,6 +61,7 @@ The podcast as subscribers receive it: [artwork](feeds-and-podcasting.md#episode
 - **Timeouts**: per-request budgets for Firecrawl, the render sidecar, FlareSolverr, the web archive and the webhook. Raise one when an upstream is slow instead of losing the article.
 - **Webhooks**: the notification URL and a test button; see [API and webhooks](api-and-webhooks.md#webhooks).
 - **Sidecar settings**: renderer and TTS wrapper controls, including memory limits, model unloading, verification and logging. Use Save sidecar settings to apply these drafts. Offline sidecars keep their saved overrides; pending changes apply when the service returns. See [sidecar configuration](api-and-webhooks.md#sidecar-settings).
+- **Culvert**: an optional relay that gives each feed a public address with no open port. The switch, relay server and live status save immediately, not with the save bar. See [Culvert](culvert.md).
 
 ## System
 
