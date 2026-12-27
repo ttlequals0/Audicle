@@ -217,6 +217,29 @@ def test_feed_access_culvert_needs_culvert_on(open_env: Path) -> None:
         assert res.json()["steps"]["feed_access"] is True
 
 
+def test_other_choice_turns_culvert_off(open_env: Path) -> None:
+    with _client() as client:
+        assert client.put("/api/v1/culvert", json={"enabled": True}).status_code == 200
+        res = client.put("/api/v1/setup/feed-access", json={"choice": "local_only"})
+        assert res.status_code == 200
+        assert client.get("/api/v1/culvert").json()["enabled"] is False
+    with database.connection(open_env) as conn:
+        assert conn.execute(
+            "SELECT value FROM settings WHERE key = ?", (setup.FEED_ACCESS_KEY,)
+        ).fetchone()["value"] == "local_only"
+
+
+def test_choice_not_stored_when_culvert_cannot_be_turned_off(open_env: Path, monkeypatch) -> None:
+    def boom(_settings) -> None:
+        raise RuntimeError("disable failed")
+
+    monkeypatch.setattr("app.api.v1.setup.disable_culvert", boom)
+    with _client() as client:
+        with pytest.raises(RuntimeError):
+            client.put("/api/v1/setup/feed-access", json={"choice": "local_only"})
+        assert client.get(STATE).json()["steps"]["feed_access"] is False
+
+
 @pytest.mark.parametrize("body", [{"choice": "elsewhere"}, {"choice": ""}, {}, {"choice": "culvert", "x": 1}])
 def test_feed_access_rejects_bad_input(open_env: Path, body) -> None:
     with _client() as client:

@@ -14,6 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict
 
 from app.api.deps import get_conn
+from app.api.v1.culvert import disable_culvert
 from app.config import Settings, get_settings
 from app.culvert.state import culvert_state, settings_db
 from app.services import auth, runtime_settings, setup, setup_token
@@ -82,6 +83,8 @@ def put_feed_access(
 ) -> SetupState:
     if payload.choice == "culvert" and not culvert_state(settings, settings_db(settings)).enabled:
         raise HTTPException(status_code=409, detail="Turn Culvert on before choosing it for feed access")
+    if payload.choice != "culvert":
+        disable_culvert(settings)
     setup.set_feed_access(conn, payload.choice)
     return _state(request, conn, settings)
 

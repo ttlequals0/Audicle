@@ -101,6 +101,25 @@ def _backstop_message(exc: ValidationError) -> str:
     return "the stored settings are invalid: " + ", ".join(names)
 
 
+def _validate_stored(settings: Settings, txn: sqlite3.Connection) -> None:
+    """Never commit a state the app cannot load."""
+    try:
+        runtime_settings.validated_overlay(settings, runtime_settings.get_all(txn))
+    except ValidationError as exc:
+        raise HTTPException(status_code=400, detail=_backstop_message(exc)) from exc
+
+
+def disable_culvert(settings: Settings) -> None:
+    """Turn Culvert off, keeping the address, as ``PUT /culvert {"enabled": false}`` does."""
+    db = settings_db(settings)
+    was_enabled = culvert_state(settings, db).enabled
+    with db.settings_transaction() as txn:
+        runtime_settings.apply(txn, {"CULVERT_ENABLED": False}, manage_transaction=False)
+        _validate_stored(settings, txn)
+    if was_enabled:
+        status.request_reconnect(db)
+
+
 @router.get("/culvert", response_model=CulvertOut, summary="Culvert state and status")
 async def get_culvert(
     conn: Annotated[sqlite3.Connection, Depends(get_conn)],
@@ -150,11 +169,7 @@ async def put_culvert(
         )
         if enabled:
             feeds.apply_culvert_auth_rule(txn)
-        # Never commit a state the app cannot load.
-        try:
-            runtime_settings.validated_overlay(settings, runtime_settings.get_all(txn))
-        except ValidationError as exc:
-            raise HTTPException(status_code=400, detail=_backstop_message(exc)) from exc
+        _validate_stored(settings, txn)
     if enabled or moved or current.enabled:
         status.request_reconnect(db)
     logger.info("culvert updated", extra={"enabled": enabled, "relay_moved": moved})
