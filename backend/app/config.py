@@ -15,6 +15,8 @@ from typing import Literal
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from app.culvert.urls import valid_setting_url
+
 # Hosts that ship with the "render" Site-override strategy (the headful render
 # sidecar that clicks expand-to-read gates). This is the single place to maintain
 # the shipped defaults -- add a host here as more sites are found to need render.
@@ -126,6 +128,12 @@ class Settings(BaseSettings):
     # /api/v1/feed-auth endpoints and the Settings widget, not the generic form.
     FEED_AUTH_ENABLED: bool = False
     FEED_AUTH_KEY: str = ""
+
+    # Culvert relay (optional, off by default): reach the feed from outside the
+    # network through an outbound WebSocket to a relay. The identity lives in the
+    # settings table, not here; only the switch and the relay address are settings.
+    CULVERT_ENABLED: bool = False
+    CULVERT_SERVER_URL: str = "https://culvert.minuspod.app"
 
     # LLM tunables.
     LLM_TEMPERATURE: float = 0.7
@@ -563,6 +571,13 @@ class Settings(BaseSettings):
                 with contextlib.suppress(ValueError):
                     self.UPLOAD_MAX_MB = max(1, int(legacy) // (1024 * 1024))
         return self
+
+    @field_validator("CULVERT_SERVER_URL")
+    @classmethod
+    def _check_culvert_server_url(cls, value: str) -> str:
+        if not valid_setting_url(value):
+            raise ValueError("CULVERT_SERVER_URL must be an https URL with a host and no path")
+        return value
 
     @field_validator("TTS_API_EXTRA_BODY")
     @classmethod
