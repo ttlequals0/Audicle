@@ -90,6 +90,8 @@ _ROUTES = [
     ("GET", f"{API}/feeds/abc/auth", None),
     ("PUT", f"{API}/feeds/abc/auth", {"enabled": True}),
     ("POST", f"{API}/feeds/abc/auth/regenerate", None),
+    ("POST", f"{API}/feeds/abc/artwork", None),
+    ("DELETE", f"{API}/feeds/abc/artwork", None),
     ("GET", f"{API}/feed-rules", None),
     ("PUT", f"{API}/feed-rules", {"rules": []}),
     ("PATCH", f"{API}/episodes/abc", {"feed": "x"}),

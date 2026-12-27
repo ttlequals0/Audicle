@@ -1119,6 +1119,71 @@ paths:
       - {}
       - AdminSession: []
         CsrfToken: []
+  /api/v1/feeds/{feed_id}/artwork:
+    post:
+      tags:
+      - feeds
+      summary: Upload a feed's artwork image
+      operationId: upload_feed_artwork_api_v1_feeds__feed_id__artwork_post
+      parameters:
+      - name: feed_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Feed Id
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Body_upload_feed_artwork_api_v1_feeds__feed_id__artwork_post'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FeedOut'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+      security:
+      - {}
+      - AdminSession: []
+        CsrfToken: []
+    delete:
+      tags:
+      - feeds
+      summary: Remove a feed's uploaded artwork image
+      operationId: delete_feed_artwork_api_v1_feeds__feed_id__artwork_delete
+      parameters:
+      - name: feed_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Feed Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FeedOut'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+      security:
+      - {}
+      - AdminSession: []
+        CsrfToken: []
   /api/v1/feeds/{feed_id}/recreate:
     post:
       tags:
@@ -2419,6 +2484,77 @@ paths:
       - {}
       - FeedKey: []
       - AdminSession: []
+  /media/feed-art/{stem}.jpg:
+    head:
+      tags:
+      - media
+      summary: Get Feed Artwork
+      description: 'The cover feed ``<id>`` links. The guard scoped the request to
+        that feed, whose key
+
+        it checked; the file is the one the feed resolves to (its own upload, else
+        the default
+
+        feed''s). The version in the path is that file''s, so it can cache for a year.'
+      operationId: head_media_feed_artwork
+      parameters:
+      - name: stem
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Stem
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+      security:
+      - {}
+      - FeedKey: []
+      - AdminSession: []
+    get:
+      tags:
+      - media
+      summary: Get Feed Artwork
+      description: 'The cover feed ``<id>`` links. The guard scoped the request to
+        that feed, whose key
+
+        it checked; the file is the one the feed resolves to (its own upload, else
+        the default
+
+        feed''s). The version in the path is that file''s, so it can cache for a year.'
+      operationId: get_media_feed_artwork
+      parameters:
+      - name: stem
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Stem
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+      security:
+      - {}
+      - FeedKey: []
+      - AdminSession: []
   /media/{episode_id}.vtt:
     head:
       tags:
@@ -2747,6 +2883,18 @@ components:
       required:
       - file
       title: Body_upload_chime_api_v1_chime_post
+    Body_upload_feed_artwork_api_v1_feeds__feed_id__artwork_post:
+      properties:
+        file:
+          type: string
+          format: binary
+          contentMediaType: application/octet-stream
+          title: File
+          description: A JPEG or PNG image, at least 600 px per side.
+      type: object
+      required:
+      - file
+      title: Body_upload_feed_artwork_api_v1_feeds__feed_id__artwork_post
     Body_upload_slot_api_v1_reference_slots__slot__post:
       properties:
         voice:
@@ -3206,6 +3354,26 @@ components:
         artwork_url:
           type: string
           title: Artwork Url
+          description: The effective artwork URL setting (inherited when unset).
+        artwork_uploaded:
+          type: boolean
+          title: Artwork Uploaded
+          description: This feed has its own uploaded image.
+        artwork_source:
+          type: string
+          enum:
+          - upload
+          - url
+          - default_feed_upload
+          - default_feed_url
+          - builtin
+          title: Artwork Source
+          description: Which of the feed's images the feed uses.
+        artwork_image_url:
+          type: string
+          title: Artwork Image Url
+          description: The image in use, for the admin preview; uploaded files carry
+            no key.
         explicit:
           type: boolean
           title: Explicit
@@ -3243,6 +3411,9 @@ components:
       - language
       - category
       - artwork_url
+      - artwork_uploaded
+      - artwork_source
+      - artwork_image_url
       - explicit
       - auth_enabled
       - retention_days

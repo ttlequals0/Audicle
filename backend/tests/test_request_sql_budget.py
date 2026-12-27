@@ -5,6 +5,7 @@ Every statement on every connection opened during the request is counted
 
 from __future__ import annotations
 
+import io
 import sqlite3
 from pathlib import Path
 
@@ -14,6 +15,7 @@ from app.core import database
 from app.main import create_app
 from app.services import feeds
 from fastapi.testclient import TestClient
+from PIL import Image
 
 from tests.test_api_feeds import _publish
 
@@ -66,3 +68,26 @@ def test_keyed_rss_request_stays_within_its_sql_budget(env: Path, counted: list[
         response = client.get(url)
     assert response.status_code == 200
     assert len(counted) <= _RSS_BUDGET, counted
+
+
+def test_keyed_feed_artwork_request_stays_within_its_sql_budget(
+    env: Path, counted: list[str]
+) -> None:
+    feed, key = _keyed_second_feed(env)
+    with TestClient(create_app()) as client:
+        up = client.post(
+            f"/api/v1/feeds/{feed.id}/artwork",
+            files={"file": ("a.png", _png(), "image/png")},
+        )
+        assert up.status_code == 200, up.text
+        url = up.json()["artwork_image_url"].removesuffix(".jpg") + f"-{key}.jpg"
+        counted.clear()
+        response = client.get(url)
+    assert response.status_code == 200
+    assert len(counted) <= _MP3_BUDGET, counted
+
+
+def _png() -> bytes:
+    out = io.BytesIO()
+    Image.new("RGB", (700, 700), (10, 20, 30)).save(out, format="PNG")
+    return out.getvalue()

@@ -864,7 +864,7 @@ def _m034_feeds(conn: sqlite3.Connection) -> None:
         "title TEXT NOT NULL, "
         "slug TEXT NOT NULL UNIQUE, "
         "description TEXT, author TEXT, email TEXT, language TEXT, "
-        "category TEXT, artwork_url TEXT, "
+        "category TEXT, artwork_url TEXT, artwork_version TEXT, "
         "explicit INTEGER, auth_enabled INTEGER, "
         "auth_key TEXT NOT NULL, "
         "retention_days INTEGER, "

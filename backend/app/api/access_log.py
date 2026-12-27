@@ -24,7 +24,7 @@ logger = logging.getLogger("app.access")
 # Header a reverse proxy sets with the real client IP. Logged as-is for
 # observability; not used for any security decision.
 _FORWARDED_FOR = b"x-forwarded-for"
-_KEYED_ARTWORK_RE = re.compile(r"^(/media/(?:[0-9a-f]{12}|default))-.*(\.(?:jpg|png))$")
+_KEYED_ARTWORK_RE = re.compile(r"^(/media/(?:feed-art/)?(?:[0-9a-f]{12}|default))-.*(\.(?:jpg|png))$")
 
 
 def safe_path(path: str) -> str:

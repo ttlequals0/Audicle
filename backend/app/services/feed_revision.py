@@ -88,10 +88,17 @@ def bump_with_inheritors(
         bump_all(conn, skip=feed_id)
 
 
-def bump_all(conn: sqlite3.Connection, *, skip: str | None = None) -> None:
-    """Bump every feed but ``skip``; each one's stale fingerprint is refreshed on its next request."""
+def bump_all(
+    conn: sqlite3.Connection, *, skip: str | None = None, where: str | None = None
+) -> None:
+    """Bump every feed but ``skip``, or only those matching the SQL condition ``where``.
 
-    for row in conn.execute("SELECT id FROM feeds WHERE id IS NOT ?", (skip,)).fetchall():
+    Each one's stale fingerprint is refreshed on its next request."""
+
+    condition = f" AND ({where})" if where else ""
+    for row in conn.execute(
+        f"SELECT id FROM feeds WHERE id IS NOT ?{condition}", (skip,)
+    ).fetchall():
         bump(conn, row["id"])
 
 

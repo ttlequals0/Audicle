@@ -1,6 +1,6 @@
-import { ReactNode, useEffect, useState } from "react";
+import { Fragment, ReactNode, useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, Feed, FeedAuthStatus, FeedPatch } from "../lib/api";
+import { api, ArtworkSource, Feed, FeedAuthStatus, FeedPatch, postForm } from "../lib/api";
 import { feedAuthKey, useFeeds, useInvalidateFeedData } from "../lib/feeds";
 import { useCopy } from "../lib/useCopy";
 import { useUnsavedChanges } from "../lib/useUnsavedChanges";
@@ -346,23 +346,27 @@ function FeedEditor({
         const st = draft.fields[key];
         const row = rowProps(key, label);
         return (
-          <FieldRow
-            key={key}
-            {...row}
-            after={
-              key === "artwork_url" ? (
-                <ArtworkPreview value={st.inherit ? fallback(key) : st.value} />
-              ) : undefined
-            }
-          >
-            <input
-              id={row.id}
-              className="field"
-              value={st.value}
-              placeholder={st.inherit ? fallback(key) : undefined}
-              onChange={(e) => setField(key, { value: e.target.value, inherit: false })}
-            />
-          </FieldRow>
+          <Fragment key={key}>
+            {key === "artwork_url" && <FeedArtwork feed={feed} />}
+            <FieldRow
+              {...row}
+              after={
+                key === "artwork_url" ? (
+                  <p className="text-xs text-mute mt-1">
+                    An uploaded image takes precedence over this URL.
+                  </p>
+                ) : undefined
+              }
+            >
+              <input
+                id={row.id}
+                className="field"
+                value={st.value}
+                placeholder={st.inherit ? fallback(key) : undefined}
+                onChange={(e) => setField(key, { value: e.target.value, inherit: false })}
+              />
+            </FieldRow>
+          </Fragment>
         );
       })}
       <FieldRow {...rowProps("explicit", "Explicit content")} inline>
@@ -419,6 +423,86 @@ function FeedEditor({
       </div>
 
       <DeleteFeed feed={feed} onDeleted={onDeleted} />
+    </div>
+  );
+}
+
+const ARTWORK_SOURCE_LABEL: Record<ArtworkSource, string> = {
+  upload: "Uploaded image",
+  url: "Artwork URL",
+  default_feed_upload: "Default feed's uploaded image",
+  default_feed_url: "Default feed's artwork URL",
+  builtin: "Built-in cover",
+};
+
+// Preview of the image the feed uses, plus upload and remove for the feed's own file.
+function FeedArtwork({ feed }: { feed: Feed }) {
+  const invalidate = useInvalidateFeedData();
+  const status = useStatusMessage();
+  const uploadM = useMutation({
+    mutationFn: (file: File) => {
+      const fd = new FormData();
+      fd.append("file", file);
+      return postForm<Feed>(`/api/v1/feeds/${feed.id}/artwork`, fd);
+    },
+    onSuccess: () => {
+      status.succeed("Image uploaded");
+      invalidate();
+    },
+    onError: status.fail("Upload failed"),
+  });
+  const removeM = useMutation({
+    mutationFn: () => api<Feed>(`/api/v1/feeds/${feed.id}/artwork`, { method: "DELETE" }),
+    onSuccess: () => {
+      status.succeed("Image removed");
+      invalidate();
+    },
+    onError: status.fail("Could not remove the image"),
+  });
+  const busy = uploadM.isPending || removeM.isPending;
+  return (
+    <div className="space-y-2">
+      <h4 className="text-sm font-bold">Artwork</h4>
+      <ArtworkPreview
+        src={feed.artwork_image_url}
+        label={`In use: ${ARTWORK_SOURCE_LABEL[feed.artwork_source]}`}
+      />
+      <div className="flex flex-wrap items-center gap-3">
+        <label className="btn-ghost cursor-pointer" aria-disabled={busy}>
+          {uploadM.isPending ? "Uploading..." : "Upload image"}
+          <input
+            type="file"
+            accept="image/jpeg,image/png"
+            className="sr-only"
+            disabled={busy}
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) {
+                status.clear();
+                uploadM.mutate(file);
+              }
+              e.target.value = "";
+            }}
+          />
+        </label>
+        {feed.artwork_uploaded && (
+          <button
+            type="button"
+            className="btn-ghost btn-danger"
+            disabled={busy}
+            onClick={() => {
+              status.clear();
+              removeM.mutate();
+            }}
+          >
+            {removeM.isPending ? "Removing..." : "Remove uploaded image"}
+          </button>
+        )}
+        <StatusMessage msg={status.msg} />
+      </div>
+      <p className="text-xs text-mute">
+        JPEG or PNG, at least 600 px on each side. It is cropped to a square.
+      </p>
     </div>
   );
 }
