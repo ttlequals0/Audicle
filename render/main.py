@@ -14,6 +14,7 @@ it defaults to the Camoufox driver. The default is imported lazily so the app
 
 from __future__ import annotations
 
+import hmac
 import logging
 import os
 from importlib import metadata
@@ -21,7 +22,9 @@ from pathlib import Path
 from typing import Literal
 
 from fastapi import FastAPI
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 from log_config import apply_logging, setup_logging
 from renderer import Renderer, RenderOptions, RenderResult, default_runtime_config
@@ -96,8 +99,35 @@ def _default_renderer() -> Renderer:
     return CamoufoxRenderer()
 
 
+SECRET_HEADER = "X-Audicle-Service-Secret"
+_LIVENESS_PATH = "/health/live"
+
+
+class ServiceSecretMiddleware:
+    """Reject HTTP requests that lack the shared secret. Liveness stays open for the
+    container healthcheck, which cannot send the header."""
+
+    def __init__(self, app: ASGIApp, secret: str) -> None:
+        self.app = app
+        self._secret = secret.encode()
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http" and scope["path"] != _LIVENESS_PATH:
+            supplied = next(
+                (value for name, value in scope["headers"] if name == SECRET_HEADER.lower().encode()),
+                b"",
+            )
+            if not hmac.compare_digest(supplied, self._secret):
+                response = JSONResponse({"detail": "invalid service secret"}, status_code=401)
+                await response(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
+
+
 def create_app(renderer: Renderer | None = None) -> FastAPI:
     app = FastAPI(title="Audicle render sidecar", version=__version__)
+    if secret := os.environ.get("RENDER_SERVICE_SECRET"):
+        app.add_middleware(ServiceSecretMiddleware, secret=secret)
     app.state.renderer = renderer if renderer is not None else _default_renderer()
     log_defaults = {
         "LOG_LEVEL": os.environ.get("LOG_LEVEL", "INFO").upper(),

@@ -34,7 +34,7 @@ from pydantic import BaseModel
 from app.api.deps import get_conn
 from app.config import Settings, get_settings
 from app.core import database
-from app.services import runtime_settings, tts, voices
+from app.services import runtime_settings, sidecar_auth, tts, voices
 from app.services.atomic_write import write_bytes_atomic
 
 logger = logging.getLogger("app.api.reference")
@@ -181,7 +181,10 @@ async def _reload_silently(client: httpx.AsyncClient, settings: Settings) -> Non
     that the wrapper may be out of sync with disk."""
 
     try:
-        await client.post(f"{settings.TTS_URL.rstrip('/')}/reload")
+        await client.post(
+            f"{settings.TTS_URL.rstrip('/')}/reload",
+            headers=sidecar_auth.headers("tts_wrapper", settings),
+        )
     except httpx.HTTPError as exc:
         logger.warning(
             "TTS /reload after restore failed",
@@ -326,7 +329,8 @@ async def audition_slot(
     settings = runtime_settings.overlay(settings)
     base = settings.TTS_URL.rstrip("/")
     async with _serialized_reference_access(settings.DATA_DIR), httpx.AsyncClient(
-        timeout=settings.TTS_HTTP_TIMEOUT_SECONDS
+        timeout=settings.TTS_HTTP_TIMEOUT_SECONDS,
+        headers=sidecar_auth.headers("tts_wrapper", settings),
     ) as client:
         try:
             await client.post(f"{base}/select-voice", json={"slot": slot})

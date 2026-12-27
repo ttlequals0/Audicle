@@ -58,7 +58,7 @@ The proxy is the separate `render-egress` image (`egress-proxy/`, tinyproxy):
 compose service also needs `shm_size: "1gb"`; headful Firefox crashes with the
 64 MB default.
 
-`RENDER_BIND_HOST` binds the sidecar to one IP address instead of every interface; empty keeps the default.
+`RENDER_BIND_HOST` binds the sidecar to one IP address instead of every interface; empty keeps the default. `RENDER_SERVICE_SECRET` makes every route except `/health/live` require the `X-Audicle-Service-Secret` header; empty turns the check off.
 
 ## Layout
 

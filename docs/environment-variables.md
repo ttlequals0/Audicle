@@ -248,6 +248,10 @@ Login protection and cookie policy are runtime settings. Only the signing key st
 | `AUDICLE_SETUP_TOKEN_REQUIRED` | `False` | env-only |
 | `AUDICLE_APP_LAUNCHER_SECRET` | `` | env-only |
 | `AUDICLE_MAC_APP` | `False` | env-only |
+| `TTS_SERVICE_SECRET` | `` | env-only |
+| `RENDER_SERVICE_SECRET` | `` | env-only |
+
+`TTS_SERVICE_SECRET` and `RENDER_SERVICE_SECRET` are shared secrets for the TTS wrapper and the render sidecar. Set the same value on the sidecar and on the app. The sidecar then answers 401 to any request without it in the `X-Audicle-Service-Secret` header, except `GET /health/live`. The app sends the header on every call to that sidecar and never returns the value. Empty on both sides means no check, which is how the Docker network setup runs. Use them when the sidecar listens on a machine other local programs can reach.
 
 `AUDICLE_SETUP_TOKEN` is your own token for setting the first admin password, sent as `X-Audicle-Setup-Token`. Empty means Audicle generates one and logs it once at startup. `AUDICLE_SETUP_TOKEN_REQUIRED=true` asks for the token from every caller, including this machine. `AUDICLE_APP_LAUNCHER_SECRET` is the per-launch secret the Mac app sends as `X-Audicle-Launcher-Secret`; a loopback request that presents it needs no token. `AUDICLE_MAC_APP=true` makes the setup state report `is_mac_app`. See [Installation](installation.md#first-start).
 

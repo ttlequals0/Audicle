@@ -209,3 +209,34 @@ def test_logging_updates_and_resets_without_replacing_handlers(monkeypatch) -> N
         root.setLevel(old_level)
         for handler, formatter in zip(handlers, old_formatters, strict=True):
             handler.setFormatter(formatter)
+
+
+def test_service_secret_unset_leaves_routes_open(monkeypatch) -> None:
+    monkeypatch.delenv("RENDER_SERVICE_SECRET", raising=False)
+    client, _ = _client(RenderResult(status="ok"))
+    assert client.get("/runtime-config").status_code == 200
+
+
+def test_service_secret_guards_every_route_but_liveness(monkeypatch, caplog) -> None:
+    from fastapi.routing import APIRoute
+
+    secret = "s3cret-value"
+    header = "X-Audicle-Service-Secret"
+    monkeypatch.setenv("RENDER_SERVICE_SECRET", secret)
+    client, renderer = _client(RenderResult(status="ok", html="<html>x</html>"))
+    routes = [
+        (method, route.path)
+        for route in client.app.routes
+        if isinstance(route, APIRoute) and route.path != "/health/live"
+        for method in sorted(route.methods - {"HEAD", "OPTIONS"})
+    ]
+    assert {"/render", "/runtime-config"} <= {p for _, p in routes}
+    assert client.get("/health/live").status_code == 200
+    for method, path in routes:
+        assert client.request(method, path).status_code == 401, (method, path)
+        assert client.request(method, path, headers={header: "nope"}).status_code == 401
+        assert client.request(method, path, headers={header: secret}).status_code != 401
+    assert renderer.calls == []
+    ok = client.post("/render", json={"url": "https://www.inc.com/x"}, headers={header: secret})
+    assert ok.status_code == 200
+    assert secret not in caplog.text

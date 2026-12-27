@@ -1373,3 +1373,50 @@ def test_health_reports_vram_stats(tmp_path: Path, fake_torch) -> None:
     with _client(engine, tmp_path) as client:
         body = client.get("/health").json()
     assert body["vram_used_mb"] == 950
+
+
+# --- service secret ---------------------------------------------------------
+
+_SECRET = "s3cret-value"
+_HEADER = "X-Audicle-Service-Secret"
+
+
+def _protected_routes(app) -> list[tuple[str, str]]:
+    from fastapi.routing import APIRoute
+
+    return [
+        (method, route.path)
+        for route in app.routes
+        if isinstance(route, APIRoute) and route.path != "/health/live"
+        for method in sorted(route.methods - {"HEAD", "OPTIONS"})
+    ]
+
+
+def test_service_secret_unset_leaves_every_route_open(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("TTS_SERVICE_SECRET", raising=False)
+    with _client(FakeEngine(), tmp_path) as client:
+        assert client.get("/health").status_code == 200
+        assert client.get("/runtime-config").status_code == 200
+
+
+def test_service_secret_guards_every_route_but_liveness(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setenv("TTS_SERVICE_SECRET", _SECRET)
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    app = create_app(engine=FakeEngine(), data_dir=data_dir)
+    routes = _protected_routes(app)
+    assert {"/health", "/generate", "/runtime-config", "/reload", "/models"} <= {p for _, p in routes}
+    with TestClient(app, raise_server_exceptions=False) as client:
+        assert client.get("/health/live").status_code == 200
+        for method, path in routes:
+            missing = client.request(method, path)
+            wrong = client.request(method, path, headers={_HEADER: "nope"})
+            assert missing.status_code == 401, (method, path)
+            assert wrong.status_code == 401, (method, path)
+            assert client.request(method, path, headers={_HEADER: _SECRET}).status_code != 401
+        assert client.get("/health", headers={_HEADER: _SECRET}).status_code == 200
+    assert _SECRET not in caplog.text

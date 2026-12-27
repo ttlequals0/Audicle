@@ -15,6 +15,7 @@ missing reference voice or model load error, and serve ``/generate`` /
 from __future__ import annotations
 
 import asyncio
+import hmac
 import importlib.metadata as _metadata
 import io
 import logging
@@ -33,6 +34,7 @@ from typing import Annotated, Any
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 from config import NUM_SLOTS, Config
 from engine import (
@@ -258,6 +260,31 @@ EngineDep = Annotated[Engine, Depends(get_engine)]
 LockDep = Annotated[asyncio.Lock, Depends(get_lock)]
 
 
+SECRET_HEADER = "X-Audicle-Service-Secret"
+_LIVENESS_PATH = "/health/live"
+
+
+class ServiceSecretMiddleware:
+    """Reject HTTP requests that lack the shared secret. Liveness stays open for the
+    container healthcheck, which cannot send the header."""
+
+    def __init__(self, app: ASGIApp, secret: str) -> None:
+        self.app = app
+        self._secret = secret.encode()
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http" and scope["path"] != _LIVENESS_PATH:
+            supplied = next(
+                (value for name, value in scope["headers"] if name == SECRET_HEADER.lower().encode()),
+                b"",
+            )
+            if not hmac.compare_digest(supplied, self._secret):
+                response = JSONResponse({"detail": "invalid service secret"}, status_code=401)
+                await response(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
+
+
 def create_app(
     *,
     engine: Engine | None = None,
@@ -410,6 +437,8 @@ def create_app(
         title="audicle-tts-wrapper",
         docs_url="/docs",
     )
+    if secret := os.environ.get("TTS_SERVICE_SECRET"):
+        app.add_middleware(ServiceSecretMiddleware, secret=secret)
     app.state.engine = chosen_engine
 
     def _vram() -> dict[str, int]:

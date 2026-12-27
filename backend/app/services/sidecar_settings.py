@@ -10,6 +10,9 @@ from typing import Any
 import httpx
 from fastapi import HTTPException
 
+from app.config import get_settings
+from app.services import sidecar_auth
+
 RENDER_KEYS = frozenset(
     {
         "RENDER_NAV_TIMEOUT_MS",
@@ -166,6 +169,11 @@ def validate_memory_limits(
         )
 
 
+def _auth_headers(sidecar: str) -> dict[str, str]:
+    # The secrets are env-only, so the process-wide settings are the effective ones.
+    return sidecar_auth.headers("render" if sidecar == "render" else "tts_wrapper", get_settings())
+
+
 async def fetch_config(base_url: str, sidecar: str) -> dict[str, Any] | None:
     if not base_url:
         return None
@@ -173,7 +181,7 @@ async def fetch_config(base_url: str, sidecar: str) -> dict[str, Any] | None:
     endpoint = base_url + "/runtime-config"
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(5, connect=2)) as client:
-            response = await client.get(endpoint)
+            response = await client.get(endpoint, headers=_auth_headers(sidecar))
         response.raise_for_status()
         payload = response.json()
         if isinstance(payload, dict) and isinstance(payload.get("defaults"), dict):
@@ -194,7 +202,9 @@ async def apply_config(base_url: str, sidecar: str, values: dict[str, Any]) -> d
     endpoint = base_url + "/runtime-config"
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(30, connect=2)) as client:
-            response = await client.put(endpoint, json={"values": values})
+            response = await client.put(
+                endpoint, json={"values": values}, headers=_auth_headers(sidecar)
+            )
         response.raise_for_status()
         payload = response.json()
         return payload if isinstance(payload, dict) else None

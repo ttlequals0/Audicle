@@ -23,7 +23,7 @@ from app.api.v1 import llm as llm_api
 from app.config import Settings, get_settings
 from app.core import database
 from app.core.paths import media_dir
-from app.services import runtime_settings, ssrf, tts_remote
+from app.services import runtime_settings, sidecar_auth, ssrf, tts_remote
 from app.version import __version__
 
 logger = logging.getLogger("app.api.health")
@@ -123,7 +123,11 @@ async def health_ingestion(request: Request, response: Response) -> dict[str, An
         remote_tts,
         remote_asr,
     ) = await asyncio.gather(
-        _probe_tts_wrapper(settings.TTS_URL if wrapper_selected else None, 2.0),
+        _probe_tts_wrapper(
+            settings.TTS_URL if wrapper_selected else None,
+            2.0,
+            sidecar_auth.headers("tts_wrapper", settings),
+        ),
         # Firecrawl's liveness is /v0/health/liveness (its /health path 404s);
         # the scrape API the pipeline uses is /v2/scrape on the same base.
         _probe_http(
@@ -132,7 +136,7 @@ async def health_ingestion(request: Request, response: Response) -> dict[str, An
             2.0,
         ),
         _probe_llm_provider(settings, 2.0),
-        _probe_render(settings.RENDER_URL, 2.0),
+        _probe_render(settings.RENDER_URL, 2.0, sidecar_auth.headers("render", settings)),
         _probe_remote_speech(
             remote_tts_url, settings.TTS_API_KEY, settings.TTS_API_ALLOW_PRIVATE
         ),
@@ -319,7 +323,9 @@ async def _probe_http(
         return f"unreachable_{type(exc).__name__}"
 
 
-async def _probe_tts_wrapper(base: str | None, timeout_secs: float) -> tuple[str, dict[str, Any]]:
+async def _probe_tts_wrapper(
+    base: str | None, timeout_secs: float, headers: dict[str, str] | None = None
+) -> tuple[str, dict[str, Any]]:
     """``GET {base}/health`` -> ``(check_status, component_detail)``.
 
     The wrapper reports its own ``engine``/``version``/``torch``/``device``/
@@ -335,7 +341,7 @@ async def _probe_tts_wrapper(base: str | None, timeout_secs: float) -> tuple[str
     url = f"{base.rstrip('/')}/health"
     try:
         async with httpx.AsyncClient(timeout=timeout_secs) as client:
-            r = await client.get(url)
+            r = await client.get(url, headers=headers)
     except httpx.HTTPError as exc:
         return f"unreachable_{type(exc).__name__}", {}
     try:
@@ -361,7 +367,9 @@ async def _probe_tts_wrapper(base: str | None, timeout_secs: float) -> tuple[str
     return ("ok" if r.is_success else f"http_{r.status_code}"), detail
 
 
-async def _probe_render(base: str | None, timeout_secs: float) -> tuple[str, dict[str, Any]]:
+async def _probe_render(
+    base: str | None, timeout_secs: float, headers: dict[str, str] | None = None
+) -> tuple[str, dict[str, Any]]:
     """``GET {base}/health/live`` -> ``(check_status, {version})``. The render
     sidecar reports only ``ok``/``version``; surface its version under
     ``components.render``. Skipped (and treated as reachable) when unconfigured."""
@@ -371,7 +379,7 @@ async def _probe_render(base: str | None, timeout_secs: float) -> tuple[str, dic
     url = f"{base.rstrip('/')}/health/live"
     try:
         async with httpx.AsyncClient(timeout=timeout_secs) as client:
-            r = await client.get(url)
+            r = await client.get(url, headers=headers)
     except httpx.HTTPError as exc:
         return f"unreachable_{type(exc).__name__}", {}
     try:

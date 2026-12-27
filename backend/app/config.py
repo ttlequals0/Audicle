@@ -12,7 +12,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Hosts that ship with the "render" Site-override strategy (the headful render
@@ -310,6 +310,12 @@ class Settings(BaseSettings):
     AUDICLE_SETUP_TOKEN_REQUIRED: bool = False
     AUDICLE_APP_LAUNCHER_SECRET: str = ""
     AUDICLE_MAC_APP: bool = False
+
+    # Shared secrets for the TTS wrapper and the render sidecar. Env-only and
+    # never returned by any API. Sent as X-Audicle-Service-Secret on every call.
+    # Empty sends nothing, which is how the Docker network setup runs.
+    TTS_SERVICE_SECRET: SecretStr = SecretStr("")
+    RENDER_SERVICE_SECRET: SecretStr = SecretStr("")
 
     # Writable locations that default to folders inside the installed package.
     # Env-only. Empty keeps the packaged location (the Docker layout); the Mac app

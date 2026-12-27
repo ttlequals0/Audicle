@@ -16,7 +16,7 @@ from dataclasses import dataclass
 import httpx
 
 from app.config import Settings
-from app.services import llm
+from app.services import llm, sidecar_auth
 
 logger = logging.getLogger("app.services.reachability")
 
@@ -143,7 +143,9 @@ async def check_tts(settings: Settings) -> CheckResult:
 
     # One AsyncClient for the whole grace window so successive probes share
     # the connection pool instead of paying TCP/TLS setup on every iteration.
-    async with httpx.AsyncClient(timeout=per_probe) as client:
+    async with httpx.AsyncClient(
+        timeout=per_probe, headers=sidecar_auth.headers("tts_wrapper", settings)
+    ) as client:
         while True:
             attempt += 1
             try:

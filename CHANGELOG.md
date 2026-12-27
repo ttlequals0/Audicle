@@ -17,6 +17,7 @@ work lives under `[Unreleased]`.
 - `APP_BIND_HOST`, `TTS_BIND_HOST` and `RENDER_BIND_HOST` make the app, the TTS wrapper and the render sidecar listen on one IPv4 or IPv6 address, such as `127.0.0.1`. A value that is not an IP address stops startup with an error. Empty keeps listening on every interface, so Docker installs need no change.
 - `TTS_DEVICE=mps` runs the TTS wrapper on Apple GPUs. `TTS_DEVICE` and `WHISPER_DEVICE` are now checked at startup, so a value other than `cuda`, `cuda:N`, `cpu` (and `mps` for `TTS_DEVICE`) stops the wrapper with a clear error instead of failing at model load. An MPS out-of-memory error is handled like a CUDA one. Docker installs need no change.
 - The TTS wrapper memory limits now work on macOS: it reads its current memory use there, flushes the MPS cache during cleanup, and with `TTS_DEVICE=mps` applies `TTS_VRAM_LIMIT_PERCENT` to unified memory. Linux and CUDA behaviour is unchanged.
+- `TTS_SERVICE_SECRET` and `RENDER_SERVICE_SECRET` protect the TTS wrapper and the render sidecar with a shared secret. When set on a sidecar, it answers 401 to any request without the `X-Audicle-Service-Secret` header except `GET /health/live`, and the app sends the header on every call to it. Both are env-only and never shown in the API. Empty keeps today's behaviour, so Docker installs need no change.
 
 ### Changed
 
