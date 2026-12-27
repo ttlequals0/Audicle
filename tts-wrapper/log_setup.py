@@ -226,6 +226,8 @@ def setup_logging(level: str | None = None, fmt: str | None = None) -> None:
         lg = logging.getLogger(name)
         lg.handlers.clear()
         lg.propagate = True
+    # huggingface-hub 2.x logs every Hub request at INFO through httpx2.
+    logging.getLogger("httpx2").setLevel(logging.WARNING)
     access = logging.getLogger("uvicorn.access")
     access.handlers.clear()
     access.propagate = True
