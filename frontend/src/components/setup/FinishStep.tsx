@@ -30,7 +30,8 @@ export default function FinishStep() {
       {feed ? (
         <>
           <p className="text-sm break-all select-all">{feed.feed_url}</p>
-          <FeedUrlActions title={feed.title} url={feed.feed_url} />
+          {feed.remote_feed_url && <p className="text-sm break-all select-all">{feed.remote_feed_url}</p>}
+          <FeedUrlActions title={feed.title} url={feed.feed_url} remoteUrl={feed.remote_feed_url} />
         </>
       ) : (
         <p className="text-sm text-mute">Loading the feed URL...</p>

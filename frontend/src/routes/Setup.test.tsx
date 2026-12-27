@@ -30,6 +30,9 @@ vi.mock("../lib/auth", () => ({ useAuth: () => ({ refresh: vi.fn() }) }));
 
 const allUndone = { password: false, ai_provider: false, voice: false, feed: false, feed_access: false };
 let state: Record<string, unknown>;
+let culvertOn = false;
+let culvertPutError: Error | null = null;
+const feedAccessReady = { password_set: true, steps: { ...allUndone, password: true, ai_provider: true, voice: true, feed: true } };
 
 function setState(over: Record<string, unknown>) {
   state = { complete: false, password_set: false, token_required: false, is_mac_app: false, steps: allUndone, ...over };
@@ -49,9 +52,27 @@ function renderSetup() {
   );
 }
 
+const culvertBody = () => ({
+  enabled: culvertOn,
+  server_url: "https://relay.test",
+  default_server_url: "https://relay.test",
+  identity_exists: false,
+  feed_auth_enabled: false,
+  remote_base: null,
+  status: { state: culvertOn ? "connected" : "disabled", lastError: null, lastConnectedAt: null },
+});
+
 beforeEach(() => {
   setState({});
-  apiMock.mockImplementation((path: string) => {
+  culvertOn = false;
+  culvertPutError = null;
+  apiMock.mockImplementation((path: string, init?: { method?: string; body?: string }) => {
+    if (path === "/api/v1/culvert") {
+      if (init?.method !== "PUT") return Promise.resolve(culvertBody());
+      if (culvertPutError) return Promise.reject(culvertPutError);
+      culvertOn = JSON.parse(init.body!).enabled;
+      return Promise.resolve(culvertBody());
+    }
     if (path === "/api/v1/setup/state") return Promise.resolve(state);
     if (path === "/api/v1/feeds") return Promise.resolve([feedRow("default", "My Feed", { is_default: true })]);
     if (path === "/api/v1/settings") return Promise.resolve({ values: {}, defaults: {}, allowlist: [], feed_url: "" });
@@ -125,12 +146,68 @@ describe("Setup", () => {
     expect(heading).toHaveFocus();
   });
 
-  it("does not offer the Culvert relay", async () => {
-    setState({ password_set: true, steps: { ...allUndone, password: true, ai_provider: true, voice: true, feed: true } });
+  it("offers the three feed access choices", async () => {
+    setState(feedAccessReady);
     renderSetup();
     await screen.findByRole("heading", { name: "Feed access" });
-    expect(screen.getAllByRole("radio")).toHaveLength(2);
-    expect(screen.queryByText(/culvert/i)).not.toBeInTheDocument();
+    expect(screen.getAllByRole("radio")).toHaveLength(3);
+    expect(screen.getByRole("radio", { name: /Culvert relay/ })).toBeInTheDocument();
+  });
+
+  it("turns Culvert on, then stores the choice", async () => {
+    setState(feedAccessReady);
+    const user = userEvent.setup();
+    renderSetup();
+    await screen.findByRole("heading", { name: "Feed access" });
+    await user.click(screen.getByRole("radio", { name: /Culvert relay/ }));
+    await user.click(screen.getByRole("button", { name: "Save choice" }));
+    await waitFor(() => expect(callsTo("/api/v1/setup/feed-access")).toHaveLength(1));
+    const puts = apiMock.mock.calls.filter((c) => c[1]?.method === "PUT").map((c) => [c[0], c[1].body]);
+    expect(puts).toEqual([
+      ["/api/v1/culvert", JSON.stringify({ enabled: true })],
+      ["/api/v1/setup/feed-access", JSON.stringify({ choice: "culvert" })],
+    ]);
+    expect(await screen.findByText("Connected")).toBeInTheDocument();
+  });
+
+  it("stores nothing and shows the error when Culvert cannot be turned on", async () => {
+    setState(feedAccessReady);
+    culvertPutError = new ApiErrorMock(400, "relay server not valid");
+    const user = userEvent.setup();
+    renderSetup();
+    await screen.findByRole("heading", { name: "Feed access" });
+    await user.click(screen.getByRole("radio", { name: /Culvert relay/ }));
+    await user.click(screen.getByRole("button", { name: "Save choice" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("relay server not valid");
+    expect(callsTo("/api/v1/setup/feed-access")).toHaveLength(0);
+  });
+
+  it("turns Culvert off before storing another choice", async () => {
+    setState(feedAccessReady);
+    culvertOn = true;
+    const user = userEvent.setup();
+    renderSetup();
+    await screen.findByRole("heading", { name: "Feed access" });
+    await user.click(screen.getByRole("radio", { name: /Local network only/ }));
+    await waitFor(() => expect(apiMock.mock.calls.some((c) => c[0] === "/api/v1/culvert")).toBe(true));
+    await user.click(screen.getByRole("button", { name: "Save choice" }));
+    await waitFor(() => expect(callsTo("/api/v1/setup/feed-access")).toHaveLength(1));
+    const puts = apiMock.mock.calls.filter((c) => c[1]?.method === "PUT").map((c) => [c[0], c[1].body]);
+    expect(puts).toEqual([
+      ["/api/v1/culvert", JSON.stringify({ enabled: false })],
+      ["/api/v1/setup/feed-access", JSON.stringify({ choice: "local_only" })],
+    ]);
+  });
+
+  it("makes no Culvert call when storing another choice while it is off", async () => {
+    setState(feedAccessReady);
+    const user = userEvent.setup();
+    renderSetup();
+    await screen.findByRole("heading", { name: "Feed access" });
+    await user.click(screen.getByRole("radio", { name: /Your own address/ }));
+    await user.click(screen.getByRole("button", { name: "Save choice" }));
+    await waitFor(() => expect(callsTo("/api/v1/setup/feed-access")).toHaveLength(1));
+    expect(apiMock.mock.calls.filter((c) => c[1]?.method === "PUT")).toHaveLength(1);
   });
 
   it("puts the feed access choice", async () => {
@@ -161,6 +238,20 @@ describe("Setup", () => {
     await user.click(screen.getByRole("button", { name: "Open Audicle" }));
     await waitFor(() => expect(callsTo("/api/v1/setup/complete")).toHaveLength(1));
     expect(callsTo("/api/v1/setup/complete")[0][1]).toMatchObject({ method: "POST" });
+  });
+
+  it("shows the local and remote URLs on the last screen", async () => {
+    setState({ password_set: true, steps: { password: true, ai_provider: true, voice: true, feed: true, feed_access: true } });
+    const base = apiMock.getMockImplementation()!;
+    apiMock.mockImplementation((path: string, init?: unknown) =>
+      path === "/api/v1/feeds"
+        ? Promise.resolve([feedRow("default", "My Feed", { is_default: true, remote_feed_url: "https://remote.test/default.xml" })])
+        : base(path, init)
+    );
+    renderSetup();
+    expect(await screen.findByText("https://remote.test/default.xml")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Copy local feed URL for My Feed" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "QR code for remote My Feed" })).toBeInTheDocument();
   });
 
   it("lets open mode continue without a password and finish", async () => {
