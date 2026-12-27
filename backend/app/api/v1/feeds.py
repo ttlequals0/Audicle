@@ -8,10 +8,12 @@ The feed key never appears here except through the per-feed auth routes.
 
 from __future__ import annotations
 
+import asyncio
 import sqlite3
-from typing import Annotated, Any
+from collections.abc import Callable
+from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.api.deps import get_conn
@@ -25,8 +27,9 @@ from app.api.v1.feed_auth import (
     set_enabled,
 )
 from app.api.v1.feed_ref import FeedRef, feed_settings, require_feed, to_ref
+from app.api.v1.uploads import read_upload_capped
 from app.config import Settings, get_settings
-from app.services import episodes, feed, feed_revision, feeds, runtime_settings
+from app.services import artwork, episodes, feed, feed_revision, feeds, runtime_settings
 
 router = APIRouter(tags=["feeds"])
 
@@ -41,7 +44,14 @@ class FeedOut(BaseModel):
     email: str
     language: str
     category: str
-    artwork_url: str
+    artwork_url: str = Field(description="The effective artwork URL setting (inherited when unset).")
+    artwork_uploaded: bool = Field(description="This feed has its own uploaded image.")
+    artwork_source: Literal["upload", "url", "default_feed_upload", "default_feed_url", "builtin"] = (
+        Field(description="Which of the feed's images the feed uses.")
+    )
+    artwork_image_url: str = Field(
+        description="The image in use, for the admin preview; uploaded files carry no key."
+    )
     explicit: bool
     auth_enabled: bool
     retention_days: int
@@ -113,6 +123,7 @@ def _feed_out(
     resolved = feeds.effective(row, default)
     current = feeds.as_settings(base, row, default)
     key = current.FEED_AUTH_KEY if current.FEED_AUTH_ENABLED else None
+    image = feeds.resolve_artwork(row, default)
     return FeedOut(
         id=row.id,
         slug=row.slug,
@@ -124,6 +135,13 @@ def _feed_out(
         language=str(resolved.language),
         category=str(resolved.category),
         artwork_url=str(resolved.artwork_url),
+        artwork_uploaded=bool(row.artwork_version),
+        artwork_source=image.source,  # type: ignore[arg-type]
+        artwork_image_url=(
+            feeds.artwork_path(image)
+            if image.owner is not None
+            else image.url or "/media/default.jpg"
+        ),
         explicit=bool(resolved.explicit),
         auth_enabled=bool(resolved.auth_enabled),
         retention_days=int(resolved.retention_days or 0),
@@ -219,6 +237,76 @@ async def patch_feed(
         *_overlay_and_default(conn, settings),
         updated,
         episodes.published_count_for_feed(conn, updated.id),
+    )
+
+
+def _artwork_changed(
+    conn: sqlite3.Connection, settings: Settings, row: feeds.Feed, change: Callable[[], feeds.Feed]
+) -> FeedOut:
+    """Run ``change`` and bump the feed's revision (and its inheritors', for the default feed)."""
+
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        updated = change()
+        feed_revision.bump_with_inheritors(
+            conn,
+            updated.id,
+            feed_settings(conn, settings, updated),
+            inheritors=updated.is_default,
+        )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    return _feed_out(
+        *_overlay_and_default(conn, settings),
+        updated,
+        episodes.published_count_for_feed(conn, updated.id),
+    )
+
+
+@router.post(
+    "/feeds/{feed_id}/artwork",
+    response_model=FeedOut,
+    summary="Upload a feed's artwork image",
+)
+async def upload_feed_artwork(
+    feed_id: str,
+    file: Annotated[UploadFile, File(description="A JPEG or PNG image, at least 600 px per side.")],
+    conn: Annotated[sqlite3.Connection, Depends(get_conn)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> FeedOut:
+    row = require_feed(conn, feed_id)
+    base, _ = _overlay_and_default(conn, settings)
+    data = await read_upload_capped(file, base.ARTWORK_MAX_DOWNLOAD_BYTES)
+    try:
+        jpeg = await asyncio.to_thread(artwork.render_uploaded_cover, data, base)
+    except artwork.InvalidArtworkError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return _artwork_changed(
+        conn, settings, row, lambda: feeds.store_artwork(conn, settings, row.id, jpeg)
+    )
+
+
+@router.delete(
+    "/feeds/{feed_id}/artwork",
+    response_model=FeedOut,
+    summary="Remove a feed's uploaded artwork image",
+)
+async def delete_feed_artwork(
+    feed_id: str,
+    conn: Annotated[sqlite3.Connection, Depends(get_conn)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> FeedOut:
+    row = require_feed(conn, feed_id)
+    if row.artwork_version is None:
+        return _feed_out(
+            *_overlay_and_default(conn, settings),
+            row,
+            episodes.published_count_for_feed(conn, row.id),
+        )
+    return _artwork_changed(
+        conn, settings, row, lambda: feeds.clear_artwork(conn, settings, row.id)
     )
 
 

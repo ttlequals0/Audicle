@@ -136,6 +136,9 @@ def _locate_feed(conn: sqlite3.Connection, request: Request) -> FeedScope:
     feed_slug = request.path_params.get("slug")
     if feed_slug is not None:
         feed = feeds.get_by_slug(conn, feed_slug)
+    elif (stem := request.path_params.get("stem")) is not None:
+        feed_id, _, _ = feed_auth.split_feed_art_stem(stem)
+        feed = feeds.get(conn, feed_id) if feed_id else None
     else:
         episode_id, _ = feed_auth.split_cover_token(request.path_params.get("episode_id"))
         episode_id, _ = feed_auth.split_cover_generation(episode_id)
@@ -169,7 +172,8 @@ def enforce_feed_key(
         return
     if auth.session_is_current(conn, request.session.get(SESSION_KEY_USER)):
         return
-    _, cover_key = feed_auth.split_cover_token(request.path_params.get("episode_id"))
+    cover_stem = request.path_params.get("episode_id") or request.path_params.get("stem")
+    _, cover_key = feed_auth.split_cover_token(cover_stem)
     supplied = request.query_params.get("key") or cover_key
     if not any(feed_auth.verify(supplied, key) for key in protected):
         logger.warning(

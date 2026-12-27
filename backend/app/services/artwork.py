@@ -31,6 +31,10 @@ from app.services.atomic_write import write_bytes_atomic
 logger = logging.getLogger("app.services.artwork")
 
 
+class InvalidArtworkError(ValueError):
+    """An uploaded image the pipeline cannot use; the message is shown to the operator."""
+
+
 @dataclass(frozen=True)
 class ArtworkResult:
     jpg_path: Path
@@ -213,6 +217,30 @@ def _render_and_store(
     return ArtworkResult(
         jpg_path=output_path, source_url=source_url, embed_jpg_bytes=rendered.embed_jpg_bytes
     )
+
+
+def render_uploaded_cover(data: bytes, settings: Settings) -> bytes:
+    """Re-encode an uploaded image as the square cover JPEG, metadata stripped.
+
+    Same decode, minimum size, crop and resize as downloaded episode artwork.
+    Raises ``InvalidArtworkError`` for anything the pipeline rejects.
+    """
+
+    try:
+        return _decode_and_render(data, settings, pad_square=False).jpg_bytes
+    except _UnsupportedFormatError as exc:
+        raise InvalidArtworkError(
+            f"unsupported image format {exc.fmt or 'unknown'}; use JPEG or PNG"
+        ) from exc
+    except _SourceTooSmallError as exc:
+        raise InvalidArtworkError(
+            f"image is {exc.width}x{exc.height} px; each side must be at least "
+            f"{settings.ARTWORK_MIN_SOURCE_PX} px"
+        ) from exc
+    except Image.DecompressionBombError as exc:
+        raise InvalidArtworkError("image dimensions are too large") from exc
+    except (UnidentifiedImageError, OSError, ValueError) as exc:
+        raise InvalidArtworkError("file is not a readable image") from exc
 
 
 def _process_local_cover(
