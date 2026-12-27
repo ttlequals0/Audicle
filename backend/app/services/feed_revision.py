@@ -32,8 +32,10 @@ class FeedIdentity:
     ims_ambiguous: bool
 
 
-def _modification_state(conn: sqlite3.Connection) -> tuple[str, int]:
-    row = conn.execute("SELECT revision, modified_at FROM feed_state WHERE id=1").fetchone()
+def _modification_state(conn: sqlite3.Connection, feed_id: str) -> tuple[str, int]:
+    row = conn.execute(
+        "SELECT revision, modified_at FROM feeds WHERE id=?", (feed_id,)
+    ).fetchone()
     now = datetime.now(UTC)
     if row is not None:
         previous = datetime.fromisoformat(row["modified_at"]).astimezone(UTC)
@@ -56,42 +58,70 @@ def fingerprint(settings: Settings) -> str:
     ).hexdigest()
 
 
-def bump(conn: sqlite3.Connection, settings: Settings | None = None) -> None:
+def bump(conn: sqlite3.Connection, feed_id: str, settings: Settings | None = None) -> None:
+    modified_at, ambiguous = _modification_state(conn, feed_id)
     if settings is None:
-        modified_at, ambiguous = _modification_state(conn)
         conn.execute(
-            "UPDATE feed_state SET revision=revision+1, modified_at=?, ims_ambiguous=? WHERE id=1",
-            (modified_at, ambiguous),
+            "UPDATE feeds SET revision=revision+1, modified_at=?, ims_ambiguous=? WHERE id=?",
+            (modified_at, ambiguous, feed_id),
         )
     else:
-        modified_at, ambiguous = _modification_state(conn)
         conn.execute(
-            "UPDATE feed_state SET revision=revision+1, modified_at=?, settings_fingerprint=?, "
-            "ims_ambiguous=? "
-            "WHERE id=1",
-            (modified_at, fingerprint(settings), ambiguous),
+            "UPDATE feeds SET revision=revision+1, modified_at=?, settings_fingerprint=?, "
+            "ims_ambiguous=? WHERE id=?",
+            (modified_at, fingerprint(settings), ambiguous, feed_id),
         )
 
 
-def identity(conn: sqlite3.Connection, settings: Settings) -> FeedIdentity:
+def bump_with_inheritors(
+    conn: sqlite3.Connection,
+    feed_id: str,
+    settings: Settings | None = None,
+    *,
+    inheritors: bool = True,
+) -> None:
+    """Bump a feed; ``inheritors`` also bumps every other feed, which inherit from the
+    default feed, so pass it only when the default feed changed."""
+
+    bump(conn, feed_id, settings)
+    if inheritors:
+        bump_all(conn, skip=feed_id)
+
+
+def bump_all(
+    conn: sqlite3.Connection, *, skip: str | None = None, where: str | None = None
+) -> None:
+    """Bump every feed but ``skip``, or only those matching the SQL condition ``where``.
+
+    Each one's stale fingerprint is refreshed on its next request."""
+
+    condition = f" AND ({where})" if where else ""
+    for row in conn.execute(
+        f"SELECT id FROM feeds WHERE id IS NOT ?{condition}", (skip,)
+    ).fetchall():
+        bump(conn, row["id"])
+
+
+def identity(conn: sqlite3.Connection, feed_id: str, settings: Settings) -> FeedIdentity:
     fingerprint_value = fingerprint(settings)
-    existing = current(conn)
+    existing = current(conn, feed_id)
     if existing.settings_fingerprint == fingerprint_value:
         return existing
-    modified_at, ambiguous = _modification_state(conn)
+    modified_at, ambiguous = _modification_state(conn, feed_id)
     if not existing.settings_fingerprint:
         ambiguous = 0
     conn.execute(
-        "UPDATE feed_state SET revision=revision+1, modified_at=?, settings_fingerprint=?, "
-        "ims_ambiguous=? WHERE id=1 AND settings_fingerprint<>?",
-        (modified_at, fingerprint_value, ambiguous, fingerprint_value),
+        "UPDATE feeds SET revision=revision+1, modified_at=?, settings_fingerprint=?, "
+        "ims_ambiguous=? WHERE id=? AND settings_fingerprint<>?",
+        (modified_at, fingerprint_value, ambiguous, feed_id, fingerprint_value),
     )
-    return current(conn)
+    return current(conn, feed_id)
 
 
-def current(conn: sqlite3.Connection) -> FeedIdentity:
+def current(conn: sqlite3.Connection, feed_id: str) -> FeedIdentity:
     row = conn.execute(
-        "SELECT revision, modified_at, settings_fingerprint, ims_ambiguous FROM feed_state WHERE id=1"
+        "SELECT revision, modified_at, settings_fingerprint, ims_ambiguous FROM feeds WHERE id=?",
+        (feed_id,),
     ).fetchone()
     return FeedIdentity(
         revision=int(row["revision"]),

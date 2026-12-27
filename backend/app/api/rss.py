@@ -1,12 +1,12 @@
 """``GET /rss/{slug}.xml`` -- the Podcasting 2.0 RSS feed.
 
-The path slug is derived from ``FEED_TITLE`` (e.g. "Articles of Interest" ->
-``/rss/articles_of_interest.xml``); a request for any other slug 404s, so the
-feed URL tracks the feed name and a rename effectively retires the old URL.
+The path slug is derived from a feed's title (e.g. "Articles of Interest" ->
+``/rss/articles_of_interest.xml``) and stored on its ``feeds`` row; a request for
+any other slug 404s, so the feed URL tracks the feed name and a rename
+effectively retires the old URL.
 
-Channel metadata comes from ``Settings``; episodes come from the
-``episodes`` table; ``podcast:guid`` is initialized once and persisted via
-``services.settings_store``.
+Channel metadata comes from the feed's effective ``Settings``; episodes come from
+the ``episodes`` table; ``podcast:guid`` lives on the feed row.
 
 HTTP validators come from a persistent feed representation revision. HEAD and
 unchanged conditional requests resolve that small state before loading episode
@@ -26,7 +26,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 
-from app.api.deps import get_conn, require_feed_key
+from app.api.deps import FeedScope, enforce_feed_key, get_conn
 from app.config import Settings, get_settings
 from app.services import (
     books,
@@ -34,16 +34,15 @@ from app.services import (
     feed,
     feed_auth,
     feed_revision,
+    feeds,
     runtime_settings,
-    settings_store,
 )
-from app.services import slug as slug_module
 
 logger = logging.getLogger("app.api.rss")
 
-# require_feed_key gates the whole feed when FEED_AUTH_ENABLED (no-op otherwise).
-router = APIRouter(prefix="/rss", tags=["rss"], dependencies=[Depends(require_feed_key)])
-_rendered_feeds: OrderedDict[tuple[str, int, str, str], bytes] = OrderedDict()
+# No router-level key guard: the handler enforces the key against its own snapshot.
+router = APIRouter(prefix="/rss", tags=["rss"])
+_rendered_feeds: OrderedDict[tuple[str, str, int, str, str], bytes] = OrderedDict()
 _RENDERED_FEED_CACHE_SIZE = 8
 _RENDERED_FEED_CACHE_BYTES = 16 * 1024 * 1024
 
@@ -61,22 +60,20 @@ async def get_rss(
     if_modified_since: Annotated[str | None, Header()] = None,
     if_none_match: Annotated[str | None, Header()] = None,
 ) -> Response:
-    # Resolve settings and feed identity from one database snapshot so a
-    # concurrent settings save cannot pair new metadata with an old validator.
-    # The feed lives at exactly one slug -- the current FEED_TITLE's. Any other
-    # slug (the old /rss/rss.xml, or a pre-rename name) is a different feed and
-    # 404s, per the "rename = new feed" contract.
+    # One snapshot for feed, settings, identity and the key check, so a concurrent
+    # save cannot pair new metadata with an old validator. A feed lives at exactly
+    # one slug; any other slug 404s ("rename = new feed").
     snapshot_started = time.perf_counter()
-    settings, identity = _feed_snapshot(conn, settings)
+    try:
+        feed_row, default, settings, identity = _feed_snapshot(conn, settings, slug)
+    except HTTPException:
+        # An unknown slug takes any feed's key, so it cannot be told from a protected one.
+        enforce_feed_key(request, conn, settings, FeedScope(None, feeds.get_default(conn)))
+        raise
     snapshot_ms = (time.perf_counter() - snapshot_started) * 1000
-    settings_store.get_or_init_podcast_guid(conn, settings.BASE_URL)
-    require_feed_key(request, conn, settings)
-    if slug != slug_module.feed_slug(settings.FEED_TITLE):
-        raise HTTPException(status_code=404, detail="not found")
-    guid = settings_store.get(conn, settings_store.PODCAST_GUID_KEY)
-    if guid is None:
-        raise RuntimeError("podcast GUID initialization failed")
-    guid_epoch = settings_store.get_feed_guid_epoch(conn)
+    enforce_feed_key(request, conn, settings, FeedScope(feed_row, default))
+    guid = feed_row.podcast_guid
+    guid_epoch = feed_row.guid_epoch
 
     last_build = identity.modified_at
     key = feed_auth.active_key(settings)
@@ -84,8 +81,8 @@ async def get_rss(
     media_type = "application/rss+xml; charset=utf-8"
     headers = {
         "Last-Modified": format_datetime(last_build, usegmt=True),
-        "Cache-Control": feed_auth.cache_control(
-            conn, settings, settings.RSS_CACHE_MAX_AGE_SECONDS
+        "Cache-Control": feeds.cache_control(
+            feed_row, default, settings.RSS_CACHE_MAX_AGE_SECONDS
         ),
         "ETag": etag,
     }
@@ -106,6 +103,7 @@ async def get_rss(
     database_path = conn.execute("PRAGMA database_list").fetchone()[2]
     cache_key = (
         database_path,
+        feed_row.id,
         identity.revision,
         identity.modified_at.isoformat(),
         identity.settings_fingerprint,
@@ -113,7 +111,7 @@ async def get_rss(
     body = _rendered_feeds.get(cache_key)
     if body is None:
         list_started = time.perf_counter()
-        rows = episodes.list_for_feed(conn)
+        rows = episodes.list_for_feed(conn, feed_row.id)
         season_names = {b.season_number: b.title for b in books.list_books(conn)}
         render_started = time.perf_counter()
         body = feed.render(
@@ -165,27 +163,44 @@ def _etag_matches(if_none_match: str | None, etag: str) -> bool:
 
 
 def _feed_snapshot(
-    conn: sqlite3.Connection, base_settings: Settings
-) -> tuple[Settings, feed_revision.FeedIdentity]:
+    conn: sqlite3.Connection, base_settings: Settings, feed_slug: str
+) -> tuple[feeds.Feed, feeds.Feed, Settings, feed_revision.FeedIdentity]:
     while True:
         conn.execute("BEGIN")
-        settings = runtime_settings.validated_overlay(
-            base_settings, runtime_settings.get_all(conn)
-        )
-        identity = feed_revision.current(conn)
+        resolved = _resolve_feed(conn, base_settings, feed_slug)
+        if resolved is None:
+            conn.rollback()
+            raise HTTPException(status_code=404, detail="not found")
+        feed_row, default, settings = resolved
+        identity = feed_revision.current(conn, feed_row.id)
         if identity.settings_fingerprint == feed_revision.fingerprint(settings):
-            return settings, identity
+            return feed_row, default, settings, identity
         conn.rollback()
         conn.execute("BEGIN IMMEDIATE")
         try:
-            settings = runtime_settings.validated_overlay(
-                base_settings, runtime_settings.get_all(conn)
-            )
-            feed_revision.identity(conn, settings)
+            resolved = _resolve_feed(conn, base_settings, feed_slug)
+            if resolved is None:
+                conn.rollback()
+                raise HTTPException(status_code=404, detail="not found")
+            feed_row, default, settings = resolved
+            feed_revision.identity(conn, feed_row.id, settings)
             conn.commit()
+        except HTTPException:
+            raise
         except Exception:
             conn.rollback()
             raise
+
+
+def _resolve_feed(
+    conn: sqlite3.Connection, base_settings: Settings, feed_slug: str
+) -> tuple[feeds.Feed, feeds.Feed, Settings] | None:
+    feed_row = feeds.get_by_slug(conn, feed_slug)
+    if feed_row is None:
+        return None
+    default = feeds.get_default(conn)
+    base = runtime_settings.validated_overlay(base_settings, runtime_settings.get_all(conn, default))
+    return feed_row, default, feeds.as_settings(base, feed_row, default)
 
 
 def _is_not_modified(if_modified_since: str | None, last_build: datetime) -> bool:

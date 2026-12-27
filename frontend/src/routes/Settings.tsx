@@ -6,7 +6,6 @@ import {
   ApiError,
   postForm,
   readCsrf,
-  FeedAuthStatus,
   LlmConnectionTestResponse,
   LlmModelsResponse,
   SettingsPayload,
@@ -17,7 +16,11 @@ import { useAuth } from "../lib/auth";
 import { useHealthLive } from "../lib/useHealthLive";
 import { useUnsavedChanges } from "../lib/useUnsavedChanges";
 import CollapsibleSection from "../components/CollapsibleSection";
+import FeedRulesWidget from "../components/FeedRulesSettings";
+import FeedsWidget from "../components/FeedsSettings";
 import { SettingsSearchContext } from "../components/SettingsSearchContext";
+import StatusMessage from "../components/StatusMessage";
+import Toggle from "../components/Toggle";
 
 /**
  * Operator-facing setting groups, plus the prompt
@@ -47,16 +50,6 @@ const GROUPS: Record<string, string[]> = {
     "LLM_RETRY_COUNT",
     "LLM_PRONUNCIATION_CONCURRENCY",
     "PRONUNCIATION_SCOPE",
-  ],
-  Feed: [
-    "FEED_TITLE",
-    "FEED_DESCRIPTION",
-    "FEED_AUTHOR",
-    "FEED_EMAIL",
-    "FEED_LANGUAGE",
-    "FEED_CATEGORY",
-    "FEED_EXPLICIT",
-    "FEED_ARTWORK_URL",
   ],
   Connections: [
     "BASE_URL",
@@ -222,7 +215,7 @@ const GROUPS: Record<string, string[]> = {
     "JOB_TIMEOUT_PER_CHUNK_SECONDS",
     "JOB_TIMEOUT_CEILING_MULTIPLIER",
   ],
-  Retention: ["RETENTION_DAYS", "RETENTION_SWEEP_HOUR_UTC", "MIGRATION_BACKUP_RETENTION_DAYS"],
+  Retention: ["RETENTION_SWEEP_HOUR_UTC", "MIGRATION_BACKUP_RETENTION_DAYS"],
   Logging: ["LOG_LEVEL", "LOG_FORMAT"],
   RSS: ["RSS_CACHE_MAX_AGE_SECONDS"],
   Operations: ["QUEUE_POLL_INTERVAL_SECONDS"],
@@ -249,7 +242,8 @@ const STANDALONE_SECTIONS = [
   "Site overrides",
   "Voices",
   "End chime",
-  "Authenticated feeds",
+  "Feeds",
+  "Feed rules",
   "Admin access",
   "System info",
   "Sidecar settings",
@@ -289,7 +283,7 @@ const CATEGORIES: { name: string; description: string; entries: string[] }[] = [
     // The podcast as subscribers receive it.
     name: "Publishing",
     description: "Podcast details, artwork and subscribers",
-    entries: ["Feed", "Artwork", "Chapters", "RSS", "Authenticated feeds", "Retention"],
+    entries: ["Feeds", "Feed rules", "Artwork", "Chapters", "RSS", "Retention"],
   },
   {
     // The services this app talks to. Named "Services" rather than
@@ -326,12 +320,12 @@ const SECTION_SUMMARIES: Record<string, string> = {
   "Audio output": "Set MP3 encoding, loudness and silence handling.",
   "End chime": "Upload or preview the sound at the end of each episode.",
   "TTS delivery": "Set retry budgets and wrapper restart behavior.",
-  Feed: "Set your podcast title, description, author and cover image.",
+  Feeds: "Create feeds and set each one's title, cover, access key and retention.",
+  "Feed rules": "Send articles from a website to a feed automatically.",
   Artwork: "Configure fallback artwork, image sizes and quality.",
   Chapters: "Control chapter detection and target chapter length.",
   RSS: "Set how long podcast apps can cache the feed.",
-  "Authenticated feeds": "Manage the access key used by podcast subscribers.",
-  Retention: "Choose when old episodes and backups are deleted.",
+  Retention: "Choose when old backups are deleted and when the cleanup runs.",
   LLM: "Choose your AI provider, model and API credentials.",
   Connections: "Set public URLs and connect extraction and speech services.",
   Timeouts: "Set request time limits for upstream services.",
@@ -406,16 +400,6 @@ function settingLabel(key: string): string {
   );
 }
 
-function feedbackRole(message: string): "alert" | "status" {
-  return /failed|error|cannot|incorrect|unable|invalid|must be/i.test(message) ? "alert" : "status";
-}
-
-function FeedbackMsg({ msg, as: Tag = "span" }: { msg: string | null; as?: "span" | "p" }) {
-  if (!msg) return null;
-  const role = feedbackRole(msg);
-  return <Tag className={`text-sm ${role === "alert" ? "text-danger" : "text-accent"}`} role={role}>{msg}</Tag>;
-}
-
 const SIDECAR_GROUPS = [
   {
     key: "render",
@@ -481,7 +465,8 @@ const WIDGET_SEARCH_TERMS: Record<string, string[]> = {
   "Site overrides": ["domain", "default strategy", "teaser threshold", "proxy template", "cookie jar", "subscriber login", "test URL"],
   Voices: ["reference voice slots", "audition sample text", "upload", "replace", "rename"],
   "End chime": ["CHIME_ENABLED", "upload clip", "preview"],
-  "Authenticated feeds": ["FEED_AUTH_ENABLED", "FEED_AUTH_KEY", "feed URL", "regenerate key", "copy"],
+  Feeds: ["title", "description", "author", "email", "language", "category", "artwork", "explicit", "retention days", "FEED_TITLE", "FEED_AUTH_ENABLED", "FEED_AUTH_KEY", "RETENTION_DAYS", "authenticated feed", "access key", "feed URL", "regenerate key", "recreate", "delete feed", "default feed", "inherit"],
+  "Feed rules": ["host", "domain", "website", "assign", "route", "source"],
   "Pronunciation corrections": ["word", "spoken", "override", "spell", "case sensitive", "lexicon", "export"],
   "Admin access": ["current password", "new password", "change password", "remove password"],
 };
@@ -528,7 +513,7 @@ const PASSWORD_MANAGER_IGNORE = {
 
 // One terse help line per group, rendered above the group's fields.
 const GROUP_NOTES: Record<string, string> = {
-  Feed: "Changes appear when the podcast app next refreshes the feed.",
+  Retention: "How long episodes are kept is set per feed, under Feeds.",
   "TTS backend":
     "The wrapper runs locally. The openai-api backend uses another speech server and its voices. " +
     "Choose its voice with TTS API voice. TTS API extra body adds JSON fields to each speech request sent to a remote server, for example {\"speed\": 1.1}. " +
@@ -570,9 +555,21 @@ const MASKED_KEYS = new Set([
   "WHISPER_API_KEY",
 ]);
 // Allowlisted so the backend overlay reads them, but written only through the
-// dedicated AuthenticatedFeedsWidget -- keep them out of the generic form's
-// draft so "save all" never PUTs them (the backend rejects that path).
-const ENDPOINT_MANAGED_KEYS = new Set(["FEED_AUTH_ENABLED", "FEED_AUTH_KEY"]);
+// feeds API (the Feeds widget). Keep them out of the generic form's draft so
+// "save all" never PUTs them; PUT /settings only keeps them as aliases for the default feed.
+const ENDPOINT_MANAGED_KEYS = new Set([
+  "FEED_TITLE",
+  "FEED_DESCRIPTION",
+  "FEED_AUTHOR",
+  "FEED_EMAIL",
+  "FEED_LANGUAGE",
+  "FEED_CATEGORY",
+  "FEED_EXPLICIT",
+  "FEED_ARTWORK_URL",
+  "FEED_AUTH_ENABLED",
+  "FEED_AUTH_KEY",
+  "RETENTION_DAYS",
+]);
 const PROVIDER_OPTIONS = ["openai-compatible", "anthropic", "openrouter", "ollama"];
 // Keep in sync with the EXTRACTION_ENGINE Literal in backend/app/config.py. The
 // backend rejects any other value on PUT, so this list only drives the dropdown.
@@ -659,30 +656,6 @@ function WebhookTest() {
       </button>
       {msg && <span className={`text-sm ${msg.ok ? "text-accent" : "text-danger"}`} role={msg.ok ? "status" : "alert"}>{msg.text}</span>}
     </div>
-  );
-}
-
-function Toggle({
-  id,
-  checked,
-  onChange,
-  label,
-}: {
-  id: string;
-  checked: boolean;
-  onChange: (v: boolean) => void;
-  label?: string;
-}) {
-  return (
-    <button
-      type="button"
-      id={id}
-      role="switch"
-      aria-checked={checked}
-      aria-label={label ?? settingLabel(id)}
-      className="toggle"
-      onClick={() => onChange(!checked)}
-    />
   );
 }
 
@@ -956,7 +929,8 @@ export default function SettingsRoute() {
       fallbacksQ.data !== undefined ? <SourceFallbacksTable initial={fallbacksQ.data} /> : null,
     Voices: <VoicesWidget />,
     "End chime": <ChimeWidget />,
-    "Authenticated feeds": <AuthenticatedFeedsWidget />,
+    Feeds: <FeedsWidget />,
+    "Feed rules": <FeedRulesWidget />,
     "Admin access": authStatus ? (
       <SecuritySection passwordSet={authStatus.password_set} onChanged={refreshAuth} />
     ) : null,
@@ -1236,6 +1210,7 @@ export default function SettingsRoute() {
                   ) : isBool ? (
                     <Toggle
                       id={key}
+                      label={settingLabel(key)}
                       checked={draft[key] === "true"}
                       onChange={(v) => updateDraft(key, v ? "true" : "false")}
                     />
@@ -1251,9 +1226,6 @@ export default function SettingsRoute() {
                         updateDraft(key, e.target.value)
                       }
                     />
-                  )}
-                  {key === "FEED_ARTWORK_URL" && (
-                    <ArtworkPreview value={draft[key] ?? ""} />
                   )}
                 </div>
               );
@@ -1310,38 +1282,6 @@ export default function SettingsRoute() {
       )}
     </div>
     </SettingsSearchContext.Provider>
-  );
-}
-
-// Live preview of the feed cover. An empty value previews the locally-seeded
-// /media/default.jpg branding art. The published feed falls back to the same
-// branding cover served from DEFAULT_ARTWORK_URL (a stable external .jpg) when
-// no FEED_ARTWORK_URL is set; the preview uses the local copy so it always
-// renders in-app without depending on the external URL.
-function ArtworkPreview({ value }: { value: string }) {
-  const src = value.trim() || "/media/default.jpg";
-  const [failed, setFailed] = useState(false);
-  useEffect(() => setFailed(false), [src]);
-  return (
-    <div className="mt-2 flex items-center gap-3">
-      {failed ? (
-        <div
-          className="artwork-preview grid place-items-center text-xs text-mute bg-surface"
-        >
-          No image
-        </div>
-      ) : (
-        <img
-          src={src}
-          alt="feed cover preview"
-          className="artwork-preview"
-          onError={() => setFailed(true)}
-        />
-      )}
-      <span className="text-sm text-mute">
-        {value.trim() ? "Custom cover" : "Default cover"}
-      </span>
-    </div>
   );
 }
 
@@ -1593,7 +1533,7 @@ function SecuritySection({
             Remove password
           </button>
         )}
-      <FeedbackMsg msg={msg} />
+      <StatusMessage msg={msg} />
       </div>
     </section>
   );
@@ -1671,7 +1611,7 @@ function PromptEditor({ initial }: { initial: string }) {
         >
           {reset.isPending ? "Resetting..." : "Reset to default"}
         </button>
-        <FeedbackMsg msg={msg} />
+        <StatusMessage msg={msg} />
       </div>
     </section>
   );
@@ -1847,7 +1787,7 @@ function CorrectionsTable({ initial }: { initial: Record<string, CorrectionEntry
         >
           {reset.isPending ? "Clearing..." : "Clear all"}
         </button>
-        <FeedbackMsg msg={msg} />
+        <StatusMessage msg={msg} />
       </div>
     </section>
   );
@@ -2100,7 +2040,7 @@ function SourceFallbacksTable({ initial }: { initial: SourceFallbacksConfig }) {
         <button className="btn-primary" disabled={m.isPending} onClick={() => m.mutate()}>
           {m.isPending ? "Saving..." : "Save site overrides"}
         </button>
-        <FeedbackMsg msg={msg} />
+        <StatusMessage msg={msg} />
       </div>
 
       <div className="space-y-1 pt-2">
@@ -2353,7 +2293,7 @@ function VoicesWidget() {
           onChange={(e) => setSample(e.target.value)}
         />
       </div>
-      <FeedbackMsg msg={msg} as="p" />
+      <StatusMessage msg={msg} as="p" />
       {auditionUrl && (
         <audio src={auditionUrl} controls autoPlay className="w-full" aria-label="Generated voice audition" />
       )}
@@ -2458,7 +2398,7 @@ function ChimeWidget() {
         <label className="label mb-0" htmlFor="CHIME_ENABLED">
           Enabled
         </label>
-        <Toggle id="CHIME_ENABLED" checked={enabled} onChange={(v) => toggleM.mutate(v)} />
+        <Toggle id="CHIME_ENABLED" label={settingLabel("CHIME_ENABLED")} checked={enabled} onChange={(v) => toggleM.mutate(v)} />
       </div>
       {data?.present && !enabled && (
         <p className="text-sm text-danger">
@@ -2470,7 +2410,7 @@ function ChimeWidget() {
           The chime is enabled. Upload a clip to hear it at the end of each episode.
         </p>
       )}
-      <FeedbackMsg msg={msg} as="p" />
+      <StatusMessage msg={msg} as="p" />
       {data?.present && (
         <audio
           src={`/api/v1/chime/preview?v=${bust}`}
@@ -2502,146 +2442,6 @@ function ChimeWidget() {
           </>
         )}
       </div>
-    </div>
-  );
-}
-
-// A read-only value with a copy-to-clipboard button. Selects on focus so the
-// keyboard path works when the clipboard API is blocked (non-HTTPS origin).
-function CopyRow({
-  label,
-  value,
-  copied,
-  onCopy,
-}: {
-  label: string;
-  value: string;
-  copied: boolean;
-  onCopy: () => void;
-}) {
-  return (
-    <div className="space-y-1">
-      <label className="label">{label}</label>
-      <div className="flex items-center gap-2">
-        <input
-          className="field flex-1 font-mono text-xs"
-          aria-label={label}
-          readOnly
-          value={value}
-          onFocus={(e) => e.target.select()}
-        />
-        <button className="btn-ghost shrink-0" onClick={onCopy}>
-          {copied ? "Copied" : "Copy"}
-        </button>
-      </div>
-    </div>
-  );
-}
-
-// Authenticated feeds: an optional global key required on every feed/media URL.
-// The key is server-generated on enable; the operator copies the keyed feed URL
-// to re-subscribe apps. Enabling or regenerating breaks existing subscriptions.
-function AuthenticatedFeedsWidget() {
-  const qc = useQueryClient();
-  const authQ = useQuery({
-    queryKey: ["feed-auth"],
-    queryFn: () => api<FeedAuthStatus>("/api/v1/feed-auth"),
-  });
-  const [copied, setCopied] = useState<string | null>(null);
-  const [msg, setMsg] = useState<string | null>(null);
-
-  // Both mutations also invalidate ["settings"] so the Feed page's copy button
-  // (which reads settings.feed_url) picks up the newly keyed/keyless URL.
-  const toggleM = useMutation({
-    mutationFn: (enabled: boolean) =>
-      api<FeedAuthStatus>("/api/v1/feed-auth", {
-        method: "POST",
-        body: JSON.stringify({ enabled }),
-      }),
-    onSuccess: (d) => {
-      qc.setQueryData(["feed-auth"], d);
-      qc.invalidateQueries({ queryKey: ["settings"] });
-    },
-    onError: (e) => setMsg(`failed${e instanceof ApiError ? ` (${e.status})` : ""}`),
-  });
-
-  const regenM = useMutation({
-    mutationFn: () =>
-      api<FeedAuthStatus>("/api/v1/feed-auth/regenerate", { method: "POST" }),
-    onSuccess: (d) => {
-      qc.setQueryData(["feed-auth"], d);
-      qc.invalidateQueries({ queryKey: ["settings"] });
-      setMsg("Key rotated. Subscribe again in each app using the new URL.");
-    },
-    onError: (e) => setMsg(`rotate failed${e instanceof ApiError ? ` (${e.status})` : ""}`),
-  });
-
-  const copy = async (field: string, value: string) => {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopied(field);
-      setTimeout(() => setCopied((c) => (c === field ? null : c)), 1500);
-    } catch {
-      setMsg("Copy failed. Select the field and copy manually.");
-    }
-  };
-
-  const regenerate = () => {
-    if (!confirm("Rotate the feed key? Every subscribed app must re-subscribe with the new URL.")) {
-      return;
-    }
-    setMsg(null);
-    regenM.mutate();
-  };
-
-  const data = authQ.data;
-  const enabled = Boolean(data?.enabled);
-
-  return (
-    <div className="space-y-3">
-      <p className="text-sm text-mute">
-        Require a key on feed and media URLs. When disabled, anyone with the URL can subscribe.
-      </p>
-      <div className="flex items-center justify-between gap-3 py-1">
-        <label className="label mb-0" htmlFor="FEED_AUTH_ENABLED">
-          Enabled
-        </label>
-        <Toggle
-          id="FEED_AUTH_ENABLED"
-          checked={enabled}
-          onChange={(v) => {
-            setMsg(null);
-            toggleM.mutate(v);
-          }}
-        />
-      </div>
-      {enabled && (
-        <p className="text-sm text-danger">
-          Subscribe again using the feed URL below. Apps with the old URL cannot access the feed.
-        </p>
-      )}
-      {enabled && data?.keyed_feed_url && (
-        <CopyRow
-          label="Feed URL"
-          value={data.keyed_feed_url}
-          copied={copied === "url"}
-          onCopy={() => copy("url", data.keyed_feed_url!)}
-        />
-      )}
-      {enabled && data?.key && (
-        <CopyRow
-          label="key"
-          value={data.key}
-          copied={copied === "key"}
-          onCopy={() => copy("key", data.key!)}
-        />
-      )}
-      <FeedbackMsg msg={msg} as="p" />
-      {enabled && (
-        <button className="btn-ghost btn-danger" onClick={regenerate} disabled={regenM.isPending}>
-          {regenM.isPending ? "Rotating..." : "Regenerate key"}
-        </button>
-      )}
     </div>
   );
 }

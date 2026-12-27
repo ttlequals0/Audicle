@@ -1,0 +1,185 @@
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import "@testing-library/jest-dom/vitest";
+import Feed from "./Feed";
+import { feedRow, ref, renderWithClient } from "../test/feedFixtures";
+
+const { apiMock, apiListMock } = vi.hoisted(() => ({ apiMock: vi.fn(), apiListMock: vi.fn() }));
+
+vi.mock("../lib/api", async () => ({
+  ...(await vi.importActual<typeof import("../lib/api")>("../lib/api")),
+  api: apiMock,
+  apiList: apiListMock,
+}));
+vi.mock("../components/AudioPlayer", () => ({ default: () => null }));
+
+const feedRowWith = (id: string, title: string, count: number, isDefault = false) =>
+  feedRow(id, title, { is_default: isDefault, episode_count: count });
+const episode = (id: string, title: string, feed: ReturnType<typeof ref>, over = {}) => ({
+  id,
+  title,
+  author: null,
+  original_url: `https://a.test/${id}`,
+  audio_path: "x",
+  audio_size_bytes: null,
+  artwork_path: null,
+  duration_secs: 60,
+  pub_date: "2026-01-01T00:00:00Z",
+  updated_at: "2026-01-01T00:00:00Z",
+  has_cleaned_text: false,
+  has_chapters: false,
+  source_type: "url",
+  source_filename: null,
+  voice_label: null,
+  book_id: null,
+  feed,
+  ...over,
+});
+
+let feedList: ReturnType<typeof feedRow>[];
+let episodes: ReturnType<typeof episode>[];
+
+const renderFeed = () => renderWithClient(<Feed />);
+
+const episodeUrls = () => apiListMock.mock.calls.map(([path]) => path as string);
+
+beforeEach(() => {
+  feedList = [feedRowWith("f1", "Audicle", 1, true), feedRowWith("f2", "Tech Reads", 1)];
+  episodes = [
+    episode("e1", "First story", ref("f1", "Audicle")),
+    episode("e2", "Second story", ref("f2", "Tech Reads")),
+  ];
+  apiMock.mockImplementation((path: string, init?: { method?: string }) => {
+    if (path === "/api/v1/settings") return Promise.resolve({ feed_url: "https://feeds.test/f1.xml" });
+    if (path === "/api/v1/feeds") return Promise.resolve(feedList);
+    if (init?.method === "PATCH") {
+      return Promise.resolve({ id: "e1", feed: ref("f2", "Tech Reads"), moved_episode_ids: ["e1"] });
+    }
+    return Promise.resolve({});
+  });
+  apiListMock.mockImplementation((path: string) => {
+    const filter = /feed=([^&]+)/.exec(path)?.[1];
+    const items = filter ? episodes.filter((e) => e.feed?.id === filter) : episodes;
+    return Promise.resolve({ items, total: items.length });
+  });
+});
+
+afterEach(() => {
+  cleanup();
+  apiMock.mockReset();
+  apiListMock.mockReset();
+  vi.restoreAllMocks();
+});
+
+describe("Feed page with several feeds", () => {
+  it("lists every feed with its count and copies that feed's URL", async () => {
+    const user = userEvent.setup();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+    renderFeed();
+    const list = await screen.findByRole("list", { name: "Feeds" });
+    const rows = within(list).getAllByRole("listitem");
+    expect(rows).toHaveLength(2);
+    expect(rows[1]).toHaveTextContent("Tech Reads");
+    expect(rows[1]).toHaveTextContent("1 episode");
+    await user.click(within(rows[1]).getByRole("button", { name: "Copy feed URL for Tech Reads" }));
+    expect(writeText).toHaveBeenCalledWith("https://feeds.test/f2.xml");
+    vi.unstubAllGlobals();
+  });
+
+  it("shows a QR code for a feed", async () => {
+    const user = userEvent.setup();
+    renderFeed();
+    await user.click(await screen.findByRole("button", { name: "QR code for Tech Reads" }));
+    expect(screen.getByRole("img", { name: /QR code of the feed URL for Tech Reads/ })).toBeInTheDocument();
+  });
+
+  it("opens on all feeds, then filters server-side by row and clears on a second tap", async () => {
+    const user = userEvent.setup();
+    renderFeed();
+    expect(await screen.findByText("Second story")).toBeInTheDocument();
+    expect(screen.getByText("First story")).toBeInTheDocument();
+    expect(episodeUrls().every((p) => !p.includes("feed="))).toBe(true);
+
+    const row = screen.getByRole("button", { name: "Show only Tech Reads" });
+    expect(row).toHaveAttribute("aria-pressed", "false");
+    await user.click(row);
+    await waitFor(() => expect(screen.queryByText("First story")).not.toBeInTheDocument());
+    expect(episodeUrls().some((p) => p.includes("feed=f2"))).toBe(true);
+    expect(row).toHaveAttribute("aria-pressed", "true");
+
+    await user.click(row);
+    expect(await screen.findByText("First story")).toBeInTheDocument();
+    expect(row).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("filters from an episode's feed tag and keeps search inside the filter", async () => {
+    const user = userEvent.setup();
+    renderFeed();
+    await screen.findByText("First story");
+    const article = screen.getByRole("article", { name: "Episode Second story" });
+    await user.click(within(article).getByRole("button", { name: /Feed Tech Reads/ }));
+    await waitFor(() => expect(screen.queryByText("First story")).not.toBeInTheDocument());
+    await user.type(screen.getByLabelText("Search episodes"), "sec");
+    await waitFor(() =>
+      expect(episodeUrls().some((p) => p.includes("feed=f2") && p.includes("q=sec"))).toBe(true)
+    );
+  });
+
+  it("moves an episode with PATCH and refreshes the lists", async () => {
+    const user = userEvent.setup();
+    renderFeed();
+    await screen.findByText("First story");
+    await user.click(screen.getByRole("button", { name: "Redo actions for First story" }));
+    await user.click(await screen.findByRole("menuitem", { name: /Move to feed/ }));
+    const dialog = screen.getByRole("dialog", { name: /Move First story/ });
+    expect(within(dialog).queryByRole("option", { name: "Audicle" })).not.toBeInTheDocument();
+    const before = apiListMock.mock.calls.length;
+    await user.click(within(dialog).getByRole("button", { name: "Move" }));
+    await waitFor(() =>
+      expect(apiMock).toHaveBeenCalledWith("/api/v1/episodes/e1", {
+        method: "PATCH",
+        body: JSON.stringify({ feed: "f2" }),
+      })
+    );
+    expect(await screen.findByText("moved 1 episode to Tech Reads")).toBeInTheDocument();
+    await waitFor(() => expect(apiListMock.mock.calls.length).toBeGreaterThan(before));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("warns that a book chapter moves the whole book", async () => {
+    episodes = [
+      episode("e1", "Chapter 7", ref("f1", "Audicle"), {
+        source_type: "upload",
+        source_filename: "book.epub",
+        original_url: "upload://abc/book.epub#chapter=7",
+        book_id: "abc",
+      }),
+    ];
+    const user = userEvent.setup();
+    renderFeed();
+    await user.click(await screen.findByRole("button", { name: "Redo actions for Chapter 7" }));
+    await user.click(await screen.findByRole("menuitem", { name: /Move to feed/ }));
+    expect(screen.getByText(/The whole book moves with it/)).toBeInTheDocument();
+  });
+});
+
+describe("Feed page with one feed", () => {
+  beforeEach(() => {
+    feedList = [feedRowWith("f1", "Audicle", 2, true)];
+  });
+
+  it("keeps the original layout: no feed list, tags or move action", async () => {
+    const user = userEvent.setup();
+    renderFeed();
+    await screen.findByText("First story");
+    await waitFor(() => expect(apiMock).toHaveBeenCalledWith("/api/v1/feeds"));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.queryByRole("list", { name: "Feeds" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Feed Audicle/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Copy feed URL" })).toBeInTheDocument();
+    await user.click(screen.getAllByRole("button", { name: /Redo actions/ })[0]);
+    expect(screen.queryByRole("menuitem", { name: /Move to feed/ })).not.toBeInTheDocument();
+  });
+});

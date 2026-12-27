@@ -11,10 +11,11 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
 from app.api.deps import get_conn, require_voice_loaded
+from app.api.v1.feed_ref import FeedRef, ref_by_id, refs_by_id, require_feed
 from app.api.v1.jobs import _EPISODE_ID_RE
 from app.config import Settings, get_settings
 from app.core import database
-from app.services import books, feed_revision, runtime_settings, voices
+from app.services import books, feed_revision, feeds, jobs, runtime_settings, voices
 
 router = APIRouter(prefix="/books", tags=["books"])
 _STATUSES = ("not_queued", "queued", "processing", "done", "failed", "cancelled", "removed")
@@ -44,6 +45,7 @@ class BookResponse(BaseModel):
     created_at: str
     counts: dict[str, int]
     can_resume: bool
+    feed: FeedRef | None = None
     chapters: list[BookChapterOut]
     queued: list[int] = []
     skipped: list[int] = []
@@ -54,12 +56,18 @@ class QueueChaptersRequest(BaseModel):
 
     chapters: str | list[StrictInt]
     voice: str | None = None
+    feed: str | None = Field(
+        default=None,
+        max_length=64,
+        description="Feed id or slug; must be the book's own feed (move the book to change it).",
+    )
 
 
 def _response(
     book: books.Book,
     summary: books.BookSummary,
     chapters: list[BookChapterOut],
+    feed: FeedRef | None,
     queued: list[int] | None = None,
     skipped: list[int] | None = None,
 ) -> BookResponse:
@@ -75,6 +83,7 @@ def _response(
         created_at=book.created_at,
         counts={s: summary.counts.get(s, 0) for s in _STATUSES},
         can_resume=summary.can_resume,
+        feed=feed,
         chapters=chapters,
         queued=queued or [],
         skipped=skipped or [],
@@ -109,7 +118,7 @@ def book_response(
         )
         for c in chapters
     ]
-    return _response(book, summary, outs, queued, skipped)
+    return _response(book, summary, outs, ref_by_id(conn, book.feed_id), queued, skipped)
 
 
 def queue_selection(
@@ -144,7 +153,11 @@ def _get_or_404(conn: sqlite3.Connection, book_id: str) -> books.Book:
 async def list_books(conn: Annotated[sqlite3.Connection, Depends(get_conn)]) -> list[BookResponse]:
     summaries = books.book_summaries(conn)
     empty = books.BookSummary(counts={}, can_resume=False)
-    return [_response(b, summaries.get(b.id, empty), []) for b in books.list_books(conn)]
+    refs = refs_by_id(conn)
+    return [
+        _response(b, summaries.get(b.id, empty), [], refs.get(b.feed_id or ""))
+        for b in books.list_books(conn)
+    ]
 
 
 @router.get("/{book_id}", response_model=BookResponse, summary="Book detail with every chapter")
@@ -170,6 +183,10 @@ async def queue_chapters(
     _get_or_404(conn, book_id)
     with database.upload_staging_lock(settings.DATA_DIR, book_id):
         book = _get_or_404(conn, book_id)
+        if body.feed is not None:
+            target = require_feed(conn, body.feed)
+            if target.id != book.feed_id:
+                raise jobs.FeedConflictError.owned_by(conn, book.id, book.feed_id)
         try:
             return queue_selection(conn, book, body.chapters, body.voice)
         except ValueError as exc:
@@ -184,11 +201,11 @@ async def delete_book(
 ) -> Response:
     _get_or_404(conn, book_id)
     with database.upload_staging_lock(settings.DATA_DIR, book_id):
-        _get_or_404(conn, book_id)
+        book = _get_or_404(conn, book_id)
         if books.has_in_flight(conn, book_id):
             raise HTTPException(status_code=409, detail="a chapter of this book is processing")
         published = books.has_published_chapter(conn, book_id)
         books.delete_book(conn, settings, book_id)
         if published:
-            feed_revision.bump(conn)
+            feed_revision.bump(conn, book.feed_id or feeds.get_default(conn).id)
     return Response(status_code=204)

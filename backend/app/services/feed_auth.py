@@ -1,24 +1,22 @@
-"""Optional global feed-key auth for the public feed + media surface.
+"""Optional per-feed key auth for the public feed + media surface.
 
-When ``FEED_AUTH_ENABLED`` is on, every public feed/asset URL requires the
-global ``FEED_AUTH_KEY``. RSS, mp3, vtt, and txt carry it as ``?key=``; cover
-art embeds it in the path token (``/media/<episode_id>-<key>.jpg``) because
+When a feed has auth on, every public URL of that feed requires the feed's own
+key. RSS, mp3, vtt, and txt carry it as ``?key=``; cover art embeds it in the path token (``/media/<episode_id>-<key>.jpg``) because
 podcast apps and CDNs reject image URLs that end in a query string. The key is
 64 lowercase hex chars (``secrets.token_hex(32)``); hex has no hyphens, so the
 cover token splits unambiguously on the last hyphen.
 
-Both settings live in the runtime-settings overlay, read per request (no
-caching) so a rotation applies with no restart. This module holds the pure
-helpers; the route guard is ``app.api.deps.require_feed_key``.
+Auth state lives on the feeds row, read per request (no caching) so a rotation
+applies with no restart. This module holds the pure helpers; the effective
+per-feed state is ``feeds.effective_auth`` and the route guard is
+``app.api.deps.require_feed_key``.
 """
 
 from __future__ import annotations
 
 import hmac
-import json
 import re
 import secrets
-import sqlite3
 
 from app.config import Settings
 
@@ -33,38 +31,6 @@ def generate_key() -> str:
     """64 lowercase hex chars; the charset keeps the cover token unambiguous."""
 
     return secrets.token_hex(32)
-
-
-def effective_auth(conn: sqlite3.Connection, settings: Settings) -> tuple[bool, str | None]:
-    """Effective ``(enabled, key)`` for the route guard.
-
-    A targeted read of just the two feed-auth rows on the request-scoped
-    connection, with the env/code ``Settings`` as the fallback -- cheaper than a
-    full ``runtime_settings.overlay()`` on every media request (no new connection,
-    no all-rows coercion), and it reuses the handler's connection. Read per
-    request so a rotation applies with no restart.
-    """
-
-    rows = conn.execute(
-        "SELECT key, value FROM runtime_settings WHERE key IN (?, ?)",
-        ("FEED_AUTH_ENABLED", "FEED_AUTH_KEY"),
-    ).fetchall()
-    stored = {row["key"]: row["value"] for row in rows}
-    enabled = settings.FEED_AUTH_ENABLED
-    if "FEED_AUTH_ENABLED" in stored:
-        try:
-            enabled = bool(json.loads(stored["FEED_AUTH_ENABLED"]))
-        except (TypeError, ValueError):
-            enabled = stored["FEED_AUTH_ENABLED"].strip().lower() in {"true", "1", "yes"}
-    key = stored.get("FEED_AUTH_KEY", settings.FEED_AUTH_KEY)
-    return bool(enabled), (key or None)
-
-
-def cache_control(conn: sqlite3.Connection, settings: Settings, public_max_age: int) -> str:
-    enabled, _ = effective_auth(conn, settings)
-    if enabled:
-        return "private, no-store"
-    return f"public, max-age={public_max_age}"
 
 
 def active_key(settings: Settings) -> str | None:
@@ -97,6 +63,20 @@ def split_cover_token(token: str | None) -> tuple[str | None, str | None]:
     if sep and KEY_RE.fullmatch(tail):
         return head, tail
     return token, None
+
+
+def split_feed_art_stem(stem: str | None) -> tuple[str | None, str | None, str | None]:
+    """Split an uploaded feed artwork stem into ``(feed_id, version, key)``.
+
+    The stem is ``<feed_id>-<version>`` plus the optional ``-<key>`` token of a
+    cover URL. Feed ids and versions are hyphen-free hex.
+    """
+
+    head, key = split_cover_token(stem)
+    feed_id, sep, version = (head or "").rpartition("-")
+    if not sep or not feed_id or not version:
+        return None, None, key
+    return feed_id, version, key
 
 
 def split_cover_generation(token: str | None) -> tuple[str | None, str | None]:

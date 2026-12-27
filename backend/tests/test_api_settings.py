@@ -8,7 +8,7 @@ from app.api.v1 import settings as settings_api
 from app.config import Settings, get_settings
 from app.core import database
 from app.main import create_app
-from app.services import ocr, runtime_settings, settings_store
+from app.services import feeds, ocr, runtime_settings
 from fastapi.testclient import TestClient
 
 
@@ -20,10 +20,8 @@ def _client(env: Path) -> TestClient:
 def _guids(env: Path) -> tuple[str | None, int]:
     conn = database.connect(database.db_path(env))
     try:
-        return (
-            settings_store.get(conn, settings_store.PODCAST_GUID_KEY),
-            settings_store.get_feed_guid_epoch(conn),
-        )
+        default = feeds.get_default(conn)
+        return default.podcast_guid, default.guid_epoch
     finally:
         conn.close()
 

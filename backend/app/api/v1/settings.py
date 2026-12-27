@@ -25,10 +25,9 @@ from app.config import RUNTIME_SETTING_BOUNDS, Settings, get_settings, parse_ext
 from app.services import (
     chapters,
     feed,
-    feed_auth,
     feed_revision,
+    feeds,
     runtime_settings,
-    settings_store,
     sidecar_settings,
     slug,
 )
@@ -215,7 +214,7 @@ async def put_settings_overrides(
                 continue
             _validate_value(key, value, settings)
             updates[key] = value
-            proposed[key] = runtime_settings._serialize(value)
+            proposed[key] = runtime_settings.serialize(value)
 
         try:
             effective = runtime_settings.validated_overlay(settings, proposed)
@@ -226,19 +225,26 @@ async def put_settings_overrides(
                 chapters.validate_geometry(effective)
             except ValueError as exc:
                 raise HTTPException(status_code=400, detail=str(exc)) from exc
-        runtime_settings.apply(conn, updates, manage_transaction=False)
+        try:
+            runtime_settings.apply(conn, updates, manage_transaction=False)
+        except feeds.InvalidFeedValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         stored = runtime_settings.get_all(conn)
         if (
             "FEED_TITLE" in payload
             and slug.feed_slug(_effective_title(stored, effective)) != old_slug
         ):
-            settings_store.rotate_feed_guids(conn, effective.BASE_URL, commit=False)
+            feeds.rotate_guids(conn, feeds.get_default(conn), effective.BASE_URL)
         if any(
             key.startswith("FEED_") or key in {"BASE_URL", "DEFAULT_ARTWORK_URL"}
             for key in updates
         ):
-            feed_revision.bump(conn, effective)
+            default_id = feeds.get_default(conn).id
+            feed_revision.bump_with_inheritors(conn, default_id, effective)
         conn.commit()
+    except feeds.SlugConflictError as exc:
+        conn.rollback()
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except Exception:
         conn.rollback()
         raise
@@ -263,7 +269,8 @@ def _effective_feed_key(conn: sqlite3.Connection, settings: Settings) -> str | N
     """The feed key to advertise in ``feed_url``: the active key when auth is on,
     else None so the URL stays keyless."""
 
-    enabled, key = feed_auth.effective_auth(conn, settings)
+    default = feeds.get_default(conn)
+    enabled, key = feeds.effective_auth(default, default)
     return key if enabled else None
 
 
@@ -279,7 +286,12 @@ def _masked_response(
     authenticated feeds are on, so the Feed page's copy button matches."""
 
     values = {}
+    env_defaults = defaults_settings or settings
     for key, value in stored.items():
+        # Feed-backed keys always have a value (the default feed's); only a value
+        # that differs from the environment default counts as an override.
+        if runtime_settings.is_env_default(key, value, env_defaults):
+            continue
         if key in runtime_settings.MASKED_KEYS:
             values[key] = runtime_settings.MASK_SENTINEL if value else ""
         else:

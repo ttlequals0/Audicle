@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field, field_validator
 
 from app.api.deps import get_conn, require_voice_loaded
+from app.api.v1.feed_ref import FeedRef, feed_for_submit, to_ref
 from app.services import jobs, ssrf, voices, wallhop
 
 router = APIRouter(tags=["jobs"])
@@ -39,6 +40,14 @@ class SubmitRequest(BaseModel):
         max_length=16,
         description="Reference voice: a slot number 1-5, 'last', or 'random' (default).",
     )
+    feed: str | None = Field(
+        default=None,
+        max_length=64,
+        description=(
+            "Feed id or slug. Default: the feed of an existing episode for this URL, "
+            "else the feed a host rule names, else the default feed."
+        ),
+    )
 
     @field_validator("url")
     @classmethod
@@ -65,6 +74,7 @@ class SubmitResponse(BaseModel):
         default=None,
         description="False only when split_chapters was requested and no chapters were found.",
     )
+    feed: FeedRef | None = Field(default=None, description="The feed the episode is published to.")
 
 
 @router.post(
@@ -92,9 +102,10 @@ async def submit(
                 detail="The submitted URL resolves to a non-public address and was blocked.",
             ) from exc
     voice_id = voices.resolve(conn, body.voice)
+    feed = feed_for_submit(conn, body.feed, body.url)
     try:
         result = jobs.create_job(
-            conn, body.url, reprocess=body.reprocess, voice_id=voice_id
+            conn, body.url, reprocess=body.reprocess, voice_id=voice_id, feed_id=feed.id
         )
     except jobs.DuplicateSubmissionError as exc:
         raise HTTPException(
@@ -113,4 +124,5 @@ async def submit(
         episode_id=result.job.episode_id,
         status=result.job.status,
         replaced_previous=result.replaced_previous,
+        feed=to_ref(feed),
     )

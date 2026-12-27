@@ -59,6 +59,7 @@ class Episode:
     # Set for book-chapter episodes only (finalize); NULL for everything else.
     season_number: int | None = None
     episode_number: int | None = None
+    feed_id: str | None = None
 
 
 # cleaned_text is intentionally NOT in the default select: it's a large text
@@ -70,7 +71,7 @@ _SELECT_COLUMNS = (
     "transcript_vtt, duration_secs, pub_date, created_at, updated_at, summary, "
     "audio_size_bytes, revision, source_type, source_filename, voice_label, "
     "chapters_json, generation_token, audio_generation_token, guid_generation_token, "
-    "season_number, episode_number"
+    "season_number, episode_number, feed_id"
 )
 
 
@@ -100,7 +101,14 @@ def _row_to_episode(row: sqlite3.Row) -> Episode:
         guid_generation_token=row["guid_generation_token"],
         season_number=row["season_number"],
         episode_number=row["episode_number"],
+        feed_id=row["feed_id"],
     )
+
+
+def _bump_feed_of(conn: sqlite3.Connection, episode_id: str) -> None:
+    row = conn.execute("SELECT feed_id FROM episodes WHERE id = ?", (episode_id,)).fetchone()
+    if row is not None and row["feed_id"]:
+        feed_revision.bump(conn, row["feed_id"])
 
 
 def audio_size(ep: Episode) -> int | None:
@@ -129,6 +137,19 @@ def ids_with_cleaned_text(conn: sqlite3.Connection, ids: list[str]) -> set[str]:
         ids,
     ).fetchall()
     return {row["id"] for row in rows}
+
+
+def book_ids_for(conn: sqlite3.Connection, ids: list[str]) -> dict[str, str]:
+    """Map episode id -> book id for the book-chapter episodes among ``ids``."""
+
+    if not ids:
+        return {}
+    placeholders = ",".join("?" * len(ids))
+    rows = conn.execute(
+        f"SELECT episode_id, book_id FROM book_chapters WHERE episode_id IN ({placeholders})",
+        ids,
+    ).fetchall()
+    return {row["episode_id"]: row["book_id"] for row in rows}
 
 
 def get_cleaned_text(conn: sqlite3.Connection, episode_id: str) -> str | None:
@@ -181,9 +202,11 @@ def upsert(
             id, job_id, title, author, original_url, audio_path,
             artwork_path, transcript_vtt, duration_secs, summary,
             cleaned_text, audio_size_bytes, source_type, source_filename,
-            voice_label, chapters_json
+            voice_label, chapters_json, feed_id
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                COALESCE((SELECT feed_id FROM jobs WHERE id = ?),
+                         (SELECT id FROM feeds WHERE is_default = 1)))
         ON CONFLICT(id) DO UPDATE SET
             job_id           = excluded.job_id,
             title            = excluded.title,
@@ -221,6 +244,7 @@ def upsert(
                 source_filename,
                 voice_label,
                 chapters_json,
+                job_id,
             ),
         )
         conn.execute(
@@ -245,7 +269,7 @@ def upsert(
             "guid_generation_token = ? WHERE id = ?",
             (token, token, token, id),
         )
-        feed_revision.bump(conn)
+        _bump_feed_of(conn, id)
         conn.execute("COMMIT")
     except Exception:
         conn.execute("ROLLBACK")
@@ -356,7 +380,7 @@ def publish_generation(
         )
         if updated.rowcount != 1:
             raise RuntimeError("episode generation changed")
-        feed_revision.bump(conn)
+        _bump_feed_of(conn, episode_id)
         conn.execute("COMMIT")
     except Exception:
         conn.execute("ROLLBACK")
@@ -409,8 +433,10 @@ def publish_episode_generation(
                     cleaned_text, audio_size_bytes, source_type, source_filename,
                     voice_label, chapters_json, generation_token,
                     audio_generation_token, guid_generation_token,
-                    season_number, episode_number
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    season_number, episode_number, feed_id
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                    COALESCE((SELECT feed_id FROM jobs WHERE id = ?),
+                             (SELECT id FROM feeds WHERE is_default = 1)))""",
                 (
                     id,
                     job_id,
@@ -433,6 +459,7 @@ def publish_episode_generation(
                     token,
                     season_number,
                     episode_number,
+                    job_id,
                 ),
             )
         else:
@@ -503,7 +530,7 @@ def publish_episode_generation(
         )
         if finished.rowcount != 1:
             raise RuntimeError("job is no longer processing")
-        feed_revision.bump(conn)
+        _bump_feed_of(conn, id)
         conn.execute("COMMIT")
     except Exception:
         conn.execute("ROLLBACK")
@@ -527,7 +554,7 @@ def list_published(conn: sqlite3.Connection) -> list[Episode]:
     return [_row_to_episode(row) for row in rows]
 
 
-def list_for_feed(conn: sqlite3.Connection) -> list[Episode]:
+def list_for_feed(conn: sqlite3.Connection, feed_id: str) -> list[Episode]:
     """Return feed rows without materializing transcript and chapter bodies."""
 
     columns = _SELECT_COLUMNS.replace(
@@ -535,13 +562,14 @@ def list_for_feed(conn: sqlite3.Connection) -> list[Episode]:
         "CASE WHEN length(transcript_vtt) > 0 THEN '1' END AS transcript_vtt",
     ).replace("chapters_json", "CASE WHEN length(chapters_json) > 0 THEN '1' END AS chapters_json")
     rows = conn.execute(
-        "SELECT " + columns + " FROM episodes WHERE audio_path IS NOT NULL "
-        "ORDER BY pub_date DESC, created_at DESC"
+        "SELECT " + columns + " FROM episodes WHERE audio_path IS NOT NULL AND feed_id = ? "
+        "ORDER BY pub_date DESC, created_at DESC",
+        (feed_id,),
     ).fetchall()
     return [_row_to_episode(row) for row in rows]
 
 
-def _search_clause(q: str | None) -> tuple[str, list[str]]:
+def _search_clause(q: str | None, feed_id: str | None = None) -> tuple[str, list[str]]:
     """SQL fragment and params restricting a listing to rows matching ``q``.
 
     Empty or whitespace-only input means no filter, so the count and the page
@@ -551,9 +579,10 @@ def _search_clause(q: str | None) -> tuple[str, list[str]]:
     added for ``%`` and ``_`` would themselves get escaped.
     """
 
+    feed_clause, feed_params = (" AND feed_id = ?", [feed_id]) if feed_id else ("", [])
     term = (q or "").strip()
     if not term:
-        return "", []
+        return feed_clause, feed_params
     escaped = term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
     like = f"%{escaped}%"
     clause = (
@@ -561,11 +590,13 @@ def _search_clause(q: str | None) -> tuple[str, list[str]]:
         " OR original_url LIKE ? ESCAPE '\\'"
         " OR source_filename LIKE ? ESCAPE '\\')"
     )
-    return clause, [like, like, like]
+    return feed_clause + clause, [*feed_params, like, like, like]
 
 
-def count_published(conn: sqlite3.Connection, *, q: str | None = None) -> int:
-    clause, params = _search_clause(q)
+def count_published(
+    conn: sqlite3.Connection, *, q: str | None = None, feed_id: str | None = None
+) -> int:
+    clause, params = _search_clause(q, feed_id)
     row = conn.execute(
         "SELECT COUNT(*) AS n FROM episodes WHERE audio_path IS NOT NULL" + clause,
         params,
@@ -574,13 +605,18 @@ def count_published(conn: sqlite3.Connection, *, q: str | None = None) -> int:
 
 
 def list_published_page(
-    conn: sqlite3.Connection, *, limit: int, offset: int, q: str | None = None
+    conn: sqlite3.Connection,
+    *,
+    limit: int,
+    offset: int,
+    q: str | None = None,
+    feed_id: str | None = None,
 ) -> list[Episode]:
     """SQL-paginated counterpart to ``list_published`` -- avoids reading every
     row when the admin UI only wants one page. ``q`` optionally filters on
-    title, source URL, or uploaded filename."""
+    title, source URL, or uploaded filename; ``feed_id`` restricts it to one feed."""
 
-    clause, params = _search_clause(q)
+    clause, params = _search_clause(q, feed_id)
     rows = conn.execute(
         # _SELECT_COLUMNS and the search clause are fixed module text; the
         # search term itself is bound, never interpolated.
@@ -592,6 +628,22 @@ def list_published_page(
         [*params, limit, offset],
     ).fetchall()
     return [_row_to_episode(row) for row in rows]
+
+
+def published_counts_by_feed(conn: sqlite3.Connection) -> dict[str, int]:
+    rows = conn.execute(
+        "SELECT feed_id, COUNT(*) AS n FROM episodes "
+        "WHERE audio_path IS NOT NULL AND feed_id IS NOT NULL GROUP BY feed_id"
+    ).fetchall()
+    return {row["feed_id"]: int(row["n"]) for row in rows}
+
+
+def published_count_for_feed(conn: sqlite3.Connection, feed_id: str) -> int:
+    row = conn.execute(
+        "SELECT COUNT(*) AS n FROM episodes WHERE audio_path IS NOT NULL AND feed_id = ?",
+        (feed_id,),
+    ).fetchone()
+    return int(row["n"])
 
 
 def latest_updated_at(conn: sqlite3.Connection) -> str | None:

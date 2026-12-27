@@ -18,9 +18,10 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict
 
 from app.api.deps import get_conn, require_voice_loaded
+from app.api.v1.feed_ref import FeedRef, ref_by_id, refs_by_id
 from app.api.v1.submit import SubmitResponse
 from app.config import Settings, get_settings
-from app.services import file_extraction, ssrf
+from app.services import books, file_extraction, ssrf
 from app.services import jobs as jobs_service
 
 router = APIRouter(tags=["jobs"])
@@ -49,9 +50,10 @@ class JobListItem(BaseModel):
     # Chapter index for a chapter-split book job, else None.
     chapter: int | None
     reprocess: bool
+    feed: FeedRef | None = None
 
 
-def _list_item(row: sqlite3.Row) -> JobListItem:
+def _list_item(row: sqlite3.Row, feed_refs: dict[str, FeedRef]) -> JobListItem:
     ref = file_extraction.SourceRef.parse(row["url"], row["episode_id"])
     return JobListItem(
         id=row["id"],
@@ -68,6 +70,7 @@ def _list_item(row: sqlite3.Row) -> JobListItem:
         source_filename=ref.filename,
         chapter=ref.chapter,
         reprocess=bool(row["reprocess"]),
+        feed=feed_refs.get(row["feed_id"]),
     )
 
 
@@ -98,7 +101,8 @@ async def list_jobs(
             (status, per_page, offset),
         ).fetchall()
     response.headers["X-Total-Count"] = str(total)
-    return [_list_item(row) for row in page_rows]
+    feed_refs = refs_by_id(conn)
+    return [_list_item(row, feed_refs) for row in page_rows]
 
 
 @router.post(
@@ -117,12 +121,19 @@ async def requeue_job(
     if job is None:
         raise HTTPException(status_code=404, detail="job not found")
 
+    # Current placement wins over the feed recorded when the job was created.
+    chapter = books.chapter_for_episode(conn, job.episode_id)
+    feed_id = (
+        jobs_service.existing_feed_id(conn, job.episode_id)
+        or (chapter[0].feed_id if chapter else None)
+        or job.feed_id
+    )
     if file_extraction.is_upload_source(job.url):
         if not _EPISODE_ID_RE.fullmatch(job.episode_id):
             raise HTTPException(status_code=409, detail="the uploaded source id is invalid")
         try:
             result = file_extraction.requeue_stored(
-                conn, settings, job.url, job.episode_id, job.voice_id
+                conn, settings, job.url, job.episode_id, job.voice_id, feed_id=feed_id
             )
         except file_extraction.StoredSourceMissingError as exc:
             raise HTTPException(
@@ -146,7 +157,9 @@ async def requeue_job(
                 ) from exc
 
         try:
-            result = jobs_service.create_job(conn, job.url, reprocess=True, voice_id=job.voice_id)
+            result = jobs_service.create_job(
+                conn, job.url, reprocess=True, voice_id=job.voice_id, feed_id=feed_id
+            )
         except jobs_service.DuplicateSubmissionError as exc:
             raise HTTPException(
                 status_code=409,
@@ -157,6 +170,7 @@ async def requeue_job(
         episode_id=result.job.episode_id,
         status=result.job.status,
         replaced_previous=result.replaced_previous,
+        feed=ref_by_id(conn, result.job.feed_id),
     )
 
 

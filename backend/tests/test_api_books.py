@@ -365,7 +365,7 @@ def test_delete_book_without_published_chapters_leaves_feed_revision(env: Path) 
 def _revision(env: Path) -> int:
     conn = _db(env)
     try:
-        row = conn.execute("SELECT revision FROM feed_state WHERE id = 1").fetchone()
+        row = conn.execute("SELECT revision FROM feeds WHERE is_default = 1").fetchone()
         return row["revision"] if row else 0
     finally:
         conn.close()

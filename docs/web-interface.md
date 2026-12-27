@@ -13,6 +13,7 @@ Paste a URL, or switch to the File tab and drop documents.
 
 - The file tab takes up to 20 files per batch (PDF including scanned, DOCX, EPUB, Markdown, text, HTML, or an image). Files upload one at a time, and each becomes its own queued job. One bad file does not sink the batch. An unsupported type or an oversized file is rejected by name at selection, and a duplicate reports "already in the feed" while the rest go through. Failed rows stay in the picker with their reason so you can retry or remove them.
 - Each submission picks its narration voice from the picker under the Submit button: Random (a random filled slot), Last used, or a specific slot. See [Voices and TTS](voices-and-tts.md).
+- A feed picker sits next to the voice picker and chooses which [feed](feeds-and-podcasting.md#multiple-feeds) the episode joins. It shows as a "Feed: Auto" row; open it to pick a feed. It reads "Feed: Auto (Feed title)" when a feed rule would apply to the pasted URL, and names the feed the rule picks. Choose a feed to override the rule. The picker appears once there is more than one feed or at least one feed rule.
 - The queue shows running and waiting jobs with per-stage progress; a queued or processing job can be cancelled. A chapter job shows as "filename, chapter N" in the queue and in Articles. Articles lists finished and failed jobs. A failed job can be requeued from here (URL jobs re-fetch, uploads re-run from the stored original), and a finished one can regenerate its chapters without re-synthesizing audio. When the section is open, "clear failed" removes failed and cancelled runs from the list and "clear all" removes every finished run. Each asks for a second click to confirm, and episodes are not affected.
 - The Books and Articles sections are both collapsed by default and remember whether you opened them.
 
@@ -41,7 +42,10 @@ Your episodes, with inline players, transcripts, and per-episode actions.
 - **Pagination** shows 25 episodes per page. The pager appears only when there is more than one page, and deleting the last episode on the last page drops you back a page instead of showing an empty list.
 - Per episode: play inline, open the transcript, chapters, or cleaned text, reprocess the whole episode, regenerate chapters alone, or delete it (which also removes its files on disk).
 - The player can skip backward or forward by 15 seconds. Playback speed cycles through 0.75x, 1x, 1.25x, 1.5x, and 2x. This browser remembers each episode's position and speed; finished playback resets the position. Reprocessed audio starts with a fresh position.
-- The copy button at the top holds the exact subscribe URL, key included when [authenticated feeds](feeds-and-podcasting.md#authenticated-feeds) are on.
+- The page opens on all feeds together, newest first, and each episode is tagged with its feed.
+- A feed list above the episodes has one row per feed, with its title, episode count, a Copy URL button and a QR button. The QR button shows the feed URL as a QR code under the row. The copied URL includes the feed's key when [authenticated feeds](feeds-and-podcasting.md#authenticated-feeds) are on, and you do not need to filter first. The list appears once there is more than one feed; with one feed the page keeps a single Copy feed URL button.
+- Select a feed row to show only that feed's episodes; select it again to clear the filter. An episode's feed tag does the same. Search works inside the active filter.
+- With more than one feed, an episode's actions menu has "Move to feed...", which sends the episode, or its whole book, to another feed. The episode keeps its GUID, so subscribers do not download it again.
 
 ## Settings
 
@@ -61,6 +65,18 @@ Choose Content, Voice, Publishing, Services or System from the side navigation. 
 - The save bar counts pending generic settings across categories. It remains visible while saving or displaying a result. Sections with separate save buttons keep their own drafts; voice uploads, voice renames, chime controls and feed authentication save immediately.
 - Each generic settings card has a reset control at its foot, clickable only when something in that card has a saved override or a pending change. Reset restores the environment or code default. It edits the form rather than saving, so a reset is undoable until you press save.
 - Drafts survive category changes, search and collapsing a section while Settings stays open. Reloading or leaving the page still discards unsaved changes.
+
+### Feeds and feed rules
+
+Settings > Publishing > Feeds lists every feed. Add a feed with just a title, then open it to set its description, author, email, language, category, artwork, explicit flag and retention days. The Artwork area shows the image the feed uses and where it comes from. "Upload image" stores a JPEG or PNG for the feed and "Remove uploaded image" deletes it. The Artwork URL field sits below, and an uploaded image takes precedence over it. An open feed also has an Access key section with a "Require a key" switch, the keyed feed URL, the key and a Regenerate key button. This is where the feed key is managed. A field a feed inherits shows the default feed's value as placeholder text and the note "Following the default feed"; a "Use default" link on an overridden field returns it to inherit. The default feed is the first entry and cannot be deleted. Deleting another feed removes its episodes and asks you to type the feed title first.
+
+<p align="center">
+  <img src="screenshots/settings-feeds-desktop.png" alt="Settings, Publishing, an open feed" width="600">
+</p>
+
+The Retention group under Publishing keeps only the cleanup hour and migration backup retention, and points to Feeds for per-feed retention.
+
+Settings > Publishing > Feed rules maps source hosts to feeds. A rule applies to new submissions only and never moves an episode already published. See [Multiple feeds](feeds-and-podcasting.md#multiple-feeds).
 
 Category URLs such as `/settings?category=voice` support bookmarks and browser Back. Unknown categories open Content. Provider-specific fields appear only for the selected backend.
 

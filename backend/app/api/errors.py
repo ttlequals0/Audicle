@@ -16,6 +16,9 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.services.feeds import UnknownFeedError
+from app.services.jobs import FeedConflictError
+
 logger = logging.getLogger("app.api.errors")
 
 
@@ -27,7 +30,7 @@ def envelope(*, status: int, error: str, details: dict[str, Any] | None = None) 
 
 
 def register(app: FastAPI) -> None:
-    """Install the three handlers that cover every error path."""
+    """Install the handlers that cover every error path."""
 
     @app.exception_handler(StarletteHTTPException)
     async def _http_exception_handler(
@@ -55,6 +58,23 @@ def register(app: FastAPI) -> None:
             error="Validation failed",
             details={"errors": jsonable_encoder(exc.errors())},
         )
+
+    @app.exception_handler(FeedConflictError)
+    async def _feed_conflict_handler(request: Request, exc: FeedConflictError) -> JSONResponse:
+        return JSONResponse(
+            status_code=409,
+            content={
+                "detail": (
+                    f"this URL already has an episode in feed '{exc.title}'; "
+                    "move it with PATCH /api/v1/episodes/{id} to publish it elsewhere"
+                ),
+                "feed": {"id": exc.feed_id, "slug": exc.slug, "title": exc.title},
+            },
+        )
+
+    @app.exception_handler(UnknownFeedError)
+    async def _unknown_feed_handler(request: Request, exc: UnknownFeedError) -> JSONResponse:
+        return envelope(status=404, error="feed not found")
 
     @app.exception_handler(Exception)
     async def _unhandled_handler(request: Request, exc: Exception) -> JSONResponse:

@@ -57,6 +57,7 @@ def _write_book(
     source_uri: str,
     filename: str,
     prepared: Prepared,
+    feed_id: str | None,
 ) -> books.Book:
     detected, cover = prepared
     book_id = books.book_id_for(source_uri)
@@ -70,6 +71,7 @@ def _write_book(
             filename=filename,
             detected=detected,
             has_cover=cover is not None,
+            feed_id=feed_id,
         )
     except Exception:
         shutil.rmtree(book_dir(settings, book_id), ignore_errors=True)
@@ -86,6 +88,7 @@ async def ensure_book(
     source_uri: str,
     chapters: str | None,
     min_chars: int,
+    feed_id: str | None = None,
 ) -> tuple[books.Book, bool] | None:
     """Return ``(book, created)``, creating the book when missing; None when no chapters were found."""
 
@@ -113,6 +116,7 @@ async def ensure_book(
                 source_uri=source_uri,
                 filename=filename,
                 prepared=prepared,
+                feed_id=feed_id,
             )
             return created, True
 

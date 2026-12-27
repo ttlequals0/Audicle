@@ -224,7 +224,7 @@ def test_mark_completed_first_publish_wins_and_ignores_plain_episodes(conn) -> N
 
 
 def _revision(conn) -> int:
-    return conn.execute("SELECT revision FROM feed_state WHERE id=1").fetchone()[0]
+    return conn.execute("SELECT revision FROM feeds WHERE is_default=1").fetchone()[0]
 
 
 def test_recreated_book_adopts_existing_chapter_episodes(conn) -> None:

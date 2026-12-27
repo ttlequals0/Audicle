@@ -31,6 +31,10 @@ from app.services.atomic_write import write_bytes_atomic
 logger = logging.getLogger("app.services.artwork")
 
 
+class InvalidArtworkError(ValueError):
+    """An uploaded image the pipeline cannot use; the message is shown to the operator."""
+
+
 @dataclass(frozen=True)
 class ArtworkResult:
     jpg_path: Path
@@ -43,6 +47,7 @@ class ArtworkResult:
 # Pillow formats we treat as supported. Anything else (notably SVG) falls
 # through to feed-art via the fallback path.
 _SUPPORTED_FORMATS = frozenset({"JPEG", "PNG", "WEBP", "GIF", "BMP", "TIFF", "MPO"})
+_UPLOAD_FORMATS = frozenset({"JPEG", "PNG"})
 
 
 async def process_artwork(
@@ -215,6 +220,32 @@ def _render_and_store(
     )
 
 
+def render_uploaded_cover(data: bytes, settings: Settings) -> bytes:
+    """Re-encode an uploaded image as the square cover JPEG, metadata stripped.
+
+    Same decode, minimum size, crop and resize as downloaded episode artwork.
+    Raises ``InvalidArtworkError`` for anything the pipeline rejects.
+    """
+
+    try:
+        return _decode_and_render(
+            data, settings, pad_square=False, formats=_UPLOAD_FORMATS
+        ).jpg_bytes
+    except _UnsupportedFormatError as exc:
+        raise InvalidArtworkError(
+            f"unsupported image format {exc.fmt or 'unknown'}; use JPEG or PNG"
+        ) from exc
+    except _SourceTooSmallError as exc:
+        raise InvalidArtworkError(
+            f"image is {exc.width}x{exc.height} px; each side must be at least "
+            f"{settings.ARTWORK_MIN_SOURCE_PX} px"
+        ) from exc
+    except Image.DecompressionBombError as exc:
+        raise InvalidArtworkError("image dimensions are too large") from exc
+    except (UnidentifiedImageError, OSError, ValueError) as exc:
+        raise InvalidArtworkError("file is not a readable image") from exc
+
+
 def _process_local_cover(
     path: Path, episode_id: str, output_dir: Path, settings: Settings
 ) -> ArtworkResult | None:
@@ -375,7 +406,13 @@ def _encode_jpeg(img: Image.Image, quality: int) -> bytes:
     return buf.getvalue()
 
 
-def _decode_and_render(data: bytes, settings: Settings, *, pad_square: bool) -> _RenderedImage:
+def _decode_and_render(
+    data: bytes,
+    settings: Settings,
+    *,
+    pad_square: bool,
+    formats: frozenset[str] = _SUPPORTED_FORMATS,
+) -> _RenderedImage:
     """Decode ``data``, validate, EXIF-rotate, flatten, crop, resize, encode
     JPG. Raises typed exceptions; the caller maps each to a fallback reason.
     """
@@ -383,7 +420,7 @@ def _decode_and_render(data: bytes, settings: Settings, *, pad_square: bool) -> 
     with Image.open(io.BytesIO(data)) as opened:
         opened.load()
         fmt = (opened.format or "").upper()
-        if fmt not in _SUPPORTED_FORMATS:
+        if fmt not in formats:
             raise _UnsupportedFormatError(fmt)
 
         # Honor EXIF orientation BEFORE measuring dimensions. A portrait

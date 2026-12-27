@@ -114,13 +114,39 @@ export async function postForm<T = unknown>(path: string, fd: FormData): Promise
   return parseResponse<T>(response);
 }
 
+// The server's own explanation from either error body shape ({error, status} or
+// {detail}) or a plain-text body; an HTML error page carries none.
+function reasonFrom(detail: unknown): string | null {
+  if (typeof detail === "string") return detail && !detail.startsWith("<") ? detail : null;
+  if (detail && typeof detail === "object") {
+    const body = detail as { error?: unknown; detail?: unknown };
+    if (typeof body.error === "string" && body.error) return body.error;
+    if (typeof body.detail === "string" && body.detail) return body.detail;
+  }
+  return null;
+}
+
+// A 409 for a URL already published in another feed is {detail, feed}.
+function conflictFeedFrom(status: number, detail: unknown): FeedRef | undefined {
+  if (status !== 409 || !detail || typeof detail !== "object") return undefined;
+  const feed = (detail as { feed?: FeedRef }).feed;
+  return feed && typeof feed.title === "string" ? feed : undefined;
+}
+
 export class ApiError extends Error {
   status: number;
   detail: unknown;
+  /** The server's explanation, or null when the body carried none (`message` is then `HTTP <status>`). */
+  reason: string | null;
+  /** The feed that already owns the URL, on a feed-conflict 409. */
+  conflictFeed?: FeedRef;
   constructor(status: number, detail: unknown) {
-    super(`HTTP ${status}`);
+    const reason = reasonFrom(detail);
+    super(reason ?? `HTTP ${status}`);
     this.status = status;
     this.detail = detail;
+    this.reason = reason;
+    this.conflictFeed = conflictFeedFrom(status, detail);
   }
 }
 
@@ -154,6 +180,66 @@ export interface LlmConnectionTestResponse {
   detail: string;
 }
 
+export interface FeedRef {
+  id: string;
+  slug: string;
+  title: string;
+}
+
+export type ArtworkSource = "upload" | "url" | "default_feed_upload" | "default_feed_url" | "builtin";
+
+export interface Feed {
+  id: string;
+  slug: string;
+  is_default: boolean;
+  title: string;
+  description: string;
+  author: string;
+  email: string;
+  language: string;
+  category: string;
+  artwork_url: string;
+  // This feed has its own uploaded image.
+  artwork_uploaded: boolean;
+  artwork_source: ArtworkSource;
+  // The image in use, for the admin preview.
+  artwork_image_url: string;
+  explicit: boolean;
+  auth_enabled: boolean;
+  retention_days: number;
+  // Names of fields following the default feed; always empty for the default.
+  inherited: string[];
+  episode_count: number;
+  // Subscribe URL; carries the key when auth is on.
+  feed_url: string;
+  created_at: string;
+}
+
+// A field sent as null returns to inherit; an absent field is unchanged.
+export type FeedPatch = Partial<{
+  title: string;
+  description: string | null;
+  author: string | null;
+  email: string | null;
+  language: string | null;
+  category: string | null;
+  artwork_url: string | null;
+  explicit: boolean | null;
+  auth_enabled: boolean | null;
+  retention_days: number | null;
+}>;
+
+export interface FeedRule {
+  host: string;
+  feed: FeedRef;
+}
+
+export interface MoveEpisodeResponse {
+  id: string;
+  feed: FeedRef;
+  moved_episode_ids: string[];
+}
+
 export interface Episode {
   id: string;
   title: string | null;
@@ -173,6 +259,9 @@ export interface Episode {
   source_filename: string | null;
   // Which reference voice narrated the episode (0.31.x); null for older episodes.
   voice_label: string | null;
+  // Set for book-chapter episodes; null otherwise.
+  book_id: string | null;
+  feed: FeedRef | null;
 }
 
 export type JobStatus = "staging" | "queued" | "processing" | "done" | "failed" | "cancelled";
@@ -194,6 +283,7 @@ export interface JobRow {
   // Chapter index for a chapter-split book job, else null.
   chapter: number | null;
   reprocess: boolean;
+  feed: FeedRef | null;
 }
 
 export interface SettingsPayload {
@@ -267,4 +357,5 @@ export interface Book {
   chapters: BookChapter[];
   queued: number[];
   skipped: number[];
+  feed: FeedRef | null;
 }

@@ -53,6 +53,7 @@ from app.services import (
     corrections,
     episodes,
     extraction,
+    feeds,
     file_extraction,
     jobs,
     lexicon,
@@ -398,6 +399,8 @@ def _fire_webhook(event: str, job_id: str, settings: Settings) -> None:
         try:
             job = jobs.get_job(conn, job_id)
             episode = episodes.get_by_id(conn, job.episode_id) if job else None
+            feed_id = ((episode.feed_id if episode else None) or job.feed_id) if job else None
+            feed = feeds.get(conn, feed_id) if feed_id else None
             voice_label = None
             if job is not None:
                 # Prefer the episode's voice snapshot; on failure (no episode)
@@ -409,7 +412,8 @@ def _fire_webhook(event: str, job_id: str, settings: Settings) -> None:
             conn.close()
         if job is not None:
             webhooks.fire(
-                settings, webhooks.build_payload(event, job, episode, voice_label=voice_label)
+                settings,
+                webhooks.build_payload(event, job, episode, voice_label=voice_label, feed=feed),
             )
     except Exception:
         logger.warning(
