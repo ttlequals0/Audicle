@@ -154,6 +154,59 @@ export interface LlmConnectionTestResponse {
   detail: string;
 }
 
+export interface FeedRef {
+  id: string;
+  slug: string;
+  title: string;
+}
+
+export interface Feed {
+  id: string;
+  slug: string;
+  is_default: boolean;
+  title: string;
+  description: string;
+  author: string;
+  email: string;
+  language: string;
+  category: string;
+  artwork_url: string;
+  explicit: boolean;
+  auth_enabled: boolean;
+  retention_days: number;
+  // Names of fields following the default feed; always empty for the default.
+  inherited: string[];
+  episode_count: number;
+  // Subscribe URL; carries the key when auth is on.
+  feed_url: string;
+  created_at: string;
+}
+
+// A field sent as null returns to inherit; an absent field is unchanged.
+export type FeedPatch = Partial<{
+  title: string;
+  description: string | null;
+  author: string | null;
+  email: string | null;
+  language: string | null;
+  category: string | null;
+  artwork_url: string | null;
+  explicit: boolean | null;
+  auth_enabled: boolean | null;
+  retention_days: number | null;
+}>;
+
+export interface FeedRule {
+  host: string;
+  feed: FeedRef;
+}
+
+export interface MoveEpisodeResponse {
+  id: string;
+  feed: FeedRef;
+  moved_episode_ids: string[];
+}
+
 export interface Episode {
   id: string;
   title: string | null;
@@ -173,6 +226,7 @@ export interface Episode {
   source_filename: string | null;
   // Which reference voice narrated the episode (0.31.x); null for older episodes.
   voice_label: string | null;
+  feed: FeedRef | null;
 }
 
 export type JobStatus = "staging" | "queued" | "processing" | "done" | "failed" | "cancelled";
@@ -194,6 +248,7 @@ export interface JobRow {
   // Chapter index for a chapter-split book job, else null.
   chapter: number | null;
   reprocess: boolean;
+  feed: FeedRef | null;
 }
 
 export interface SettingsPayload {
@@ -267,4 +322,5 @@ export interface Book {
   chapters: BookChapter[];
   queued: number[];
   skipped: number[];
+  feed: FeedRef | null;
 }
