@@ -287,21 +287,44 @@ def artwork_path(feed_id: str, artwork: Artwork, key: str | None = None) -> str:
     return f"/media/feed-art/{f'{stem}-{key}' if key else stem}.jpg"
 
 
-def store_artwork(conn: sqlite3.Connection, settings: Settings, feed_id: str, jpeg: bytes) -> Feed:
-    """Write the cover file and give it a fresh version, so the old URL stops resolving."""
+def remove_artwork_file(settings: Settings, feed_id: str, version: str) -> None:
+    feed_artwork_path(settings, feed_id, version).unlink(missing_ok=True)
 
-    if get(conn, feed_id) is None:
-        raise UnknownFeedError(feed_id)
-    write_bytes_atomic(feed_artwork_path(settings, feed_id), jpeg, prefix=".artwork-")
-    conn.execute(
-        "UPDATE feeds SET artwork_version = ? WHERE id = ?", (secrets.token_hex(8), feed_id)
-    )
+
+def remove_artwork_files(settings: Settings, feed_id: str, *, keep: str | None = None) -> None:
+    """Delete every image file of a feed except the one of version ``keep``."""
+
+    directory = feed_artwork_path(settings, feed_id, "x").parent
+    keep_name = None if keep is None else feed_artwork_path(settings, feed_id, keep).name
+    for path in directory.glob(f"{feed_id}-*.jpg"):
+        if path.name != keep_name:
+            path.unlink(missing_ok=True)
+
+
+def store_artwork(conn: sqlite3.Connection, settings: Settings, feed_id: str, jpeg: bytes) -> Feed:
+    """Write the image under a fresh version, then point the row at it.
+
+    The old file stays until the caller's commit succeeds, so a failed commit leaves
+    the row and its file intact. Call inside the write transaction: files of a
+    version the row does not name are orphans of an earlier crash and are swept here.
+    """
+
+    feed = _require(conn, feed_id)
+    remove_artwork_files(settings, feed_id, keep=feed.artwork_version)
+    version = secrets.token_hex(8)
+    write_bytes_atomic(feed_artwork_path(settings, feed_id, version), jpeg, prefix=".artwork-")
+    try:
+        conn.execute("UPDATE feeds SET artwork_version = ? WHERE id = ?", (version, feed_id))
+    except Exception:
+        remove_artwork_file(settings, feed_id, version)
+        raise
     return _require(conn, feed_id)
 
 
-def clear_artwork(conn: sqlite3.Connection, settings: Settings, feed_id: str) -> Feed:
+def clear_artwork(conn: sqlite3.Connection, feed_id: str) -> Feed:
+    """Drop the row's image; the caller deletes the file after its commit succeeds."""
+
     conn.execute("UPDATE feeds SET artwork_version = NULL WHERE id = ?", (feed_id,))
-    feed_artwork_path(settings, feed_id).unlink(missing_ok=True)
     return _require(conn, feed_id)
 
 
@@ -506,7 +529,7 @@ def delete(conn: sqlite3.Connection, settings: Settings, feed_id: str) -> None:
         if conn.in_transaction:
             conn.execute("ROLLBACK")
         raise
-    feed_artwork_path(settings, feed_id).unlink(missing_ok=True)
+    remove_artwork_files(settings, feed_id)
 
 
 def host_rules(conn: sqlite3.Connection) -> list[tuple[str, str]]:

@@ -2406,11 +2406,13 @@ paths:
       tags:
       - media
       summary: Get Feed Artwork
-      description: 'An uploaded feed cover. The guard scoped the request to the feed
-        that owns it;
+      description: 'The cover feed ``<id>`` links. The guard scoped the request to
+        that feed, whose key
 
-        the version in the path changes on every upload, so the response can cache
-        for a year.'
+        it checked; the file is the one the feed resolves to (its own upload, else
+        the default
+
+        feed''s). The version in the path is that file''s, so it can cache for a year.'
       operationId: head_media_feed_artwork
       parameters:
       - name: stem
@@ -2439,11 +2441,13 @@ paths:
       tags:
       - media
       summary: Get Feed Artwork
-      description: 'An uploaded feed cover. The guard scoped the request to the feed
-        that owns it;
+      description: 'The cover feed ``<id>`` links. The guard scoped the request to
+        that feed, whose key
 
-        the version in the path changes on every upload, so the response can cache
-        for a year.'
+        it checked; the file is the one the feed resolves to (its own upload, else
+        the default
+
+        feed''s). The version in the path is that file''s, so it can cache for a year.'
       operationId: get_media_feed_artwork
       parameters:
       - name: stem

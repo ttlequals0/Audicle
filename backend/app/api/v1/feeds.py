@@ -33,6 +33,9 @@ from app.services import artwork, episodes, feed, feed_revision, feeds, runtime_
 
 router = APIRouter(tags=["feeds"])
 
+# Feeds whose resolved image is the default feed's, so only they change with it.
+_FOLLOWS_DEFAULT_ARTWORK = "artwork_version IS NULL AND artwork_url IS NULL"
+
 
 class FeedOut(BaseModel):
     id: str
@@ -243,21 +246,35 @@ async def patch_feed(
 def _artwork_changed(
     conn: sqlite3.Connection, settings: Settings, row: feeds.Feed, change: Callable[[], feeds.Feed]
 ) -> FeedOut:
-    """Run ``change`` and bump the feed's revision (and its inheritors', for the default feed)."""
+    """Run ``change`` and bump the revision of the feed and of the feeds whose image follows it.
 
+    The row and its files change together: a new file is written before the commit and the
+    replaced one deleted only after it, so a failure at any point leaves the feed's current
+    row pointing at a file that exists.
+    """
+
+    updated = None
     conn.execute("BEGIN IMMEDIATE")
     try:
+        previous = feeds.get(conn, row.id)
         updated = change()
         feed_revision.bump_with_inheritors(
-            conn,
-            updated.id,
-            feed_settings(conn, settings, updated),
-            inheritors=updated.is_default,
+            conn, updated.id, feed_settings(conn, settings, updated), inheritors=False
         )
+        if updated.is_default:
+            feed_revision.bump_all(conn, skip=updated.id, where=_FOLLOWS_DEFAULT_ARTWORK)
         conn.commit()
     except Exception:
         conn.rollback()
+        if (
+            updated is not None
+            and updated.artwork_version is not None
+            and updated.artwork_version != (previous and previous.artwork_version)
+        ):
+            feeds.remove_artwork_file(settings, updated.id, updated.artwork_version)
         raise
+    if previous is not None and previous.artwork_version not in (None, updated.artwork_version):
+        feeds.remove_artwork_file(settings, updated.id, previous.artwork_version)
     return _feed_out(
         *_overlay_and_default(conn, settings),
         updated,
@@ -306,7 +323,7 @@ async def delete_feed_artwork(
             episodes.published_count_for_feed(conn, row.id),
         )
     return _artwork_changed(
-        conn, settings, row, lambda: feeds.clear_artwork(conn, settings, row.id)
+        conn, settings, row, lambda: feeds.clear_artwork(conn, row.id)
     )
 
 

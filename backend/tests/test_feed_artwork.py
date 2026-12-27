@@ -12,7 +12,7 @@ from app.config import get_settings
 from app.core import database
 from app.core.paths import feed_artwork_path
 from app.main import create_app
-from app.services import auth, feed_revision, retention
+from app.services import auth, feed_revision, feeds, retention
 from fastapi.testclient import TestClient
 from PIL import Image
 
@@ -29,6 +29,16 @@ def _image(size: tuple[int, int] = (800, 800), fmt: str = "PNG", color=(200, 30,
     exif[0x010F] = "SecretCamera"
     image.save(out, format=fmt, **({"exif": exif.tobytes()} if fmt == "JPEG" else {}))
     return out.getvalue()
+
+
+def _files(feed_id: str) -> list[Path]:
+    directory = feed_artwork_path(get_settings(), feed_id, "x").parent
+    return sorted(directory.glob(f"{feed_id}-*")) if directory.exists() else []
+
+
+def _stored(feed_id: str) -> Path:
+    (path,) = _files(feed_id)
+    return path
 
 
 def _upload(client: TestClient, feed_id: str, data: bytes, name: str = "a.png"):
@@ -55,7 +65,7 @@ def test_upload_stores_a_stripped_jpeg_and_changes_version_on_reupload(env: Path
         body = first.json()
         assert body["artwork_uploaded"] is True
         assert body["artwork_source"] == "upload"
-        stored = feed_artwork_path(get_settings(), feed["id"])
+        stored = _stored(feed["id"])
         with Image.open(stored) as image:
             assert image.format == "JPEG"
             assert image.size == (get_settings().ARTWORK_SIZE_PX,) * 2
@@ -85,7 +95,7 @@ def test_upload_rejects_bad_files_with_400(env: Path, data: bytes, message: str)
         response = _upload(client, feed["id"], data)
         assert response.status_code == 400
         assert message in response.text
-        assert not feed_artwork_path(get_settings(), feed["id"]).exists()
+        assert _files(feed["id"]) == []
         assert client.get(f"{API}/feeds/{feed['id']}").json()["artwork_uploaded"] is False
 
 
@@ -100,6 +110,16 @@ def test_upload_rejects_unsupported_format_and_oversize(
         big = _upload(client, feed["id"], _image())
         assert big.status_code == 400
         assert "<=" in big.text
+
+
+@pytest.mark.parametrize("fmt", ["WEBP", "TIFF", "GIF", "BMP"])
+def test_upload_accepts_only_jpeg_and_png(env: Path, fmt: str) -> None:
+    with _client(env) as client:
+        feed = _make_feed(client)
+        response = _upload(client, feed["id"], _image(fmt=fmt), name="cover.png")
+        assert response.status_code == 400
+        assert "use JPEG or PNG" in response.text
+        assert _files(feed["id"]) == []
 
 
 def test_upload_unknown_feed_is_404(env: Path) -> None:
@@ -128,13 +148,12 @@ def test_delete_is_idempotent_and_removes_the_file(env: Path) -> None:
     with _client(env) as client:
         feed = _make_feed(client)
         _upload(client, feed["id"], _image())
-        path = feed_artwork_path(get_settings(), feed["id"])
-        assert path.exists()
+        assert len(_files(feed["id"])) == 1
         first = client.delete(f"{API}/feeds/{feed['id']}/artwork")
         assert first.status_code == 200
         assert first.json()["artwork_uploaded"] is False
         assert first.json()["artwork_source"] == "default_feed_url"
-        assert not path.exists()
+        assert _files(feed["id"]) == []
         conn = _db(env)
         before = feed_revision.current(conn, feed["id"]).revision
         conn.close()
@@ -345,15 +364,14 @@ def test_feed_lifecycle_keeps_or_removes_the_file(env: Path) -> None:
         feed = _make_feed(client)
         fid = feed["id"]
         _upload(client, fid, _image())
-        path = feed_artwork_path(get_settings(), fid)
         client.patch(f"{API}/feeds/{fid}", json={"author": "Someone"})
         renamed = client.patch(f"{API}/feeds/{fid}", json={"title": "Renamed Show"}).json()
         assert renamed["artwork_uploaded"] is True
         assert client.post(f"{API}/feeds/{fid}/recreate?confirm=true").status_code == 200
         assert client.get(f"{API}/feeds/{fid}").json()["artwork_uploaded"] is True
-        assert path.exists()
+        assert len(_files(fid)) == 1
         assert client.delete(f"{API}/feeds/{fid}?confirm=true").status_code == 204
-        assert not path.exists()
+        assert _files(fid) == []
 
 
 def test_orphan_sweep_leaves_feed_art_alone(env: Path) -> None:
@@ -361,4 +379,87 @@ def test_orphan_sweep_leaves_feed_art_alone(env: Path) -> None:
         feed = _make_feed(client)
         _upload(client, feed["id"], _image())
         retention.sweep_orphan_media(get_settings())
-        assert feed_artwork_path(get_settings(), feed["id"]).exists()
+        assert len(_files(feed["id"])) == 1
+
+
+def _failing_client(env: Path) -> TestClient:
+    database.run_migrations(env)
+    return TestClient(create_app(), raise_server_exceptions=False)
+
+
+def test_failed_commit_on_upload_keeps_the_old_image_and_leaves_no_files(
+    env: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with _failing_client(env) as client:
+        feed = _make_feed(client)
+        old = _upload(client, feed["id"], _image()).json()["artwork_image_url"]
+        before = _files(feed["id"])
+
+        def boom(*_args, **_kwargs):
+            raise RuntimeError("bump failed")
+
+        monkeypatch.setattr(feed_revision, "bump_with_inheritors", boom)
+        assert _upload(client, feed["id"], _image(color=(1, 1, 1))).status_code == 500
+        monkeypatch.undo()
+        assert _files(feed["id"]) == before
+        assert client.get(f"{API}/feeds/{feed['id']}").json()["artwork_image_url"] == old
+        assert client.get(old).status_code == 200
+        assert not list(before[0].parent.glob(".artwork-*"))
+
+
+def test_failed_commit_on_remove_keeps_the_image(
+    env: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with _failing_client(env) as client:
+        feed = _make_feed(client)
+        url = _upload(client, feed["id"], _image()).json()["artwork_image_url"]
+
+        def boom(*_args, **_kwargs):
+            raise RuntimeError("bump failed")
+
+        monkeypatch.setattr(feed_revision, "bump_with_inheritors", boom)
+        assert client.delete(f"{API}/feeds/{feed['id']}/artwork").status_code == 500
+        monkeypatch.undo()
+        assert client.get(url).status_code == 200
+        assert client.get(f"{API}/feeds/{feed['id']}").json()["artwork_uploaded"] is True
+
+
+def test_a_crash_between_file_write_and_commit_leaves_row_and_file_consistent(env: Path) -> None:
+    with _client(env) as client:
+        feed = _make_feed(client)
+        old = _upload(client, feed["id"], _image()).json()["artwork_image_url"]
+        conn = _db(env)
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            feeds.store_artwork(conn, get_settings(), feed["id"], b"\xff\xd8orphan")
+            conn.rollback()
+        finally:
+            conn.close()
+        assert len(_files(feed["id"])) == 2
+        assert client.get(old).status_code == 200
+        assert client.get(f"{API}/feeds/{feed['id']}").json()["artwork_image_url"] == old
+        new = _upload(client, feed["id"], _image(color=(4, 4, 4))).json()["artwork_image_url"]
+        assert len(_files(feed["id"])) == 1
+        assert client.get(new).status_code == 200
+
+
+def test_default_artwork_change_only_bumps_feeds_whose_image_changes(env: Path) -> None:
+    with _client(env) as client:
+        default_id = _default_id(client)
+        follower = _make_feed(client, "Follower")
+        own_url = _make_feed(client, "Own Url", artwork_url="https://img.test/own.jpg")
+        own_upload = _make_feed(client, "Own Upload")
+        _upload(client, own_upload["id"], _image())
+
+        def revision(feed_id: str) -> int:
+            conn = _db(env)
+            try:
+                return feed_revision.current(conn, feed_id).revision
+            finally:
+                conn.close()
+
+        before = {f["id"]: revision(f["id"]) for f in (follower, own_url, own_upload)}
+        _upload(client, default_id, _image(color=(8, 8, 8)))
+        assert revision(follower["id"]) > before[follower["id"]]
+        assert revision(own_url["id"]) == before[own_url["id"]]
+        assert revision(own_upload["id"]) == before[own_upload["id"]]

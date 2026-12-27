@@ -47,6 +47,7 @@ class ArtworkResult:
 # Pillow formats we treat as supported. Anything else (notably SVG) falls
 # through to feed-art via the fallback path.
 _SUPPORTED_FORMATS = frozenset({"JPEG", "PNG", "WEBP", "GIF", "BMP", "TIFF", "MPO"})
+_UPLOAD_FORMATS = frozenset({"JPEG", "PNG"})
 
 
 async def process_artwork(
@@ -227,7 +228,9 @@ def render_uploaded_cover(data: bytes, settings: Settings) -> bytes:
     """
 
     try:
-        return _decode_and_render(data, settings, pad_square=False).jpg_bytes
+        return _decode_and_render(
+            data, settings, pad_square=False, formats=_UPLOAD_FORMATS
+        ).jpg_bytes
     except _UnsupportedFormatError as exc:
         raise InvalidArtworkError(
             f"unsupported image format {exc.fmt or 'unknown'}; use JPEG or PNG"
@@ -403,7 +406,13 @@ def _encode_jpeg(img: Image.Image, quality: int) -> bytes:
     return buf.getvalue()
 
 
-def _decode_and_render(data: bytes, settings: Settings, *, pad_square: bool) -> _RenderedImage:
+def _decode_and_render(
+    data: bytes,
+    settings: Settings,
+    *,
+    pad_square: bool,
+    formats: frozenset[str] = _SUPPORTED_FORMATS,
+) -> _RenderedImage:
     """Decode ``data``, validate, EXIF-rotate, flatten, crop, resize, encode
     JPG. Raises typed exceptions; the caller maps each to a fallback reason.
     """
@@ -411,7 +420,7 @@ def _decode_and_render(data: bytes, settings: Settings, *, pad_square: bool) -> 
     with Image.open(io.BytesIO(data)) as opened:
         opened.load()
         fmt = (opened.format or "").upper()
-        if fmt not in _SUPPORTED_FORMATS:
+        if fmt not in formats:
             raise _UnsupportedFormatError(fmt)
 
         # Honor EXIF orientation BEFORE measuring dimensions. A portrait

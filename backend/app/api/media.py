@@ -117,7 +117,7 @@ async def get_feed_artwork(
     if owner is None or version != owner.artwork_version:
         raise HTTPException(status_code=404, detail="not found")
     return FileResponse(
-        _stored_media_path(settings, str(feed_artwork_path(settings, owner.id))),
+        _stored_media_path(settings, str(feed_artwork_path(settings, owner.id, str(owner.artwork_version)))),
         media_type="image/jpeg",
         headers={"Cache-Control": media_cache_control(request, 31536000)},
     )
