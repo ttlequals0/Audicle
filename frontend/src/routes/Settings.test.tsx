@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
 import SettingsRoute from "./Settings";
+import { AuthProvider } from "../lib/auth";
 import { ApiError } from "../lib/api";
 
 const { apiMock } = vi.hoisted(() => ({ apiMock: vi.fn() }));
@@ -335,5 +336,92 @@ describe("SettingsRoute publishing", () => {
     renderSettings(createClient(), "publishing");
     await user.type(await screen.findByLabelText("Search settings"), "recreate");
     expect(await screen.findByText(/1 matching section/)).toBeInTheDocument();
+  });
+});
+
+describe("SettingsRoute secret encryption", () => {
+  const apiError = (status: number, error: string) =>
+    Object.assign(new ApiError(status, { error }), { status, detail: { error }, reason: error, message: error });
+
+  function renderSystem() {
+    const base = apiMock.getMockImplementation()!;
+    return (encryption: unknown, rules: unknown[] = []) => {
+      apiMock.mockImplementation((path: string, options?: RequestInit) => {
+        if (path === "/api/v1/auth/status") return Promise.resolve({ password_set: true, authenticated: true });
+        if (path === "/api/v1/settings" && !options?.method) return Promise.resolve({ ...settings, encryption });
+        if (path === "/api/v1/source-fallbacks" && !options?.method) {
+          return Promise.resolve({ default_proxy: "", min_chars: 0, rules, available_proxies: [{ key: "render", label: "Render" }], builtin: [] });
+        }
+        return base(path, options);
+      });
+    };
+  }
+
+  const healthy = { crypto_ready: true, key_source: "env", plaintext_secrets: 0, unreadable_secrets: 0 };
+
+  function renderWithAuth(category: string) {
+    render(
+      <QueryClientProvider client={createClient()}>
+        <AuthProvider>
+          <MemoryRouter initialEntries={[`/settings?category=${category}`]}>
+            <SettingsRoute />
+          </MemoryRouter>
+        </AuthProvider>
+      </QueryClientProvider>
+    );
+  }
+
+  it("shows the encryption notice in Admin access with the API's counts", async () => {
+    renderSystem()({ ...healthy, plaintext_secrets: 4, unreadable_secrets: 1 });
+    renderWithAuth("system");
+    await userEvent.setup().click(await screen.findByRole("button", { name: /^Admin access/ }));
+    expect(await screen.findByText(/4 stored secrets are still plain text/)).toBeInTheDocument();
+    expect(screen.getByText(/1 stored secret cannot be read/)).toBeInTheDocument();
+  });
+
+  it("shows no encryption notice when everything is encrypted and readable", async () => {
+    renderSystem()(healthy);
+    renderWithAuth("system");
+    await userEvent.setup().click(await screen.findByRole("button", { name: /^Admin access/ }));
+    await screen.findByLabelText(/current password/i);
+    expect(screen.queryByText(/plain text|cannot be read|cannot be stored/)).not.toBeInTheDocument();
+  });
+
+  it("shows the server's message when saving an API key is refused", async () => {
+    const user = userEvent.setup();
+    const message = "Secret encryption must be set up before API keys can be saved. Set AUDICLE_MASTER_PASSPHRASE and restart.";
+    const set = renderSystem();
+    set(healthy);
+    const base = apiMock.getMockImplementation()!;
+    apiMock.mockImplementation((path: string, options?: RequestInit) =>
+      path === "/api/v1/settings" && options?.method === "PUT" ? Promise.reject(apiError(409, message)) : base(path, options)
+    );
+    renderWithAuth("services");
+    fireEvent.change(await screen.findByLabelText("LLM timeout (seconds)"), { target: { value: "75" } });
+    await user.click(screen.getByRole("button", { name: "Save settings" }));
+    expect(await screen.findByText(message)).toBeInTheDocument();
+  });
+
+  it("notes an unreadable cookie jar and shows the server's message when a jar save is refused", async () => {
+    const user = userEvent.setup();
+    const message = "Secret encryption must be set up before cookie jars can be saved. Set AUDICLE_MASTER_PASSPHRASE and restart.";
+    const set = renderSystem();
+    set(healthy, [
+      { host: "wsj.com", proxy: "render", custom_template: "", cookies: "********", cookies_unreadable: true },
+      { host: "ft.com", proxy: "render", custom_template: "", cookies: "********", cookies_unreadable: false },
+    ]);
+    const base = apiMock.getMockImplementation()!;
+    apiMock.mockImplementation((path: string, options?: RequestInit) =>
+      path === "/api/v1/source-fallbacks" && options?.method === "PUT" ? Promise.reject(apiError(409, message)) : base(path, options)
+    );
+    renderWithAuth("extraction");
+    await user.click(await screen.findByRole("button", { name: /^Site overrides/ }));
+    const notes = await screen.findAllByText(/cannot be read with the current key\. Saving an empty field deletes them/);
+    expect(notes).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: "Save site overrides" }));
+    expect(await screen.findByText(`Save failed: ${message}`)).toBeInTheDocument();
+    const jars = screen.getAllByPlaceholderText("name=value; name2=value2");
+    fireEvent.change(jars[0], { target: { value: "" } });
+    expect(screen.queryByText(/Saving an empty field deletes them/)).not.toBeInTheDocument();
   });
 });

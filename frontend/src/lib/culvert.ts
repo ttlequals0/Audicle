@@ -19,6 +19,7 @@ export interface Culvert {
   server_url: string;
   default_server_url: string;
   identity_exists: boolean;
+  crypto_ready: boolean;
   feed_auth_enabled: boolean;
   remote_base: string | null;
   status: {
@@ -32,6 +33,7 @@ export interface Culvert {
 export const CULVERT_KEY = ["culvert"] as const;
 export const CULVERT_PATH = "/api/v1/culvert";
 export const CULVERT_DOCS_URL = "https://github.com/ttlequals0/Audicle/blob/main/docs/culvert.md";
+export const SECRET_ENCRYPTION_DOCS_URL = "https://github.com/ttlequals0/Audicle/blob/main/docs/secret-encryption.md";
 export const CULVERT_ACCEPTABLE_USE_URL = "https://github.com/ttlequals0/Culvert/blob/main/docs/acceptable-use.md";
 export const CULVERT_PRIVACY_URL = "https://github.com/ttlequals0/Culvert/blob/main/docs/privacy.md";
 

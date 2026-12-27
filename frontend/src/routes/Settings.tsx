@@ -17,6 +17,7 @@ import { useHealthLive } from "../lib/useHealthLive";
 import { useUnsavedChanges } from "../lib/useUnsavedChanges";
 import CollapsibleSection from "../components/CollapsibleSection";
 import CulvertSettings from "../components/CulvertSettings";
+import EncryptionNotice from "../components/EncryptionNotice";
 import FeedRulesWidget from "../components/FeedRulesSettings";
 import FeedsWidget from "../components/FeedsSettings";
 import { SettingsSearchContext } from "../components/SettingsSearchContext";
@@ -944,7 +945,10 @@ export default function SettingsRoute() {
     Feeds: <FeedsWidget />,
     "Feed rules": <FeedRulesWidget />,
     "Admin access": authStatus ? (
-      <SecuritySection passwordSet={authStatus.password_set} onChanged={refreshAuth} />
+      <>
+        <EncryptionNotice encryption={settingsQ.data?.encryption} />
+        <SecuritySection passwordSet={authStatus.password_set} onChanged={refreshAuth} />
+      </>
     ) : null,
     "Sidecar settings": <SidecarSettingsWidget />,
     Culvert: <CulvertSettings />,
@@ -1817,6 +1821,7 @@ interface FallbackRule {
   proxy: string;
   custom_template: string;
   cookies: string;
+  cookies_unreadable: boolean;
 }
 
 interface SourceFallbacksConfig {
@@ -1833,6 +1838,7 @@ interface FallbackRow {
   proxy: string; // "" -> use the global default
   customTemplate: string;
   cookies: string; // sentinel ("********") when a jar is stored; "" clears it
+  cookiesUnreadable: boolean;
 }
 
 let _fbRowCounter = 0;
@@ -1842,6 +1848,7 @@ const newFallbackRow = (rule?: FallbackRule): FallbackRow => ({
   proxy: rule?.proxy ?? "",
   customTemplate: rule?.custom_template ?? "",
   cookies: rule?.cookies ?? "",
+  cookiesUnreadable: rule?.cookies_unreadable ?? false,
 });
 
 function SourceFallbacksTable({ initial }: { initial: SourceFallbacksConfig }) {
@@ -1889,8 +1896,7 @@ function SourceFallbacksTable({ initial }: { initial: SourceFallbacksConfig }) {
       qc.invalidateQueries({ queryKey: ["source-fallbacks"] });
     },
     onError: (e) => {
-      const detail =
-        e instanceof ApiError ? (e.detail as { detail?: string })?.detail : null;
+      const detail = e instanceof ApiError ? e.reason : null;
       setMsg(detail ? `Save failed: ${detail}` : "Save failed. Try again.");
     },
   });
@@ -2037,6 +2043,11 @@ function SourceFallbacksTable({ initial }: { initial: SourceFallbacksConfig }) {
                     value={row.cookies}
                     onChange={(e) => patch({ cookies: e.target.value })}
                   />
+                  {row.cookiesUnreadable && row.cookies !== "" && (
+                    <span className="block text-sm text-warning mt-1">
+                      The saved cookies for this site cannot be read with the current key. Saving an empty field deletes them.
+                    </span>
+                  )}
                 </label>
               )}
             </div>

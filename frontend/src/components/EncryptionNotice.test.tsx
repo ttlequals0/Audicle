@@ -1,0 +1,55 @@
+import { cleanup, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
+import "@testing-library/jest-dom/vitest";
+import EncryptionNotice from "./EncryptionNotice";
+import { SECRET_ENCRYPTION_DOCS_URL } from "../lib/culvert";
+import type { SecretEncryption } from "../lib/api";
+
+const state = (over: Partial<SecretEncryption> = {}): SecretEncryption => ({
+  crypto_ready: true,
+  key_source: "env",
+  plaintext_secrets: 0,
+  unreadable_secrets: 0,
+  ...over,
+});
+
+afterEach(cleanup);
+
+describe("EncryptionNotice", () => {
+  it("renders nothing when the key is ready and every secret is encrypted and readable", () => {
+    const { container } = render(<EncryptionNotice encryption={state()} />);
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it("renders nothing before the settings load", () => {
+    const { container } = render(<EncryptionNotice encryption={undefined} />);
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it("says nothing can be stored when there is no key", () => {
+    render(<EncryptionNotice encryption={state({ crypto_ready: false, key_source: "none" })} />);
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent(/cannot be stored until secret encryption is set up/i);
+    expect(alert).toHaveTextContent("AUDICLE_MASTER_PASSPHRASE");
+    expect(screen.getByRole("link", { name: "How to set it up" })).toHaveAttribute("href", SECRET_ENCRYPTION_DOCS_URL);
+    expect(alert).not.toHaveTextContent(/plain text|cannot be read/);
+  });
+
+  it("counts plain text secrets with the server's number", () => {
+    render(<EncryptionNotice encryption={state({ plaintext_secrets: 3 })} />);
+    expect(screen.getByRole("alert")).toHaveTextContent("3 stored secrets are still plain text. They are encrypted at the next start.");
+    expect(screen.getByRole("alert")).not.toHaveTextContent(/cannot be stored/);
+  });
+
+  it("says a key is still needed for plain text secrets when there is none", () => {
+    render(<EncryptionNotice encryption={state({ crypto_ready: false, key_source: "none", plaintext_secrets: 1 })} />);
+    expect(screen.getByRole("alert")).toHaveTextContent("1 stored secret is still plain text. They are encrypted at the next start once a key is set.");
+  });
+
+  it("counts secrets the current key cannot read", () => {
+    render(<EncryptionNotice encryption={state({ unreadable_secrets: 2 })} />);
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "2 stored secrets cannot be read with the current key. Restore the previous passphrase or key file, or enter them again."
+    );
+  });
+});

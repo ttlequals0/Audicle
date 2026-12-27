@@ -294,6 +294,14 @@ export interface SettingsPayload {
   defaults: Record<string, unknown>;
   // Public feed URL, slug-derived from FEED_TITLE by the backend.
   feed_url: string;
+  encryption: SecretEncryption;
+}
+
+export interface SecretEncryption {
+  crypto_ready: boolean;
+  key_source: "env" | "generated" | "none";
+  plaintext_secrets: number;
+  unreadable_secrets: number;
 }
 
 export interface SidecarSettingsState {

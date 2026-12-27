@@ -81,6 +81,8 @@ Settings > Publishing > Feed rules maps source hosts to feeds. A rule applies to
 
 Category URLs such as `/settings?category=voice` support bookmarks and browser Back. Unknown categories open Content. Provider-specific fields appear only for the selected backend.
 
+A warning box at the top of System > Admin access appears only when secret encryption needs attention. It reports a missing key, the number of stored secrets still saved as plain text, and the number the current key cannot read. The counts come from `GET /settings`. Settings > Services > Culvert shows its own notice when there is no key and keeps the Use Culvert switch off until one is set. Turning Culvert off stays possible. A refused save shows the server's message next to the control you saved, and a site rule whose saved cookies cannot be read says so under its cookie jar field. See [Secret encryption](secret-encryption.md#without-a-key).
+
 When an admin password is set, Sign in gates the interface. Manage it under System > Admin access; login and session policies are under System > Security.
 
 What each group holds is covered in [Configuration](configuration.md).
