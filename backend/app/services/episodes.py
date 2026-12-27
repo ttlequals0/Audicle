@@ -556,7 +556,7 @@ def list_for_feed(conn: sqlite3.Connection, feed_id: str) -> list[Episode]:
     return [_row_to_episode(row) for row in rows]
 
 
-def _search_clause(q: str | None) -> tuple[str, list[str]]:
+def _search_clause(q: str | None, feed_id: str | None = None) -> tuple[str, list[str]]:
     """SQL fragment and params restricting a listing to rows matching ``q``.
 
     Empty or whitespace-only input means no filter, so the count and the page
@@ -566,9 +566,10 @@ def _search_clause(q: str | None) -> tuple[str, list[str]]:
     added for ``%`` and ``_`` would themselves get escaped.
     """
 
+    feed_clause, feed_params = (" AND feed_id = ?", [feed_id]) if feed_id else ("", [])
     term = (q or "").strip()
     if not term:
-        return "", []
+        return feed_clause, feed_params
     escaped = term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
     like = f"%{escaped}%"
     clause = (
@@ -576,11 +577,13 @@ def _search_clause(q: str | None) -> tuple[str, list[str]]:
         " OR original_url LIKE ? ESCAPE '\\'"
         " OR source_filename LIKE ? ESCAPE '\\')"
     )
-    return clause, [like, like, like]
+    return feed_clause + clause, [*feed_params, like, like, like]
 
 
-def count_published(conn: sqlite3.Connection, *, q: str | None = None) -> int:
-    clause, params = _search_clause(q)
+def count_published(
+    conn: sqlite3.Connection, *, q: str | None = None, feed_id: str | None = None
+) -> int:
+    clause, params = _search_clause(q, feed_id)
     row = conn.execute(
         "SELECT COUNT(*) AS n FROM episodes WHERE audio_path IS NOT NULL" + clause,
         params,
@@ -589,13 +592,18 @@ def count_published(conn: sqlite3.Connection, *, q: str | None = None) -> int:
 
 
 def list_published_page(
-    conn: sqlite3.Connection, *, limit: int, offset: int, q: str | None = None
+    conn: sqlite3.Connection,
+    *,
+    limit: int,
+    offset: int,
+    q: str | None = None,
+    feed_id: str | None = None,
 ) -> list[Episode]:
     """SQL-paginated counterpart to ``list_published`` -- avoids reading every
     row when the admin UI only wants one page. ``q`` optionally filters on
-    title, source URL, or uploaded filename."""
+    title, source URL, or uploaded filename; ``feed_id`` restricts it to one feed."""
 
-    clause, params = _search_clause(q)
+    clause, params = _search_clause(q, feed_id)
     rows = conn.execute(
         # _SELECT_COLUMNS and the search clause are fixed module text; the
         # search term itself is bound, never interpolated.
@@ -607,6 +615,14 @@ def list_published_page(
         [*params, limit, offset],
     ).fetchall()
     return [_row_to_episode(row) for row in rows]
+
+
+def published_counts_by_feed(conn: sqlite3.Connection) -> dict[str, int]:
+    rows = conn.execute(
+        "SELECT feed_id, COUNT(*) AS n FROM episodes "
+        "WHERE audio_path IS NOT NULL AND feed_id IS NOT NULL GROUP BY feed_id"
+    ).fetchall()
+    return {row["feed_id"]: int(row["n"]) for row in rows}
 
 
 def latest_updated_at(conn: sqlite3.Connection) -> str | None:

@@ -30,6 +30,33 @@ class FeedRecreateResponse(BaseModel):
     guid_epoch: int = Field(description="Counter now appended to every episode <guid>")
 
 
+def recreate_feed(
+    conn: sqlite3.Connection, settings: Settings, feed_id: str
+) -> FeedRecreateResponse:
+    """Rotate one feed's channel guid and bump its episode-GUID epoch."""
+
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        target = feeds.get(conn, feed_id)
+        if target is None:
+            raise feeds.UnknownFeedError(feed_id)
+        guid, epoch = feeds.rotate_guids(conn, target, settings.BASE_URL)
+        feed_revision.bump(conn, target.id)
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    return FeedRecreateResponse(podcast_guid=guid, guid_epoch=epoch)
+
+
+def require_confirm(confirm: bool) -> None:
+    if not confirm:
+        raise HTTPException(
+            status_code=400,
+            detail="confirm=true is required to acknowledge the disruptive action",
+        )
+
+
 @router.post(
     "/feed/recreate",
     response_model=FeedRecreateResponse,
@@ -42,18 +69,5 @@ async def post_feed_recreate(
         Query(description="Must be true to acknowledge the disruptive action."),
     ] = False,
 ) -> FeedRecreateResponse:
-    if not confirm:
-        raise HTTPException(
-            status_code=400,
-            detail="confirm=true is required to acknowledge the disruptive action",
-        )
-    conn.execute("BEGIN IMMEDIATE")
-    try:
-        default = feeds.get_default(conn)
-        guid, epoch = feeds.rotate_guids(conn, default, settings.BASE_URL)
-        feed_revision.bump(conn, default.id)
-        conn.commit()
-    except Exception:
-        conn.rollback()
-        raise
-    return FeedRecreateResponse(podcast_guid=guid, guid_epoch=epoch)
+    require_confirm(confirm)
+    return recreate_feed(conn, settings, feeds.get_default(conn).id)

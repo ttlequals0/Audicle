@@ -18,8 +18,9 @@ from pydantic import BaseModel, ConfigDict
 
 from app.api.deps import get_conn
 from app.api.v1.auth import _LOGIN_LIMITER
+from app.api.v1.feed_ref import feed_settings
 from app.config import Settings, get_settings
-from app.services import feed, feed_auth, feed_revision, feeds, runtime_settings
+from app.services import feed, feed_auth, feed_revision, feeds
 
 router = APIRouter(tags=["feed-auth"])
 
@@ -47,17 +48,75 @@ def _status(settings: Settings) -> FeedAuthStatus:
     return FeedAuthStatus(enabled=settings.FEED_AUTH_ENABLED, key=key, keyed_feed_url=keyed_url)
 
 
-def _effective_status(settings: Settings) -> FeedAuthStatus:
-    """Status from the current effective settings (one overlay read)."""
+def auth_status(conn: sqlite3.Connection, settings: Settings, target: feeds.Feed) -> FeedAuthStatus:
+    return _status(feed_settings(conn, settings, target))
 
-    return _status(runtime_settings.overlay(settings))
+
+def set_enabled(
+    conn: sqlite3.Connection, settings: Settings, feed_id: str, enabled: bool
+) -> FeedAuthStatus:
+    """Enable or disable authenticated feeds for one feed.
+
+    Enabling a feed with no key mints one (retained across a later disable, so
+    re-enabling reuses the same key rather than breaking every already-updated
+    app again). The default feed's toggle is inherited by every feed that has no
+    setting of its own, so those revalidate too.
+    """
+
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        target = feeds.get(conn, feed_id)
+        if target is None:
+            raise feeds.UnknownFeedError(feed_id)
+        resolved = feeds.effective(target, feeds.get_default(conn))
+        feeds.update(conn, target.id, {"auth_enabled": enabled})
+        if enabled and not resolved.auth_key:
+            feeds.set_auth_key(conn, target.id, feed_auth.generate_key())
+        target = feeds.get(conn, feed_id) or target
+        current = feed_settings(conn, settings, target)
+        feed_revision.bump(conn, target.id, current)
+        if target.is_default:
+            feed_revision.bump_all(conn, skip=target.id)
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    return _status(current)
+
+
+def regenerate_key(
+    conn: sqlite3.Connection, settings: Settings, feed_id: str
+) -> FeedAuthStatus:
+    """Rotate one feed's key. 409 while its auth is disabled -- rotating a dormant
+    key is invisible and surprising on re-enable. The old key stops working the
+    moment the new one is stored, so every subscribed app must re-subscribe."""
+
+    target = feeds.get(conn, feed_id)
+    if target is None:
+        raise feeds.UnknownFeedError(feed_id)
+    enabled, _key = feed_auth.effective_auth(conn, target)
+    if not enabled:
+        raise HTTPException(
+            status_code=409, detail="enable authenticated feeds before rotating the key"
+        )
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        feeds.regenerate_key(conn, target.id)
+        current = feed_settings(conn, settings, feeds.get(conn, target.id) or target)
+        feed_revision.bump(conn, target.id, current)
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    return _status(current)
 
 
 @router.get("/feed-auth", response_model=FeedAuthStatus)
 async def get_feed_auth(
+    conn: Annotated[sqlite3.Connection, Depends(get_conn)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> FeedAuthStatus:
-    return _effective_status(settings)
+    return auth_status(conn, settings, feeds.get_default(conn))
 
 
 @router.post("/feed-auth", response_model=FeedAuthStatus)
@@ -66,30 +125,10 @@ async def set_feed_auth_enabled(
     conn: Annotated[sqlite3.Connection, Depends(get_conn)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> FeedAuthStatus:
-    """Enable or disable authenticated feeds.
+    """Enable or disable authenticated feeds on the default feed. ``body.enabled``
+    is a real bool via Pydantic, so a stringly-typed ``"false"`` can't slip through."""
 
-    Enabling with no stored key mints one (retained across a later disable, so
-    re-enabling reuses the same key rather than breaking every already-updated
-    app again). ``set_if_absent`` is atomic, so two concurrent enables agree on
-    one key instead of racing to different values -- the status then returns the
-    key the operator can actually subscribe with. ``body.enabled`` is a real bool
-    via Pydantic, so a stringly-typed ``"false"`` can't slip through as True.
-    """
-
-    conn.execute("BEGIN IMMEDIATE")
-    try:
-        stored = runtime_settings.get_all(conn)
-        updates: dict[str, object] = {"FEED_AUTH_ENABLED": body.enabled}
-        if body.enabled and not stored.get("FEED_AUTH_KEY"):
-            updates["FEED_AUTH_KEY"] = feed_auth.generate_key()
-        runtime_settings.apply(conn, updates, manage_transaction=False)
-        effective = runtime_settings.validated_overlay(settings, runtime_settings.get_all(conn))
-        feed_revision.bump(conn, feeds.get_default(conn).id, effective)
-        conn.commit()
-    except Exception:
-        conn.rollback()
-        raise
-    return _status(effective)
+    return set_enabled(conn, settings, feeds.get_default(conn).id, body.enabled)
 
 
 @router.post("/feed-auth/regenerate", response_model=FeedAuthStatus)
@@ -99,23 +138,4 @@ async def regenerate_feed_auth_key(
     conn: Annotated[sqlite3.Connection, Depends(get_conn)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> FeedAuthStatus:
-    """Rotate the key. 409 while disabled -- rotating a dormant key is invisible
-    and surprising on re-enable. The old key stops working the moment the new one
-    is stored, so every subscribed app must re-subscribe with the new URL."""
-
-    default = feeds.get_default(conn)
-    enabled, _key = feed_auth.effective_auth(conn, default)
-    if not enabled:
-        raise HTTPException(
-            status_code=409, detail="enable authenticated feeds before rotating the key"
-        )
-    conn.execute("BEGIN IMMEDIATE")
-    try:
-        feeds.regenerate_key(conn, default.id)
-        effective = runtime_settings.validated_overlay(settings, runtime_settings.get_all(conn))
-        feed_revision.bump(conn, default.id, effective)
-        conn.commit()
-    except Exception:
-        conn.rollback()
-        raise
-    return _status(effective)
+    return regenerate_key(conn, settings, feeds.get_default(conn).id)
