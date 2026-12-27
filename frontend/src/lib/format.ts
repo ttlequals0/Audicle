@@ -7,20 +7,21 @@ export function formatBytes(bytes: number): string {
   return `${mb.toFixed(1)} MB`;
 }
 
+function splitDuration(secs: number): { h: number; m: number; s: number } {
+  const rounded = Math.max(0, Math.floor(secs + 0.5));
+  return { h: Math.floor(rounded / 3600), m: Math.floor((rounded % 3600) / 60), s: rounded % 60 };
+}
+
 export function formatEpisodeDuration(secs: number | null): string {
   if (secs === null || !Number.isFinite(secs)) return "-";
-  const rounded = Math.max(0, Math.floor(secs + 0.5));
-  const h = Math.floor(rounded / 3600);
-  const m = Math.floor((rounded % 3600) / 60);
-  const s = rounded % 60;
+  const { h, m, s } = splitDuration(secs);
   if (h > 0) return `${h}:${m.toString().padStart(2, "0")}:${s.toString().padStart(2, "0")}`;
   return `${m}:${s.toString().padStart(2, "0")}`;
 }
 
 export function formatHoursMinutes(secs: number): string {
-  const total = Math.max(0, Math.round(secs / 60));
-  const h = Math.floor(total / 60);
-  return h > 0 ? `${h}h ${total % 60}m` : `${total}m`;
+  const { h, m } = splitDuration(Math.round(secs / 60) * 60);
+  return h > 0 ? `${h}h ${m}m` : `${m}m`;
 }
 
 export function formatDateTime(value: string): string {
