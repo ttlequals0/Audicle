@@ -40,6 +40,10 @@ Every term the app uses, in plain words, with a link to the part of the docs tha
 
 **Correction** - A row in the pronunciation table: a match term and the spoken form the narrator should say instead. [Configuration > Pronunciation corrections](configuration.md#pronunciation-corrections)
 
+## D
+
+**Default feed** - The feed that exists on every install. It cannot be deleted, every other feed inherits unset fields from it, and it is where a submission goes when you choose no feed and no feed rule matches. [Feeds > The default feed](feeds-and-podcasting.md#the-default-feed)
+
 ## E
 
 **Extraction** - Turning a URL into article text. A cascade of engines and fallbacks, not a single fetch. [How it works > Extraction](how-it-works.md#extraction)
@@ -48,7 +52,9 @@ Every term the app uses, in plain words, with a link to the part of the docs tha
 
 ## F
 
-**Feed key** - The secret in authenticated feed URLs. Regenerating it breaks every existing subscription on purpose. [Feeds > Authenticated feeds](feeds-and-podcasting.md#authenticated-feeds)
+**Feed key** - The secret in an authenticated feed's URLs. Each feed has its own, so sharing one feed's URL exposes only that feed. Regenerating it breaks that feed's existing subscriptions on purpose. [Feeds > Keys](feeds-and-podcasting.md#keys)
+
+**Feed rule** - A host mapped to a feed, such as `example.com` to "Long Reads". It applies to new submissions from that host and its subdomains, with the longest matching host winning, and never moves an existing episode. Also called a host rule. [Feeds > Which feed a new episode goes to](feeds-and-podcasting.md#which-feed-a-new-episode-goes-to)
 
 **FlareSolverr** - A self-hosted real-browser proxy Audicle can route hard-blocked hosts through. Not bundled. [Paywalls > Hard blocks](paywalls.md#hard-blocks)
 
@@ -59,6 +65,8 @@ Every term the app uses, in plain words, with a link to the part of the docs tha
 ## I
 
 **Idle restart** - The worker asking a memory-heavy wrapper to restart itself while the job queue is empty, so the reload cost lands between jobs instead of mid-episode. [How it works > The wrapper's memory ladder](how-it-works.md#the-wrappers-memory-ladder)
+
+**Inherit** - A feed field left unset follows the default feed's value. Setting it overrides the default, and resetting it returns to following. [Feeds > Inheritance](feeds-and-podcasting.md#inheritance)
 
 ## J
 

@@ -22,15 +22,16 @@ Send `null` for an individual setting to reset it. The app stores desired values
 | Submit | `POST /submit` (URL), `POST /upload` (one file per request; the UI loops for batches), `POST /upload/{episode_id}/reprocess`, `GET /status/{job_id}` |
 | Books | `GET /books`, `GET /books/{book_id}`, `POST /books/{book_id}/chapters`, `DELETE /books/{book_id}` |
 | Jobs | `GET /jobs?status=&page=&per_page=` (`X-Total-Count` header), `POST /jobs/{id}/requeue`, `POST /jobs/{id}/cancel`, `DELETE /jobs/{id}`, `DELETE /jobs?scope=all` or `failed` (finished runs only; queued and processing jobs are kept) |
-| Episodes | `GET /episodes?page=&per_page=&q=` (paginated, `X-Total-Count` header carries the filtered total; `q` matches title, source URL, and uploaded filename), `DELETE /episodes/{id}`, `POST /episodes/{id}/chapters` |
-| Feed | `GET/POST /feed-auth`, `POST /feed-auth/regenerate`, `POST /feed/recreate?confirm=true` (global GUID reset: every subscriber re-downloads; returns `podcast_guid` and `guid_epoch`) |
+| Episodes | `GET /episodes?page=&per_page=&q=&feed=` (paginated, `X-Total-Count` header carries the filtered total; `q` matches title, source URL, and uploaded filename), `PATCH /episodes/{id}` (move to another feed), `DELETE /episodes/{id}`, `POST /episodes/{id}/chapters` |
+| Feed | `GET/POST /feed-auth`, `POST /feed-auth/regenerate`, `POST /feed/recreate?confirm=true` (GUID reset for the default feed; every subscriber of it re-downloads; returns `podcast_guid` and `guid_epoch`). See [Feeds and feed rules](#feeds-and-feed-rules) for the per-feed routes |
+| Feeds | `GET/POST /feeds`, `GET/PATCH/DELETE /feeds/{id}`, `POST /feeds/{id}/recreate`, `GET/PUT /feeds/{id}/auth`, `POST /feeds/{id}/auth/regenerate`, `GET/PUT /feed-rules` |
 | Settings | `GET/PUT /settings` (the runtime allowlist), `GET/PUT /settings/sidecars`, `GET /settings/ocr/languages`, `GET/PUT/DELETE /prompt?kind=` (`cleanup`, `summary`, `pronunciation`, `chapters`), `/corrections` (GET, PUT, DELETE, plus `/seed`, `/lookup`, `/export`), `GET/PUT /source-fallbacks`, `POST /source-fallbacks/test` |
 | Voice | `/reference/slots` (list, upload, delete, rename, preview, audition), `/chime` (GET, POST, DELETE, `/preview`), `GET /tts/models` |
 | LLM | `GET /llm/models`, `POST /llm/models/refresh`, `POST /llm/test` |
 | Ops | `POST /purge?confirm=true&older_than_days=N` (default `0` wipes every episode; returns the removed ids), `POST /webhooks/test` |
 | Health | `GET /health/live`, `GET /health/ready` (also `/health`), `GET /health/ingestion` (outside `/api/v1`, no login) |
 
-`POST /submit` and `POST /upload` take an optional `voice` (a slot number 1 to 5, `last`, or `random`) and a `reprocess` flag; a duplicate source returns 409 unless `reprocess` is true. Both return 400 until a voice slot is filled, unless TTS runs on a [remote backend](voices-and-tts.md#running-tts-on-another-host).
+`POST /submit` and `POST /upload` take an optional `voice` (a slot number 1 to 5, `last`, or `random`), an optional `feed` (see [Feeds and feed rules](#feeds-and-feed-rules)) and a `reprocess` flag; a duplicate source returns 409 unless `reprocess` is true. Both return 400 until a voice slot is filled, unless TTS runs on a [remote backend](voices-and-tts.md#running-tts-on-another-host).
 
 The interactive docs and `openapi.yaml` list every route and its request schema.
 
@@ -104,6 +105,134 @@ In `GET /jobs`, a chapter job has `source_filename` set to the book's filename a
 
 The feed is served at `/rss/{slug}.xml` and media under `/media/`: `{id}.mp3`, `{id}.vtt`, `{id}.chapters.json`, `{id}.txt` (the cleaned article), and `{id}.jpg`. Both are outside `/api/v1` and, with [authenticated feeds](feeds-and-podcasting.md#authenticated-feeds) on, need the feed key. Published URLs add `?v=<generation>` to non-artwork media; artwork carries the generation in its filename.
 
+## Feeds and feed rules
+
+A feed is one podcast with its own URL, key and retention. Read [Multiple feeds](feeds-and-podcasting.md#multiple-feeds) for how inheritance, keys and assignment work. All routes below need the admin session and CSRF header like the rest of `/api/v1`. In paths, `{id}` accepts a feed id or its slug.
+
+| Route | Purpose |
+|---|---|
+| `GET /feeds` | List feeds, default first, with effective values |
+| `POST /feeds` | Create a feed; only `title` is required (201) |
+| `GET /feeds/{id}` | Read one feed |
+| `PATCH /feeds/{id}` | Update fields; `null` returns a field to inherit |
+| `DELETE /feeds/{id}?confirm=true` | Delete the feed and its episodes (204) |
+| `POST /feeds/{id}/recreate?confirm=true` | Rotate that feed's `podcast:guid` and episode GUIDs |
+| `GET`, `PUT /feeds/{id}/auth` | Read or toggle that feed's key requirement |
+| `POST /feeds/{id}/auth/regenerate` | New key for that feed (3 per hour) |
+| `GET`, `PUT /feed-rules` | Read or replace the host rules |
+| `PATCH /episodes/{id}` | Move an episode to another feed |
+
+```bash
+curl -b cookies.txt -H "X-CSRF-Token: $CSRF" -H "Content-Type: application/json" \
+  -d '{"title": "Long Reads", "retention_days": 30}' \
+  http://your-server:8000/api/v1/feeds
+```
+
+```json
+{
+  "id": "3f9a1c0d7b2e",
+  "slug": "long_reads",
+  "is_default": false,
+  "title": "Long Reads",
+  "description": "Articles read aloud by Audicle.",
+  "author": "",
+  "email": "",
+  "language": "en-us",
+  "category": "News",
+  "artwork_url": "",
+  "explicit": false,
+  "auth_enabled": false,
+  "retention_days": 30,
+  "inherited": ["description", "author", "email", "language", "category", "artwork_url", "explicit", "auth_enabled"],
+  "episode_count": 0,
+  "feed_url": "http://your-server:8000/rss/long_reads.xml",
+  "created_at": "2026-12-26T10:00:00.000000+00:00"
+}
+```
+
+The values are the effective ones. `inherited` lists the fields that currently follow the default feed, and it is empty for the default feed. `feed_url` carries `?key=` when the feed has auth on. The create body takes `title` plus any of `description`, `author`, `email`, `language`, `category`, `artwork_url`, `explicit`, `auth_enabled` and `retention_days`. `PATCH` takes the same fields and `title`. A field you leave out is unchanged. A field sent as `null` is reset to inherit, and the title cannot be reset. A title that maps to a slug another feed uses returns 409, and an invalid value returns 400. A rename changes `feed_url` and rotates the feed's GUIDs.
+
+```bash
+curl -X PATCH -b cookies.txt -H "X-CSRF-Token: $CSRF" -H "Content-Type: application/json" \
+  -d '{"retention_days": null}' \
+  http://your-server:8000/api/v1/feeds/long_reads
+```
+
+`DELETE` returns 400 without `confirm=true`, 404 for an unknown feed, and 409 for the default feed or while the feed has staging, queued or processing jobs.
+
+`POST /feeds/{id}/recreate?confirm=true` returns the same body as `/feed/recreate`:
+
+```json
+{"podcast_guid": "7a1d3c52-6f0e-5b8a-9c41-2d6e8f0a1b3c", "guid_epoch": 1}
+```
+
+The per-feed auth routes return the same shape as `/feed-auth`:
+
+```json
+{"enabled": true, "key": "9e1f...64 hex characters...b7", "keyed_feed_url": "http://your-server:8000/rss/long_reads.xml?key=9e1f...b7"}
+```
+
+`PUT /feeds/{id}/auth` takes `{"enabled": true}` and sets the toggle on that feed, which stops it following the default feed. Every feed has a key from creation, so enabling auth never has to generate one. `regenerate` returns 409 while auth is off.
+
+### Feed rules
+
+`GET /feed-rules` returns the rules, sorted by host. `PUT /feed-rules` replaces the whole list. It is atomic: a bad host, a repeated host or an unknown feed returns 400 and leaves the stored rules alone. `feed` is an id or slug.
+
+```json
+{"rules": [{"host": "example.com", "feed": "long_reads"}]}
+```
+
+The response lists each rule with its feed as `{id, slug, title}`:
+
+```json
+{"rules": [{"host": "example.com", "feed": {"id": "3f9a1c0d7b2e", "slug": "long_reads", "title": "Long Reads"}}]}
+```
+
+A rule matches the host or any subdomain of it; the longest matching host wins. Rules apply to new submissions only.
+
+### Choosing a feed on submit, upload and books
+
+`POST /submit`, `POST /upload` (a form field) and `POST /books/{book_id}/chapters` accept an optional `feed`, an id or slug. An unknown feed returns 404. The `SubmitResponse` and the upload and book responses carry the resolved feed as `feed`: `{id, slug, title}`. So do job list items, job requeue responses and the items in `GET /episodes`.
+
+Without `feed`, `/submit` picks the feed of an existing episode or in-flight job for the same URL, then a feed rule, then the default feed. An upload uses the default feed when no `feed` is given, or the existing one for a re-upload. `POST /books/{book_id}/chapters` only accepts the feed the book is already in; to change it, move an episode of the book.
+
+`GET /episodes` takes `feed` (id or slug) to list one feed's episodes; `X-Total-Count` follows the filter.
+
+### Moving an episode
+
+```bash
+curl -X PATCH -b cookies.txt -H "X-CSRF-Token: $CSRF" -H "Content-Type: application/json" \
+  -d '{"feed": "long_reads"}' \
+  http://your-server:8000/api/v1/episodes/a1b2c3d4e5f6
+```
+
+```json
+{
+  "id": "a1b2c3d4e5f6",
+  "feed": {"id": "3f9a1c0d7b2e", "slug": "long_reads", "title": "Long Reads"},
+  "moved_episode_ids": ["a1b2c3d4e5f6"]
+}
+```
+
+The episode keeps its GUID. A chapter of a book moves the whole book, and `moved_episode_ids` lists every chapter. An unknown episode or feed returns 404.
+
+### Feed conflicts
+
+Naming a feed for a URL that already has an episode, or a job in progress, in a different feed returns 409. A book upload or chapters call that names a feed other than the book's does too. The body names the owning feed:
+
+```json
+{
+  "detail": "this URL already has an episode in feed 'Audicle'; move it with PATCH /api/v1/episodes/{id} to publish it elsewhere",
+  "feed": {"id": "0123456789ab", "slug": "audicle", "title": "Audicle"}
+}
+```
+
+Submitting the same URL to the same feed keeps the existing behaviour: 409 unless `reprocess` is true.
+
+### Existing routes
+
+`POST /feed/recreate`, `GET/POST /feed-auth`, `POST /feed-auth/regenerate` and the `FEED_*`, `FEED_AUTH_*` and `RETENTION_DAYS` keys on `PUT /settings` keep working. They act on the default feed, so existing scripts need no change. `GET /settings` reports the default feed's values for those keys. `POST /purge` still covers every feed.
+
 ## Webhooks
 
 Audicle can POST a JSON payload to a URL of yours every time an episode finishes (`episode.processed`) or fails (`episode.failed`), for example to ping Slack or start a downstream job. Set `WEBHOOK_URL` under Settings > Services > Webhooks; leave it blank to turn it off. The "Send test webhook" button fires a sample at the saved URL and shows the response, so you can wire up a receiver first.
@@ -124,6 +253,9 @@ Payload fields:
 | `time_to_process_secs` | number or null | processed | seconds from claim to finish (null for very old jobs) |
 | `time_to_process` | string or null | processed | the same time as `mm:ss` |
 | `length` | string or null | processed | the episode's audio length as `mm:ss` |
+| `feed_id` | string or null | always | the id of the feed the episode belongs to |
+| `feed_slug` | string or null | always | that feed's slug |
+| `feed_title` | string or null | always | that feed's title |
 | `error` | string | failed | the failure message |
 | `stage` | string | failed | the pipeline stage that failed (e.g. `tts`, `extract`) |
 
@@ -138,6 +270,9 @@ A finished URL episode:
   "source_type": "url",
   "url": "https://example.com/article",
   "reprocess": false,
+  "feed_id": "3f9a1c0d7b2e",
+  "feed_slug": "long_reads",
+  "feed_title": "Long Reads",
   "time_to_process_secs": 246.0,
   "time_to_process": "04:06",
   "length": "12:30"
@@ -155,6 +290,9 @@ A failed job:
   "source_type": "url",
   "url": "https://example.com/article",
   "reprocess": false,
+  "feed_id": "3f9a1c0d7b2e",
+  "feed_slug": "long_reads",
+  "feed_title": "Long Reads",
   "error": "TTS unreachable",
   "stage": "tts"
 }
