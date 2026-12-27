@@ -141,10 +141,7 @@ async def upload(
         if found is not None:
             book, created = found
             if feed is not None and book.feed_id != target.id:
-                owner = ref_by_id(conn, book.feed_id)
-                raise jobs.FeedConflictError(
-                    book.id, book.feed_id or "", owner.slug if owner else "", owner.title if owner else ""
-                )
+                raise jobs.FeedConflictError.owned_by(conn, book.id, book.feed_id)
             response.status_code = 201 if created else 200
             if chapters is None:
                 return book_response(conn, book)
