@@ -120,9 +120,7 @@ async def get_rss(
         rows = episodes.list_for_feed(conn, feed_row.id)
         season_names = {b.season_number: b.title for b in books.list_books(conn)}
         render_started = time.perf_counter()
-        render_settings = (
-            settings.model_copy(update={"BASE_URL": culvert_base}) if culvert_base else settings
-        )
+        render_settings = _relay_settings(settings, culvert_base) if culvert_base else settings
         # Off the event loop: the render is CPU work that would stall other relayed streams.
         body = await run_in_threadpool(
             feed.render,
@@ -202,6 +200,17 @@ def _feed_snapshot(
         except Exception:
             conn.rollback()
             raise
+
+
+def _relay_settings(settings: Settings, relay_base: str) -> Settings:
+    """``settings`` with the relay base in place of the local one, including in the
+    uploaded-cover URL ``feeds.as_settings`` already built against the local base."""
+
+    update = {"BASE_URL": relay_base}
+    local_art = settings.BASE_URL.rstrip("/") + "/media/feed-art/"
+    if settings.FEED_ARTWORK_URL.startswith(local_art):
+        update["FEED_ARTWORK_URL"] = relay_base.rstrip("/") + settings.FEED_ARTWORK_URL[len(settings.BASE_URL.rstrip("/")) :]
+    return settings.model_copy(update=update)
 
 
 def _resolve_feed(
