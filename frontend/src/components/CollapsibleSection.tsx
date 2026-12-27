@@ -4,6 +4,7 @@ import { useSettingsSearch } from "./SettingsSearchContext";
 interface CollapsibleSectionProps {
   title: string;
   description?: string;
+  badge?: ReactNode;
   active?: boolean;
   defaultOpen?: boolean;
   children: ReactNode;
@@ -42,6 +43,7 @@ export function usePersistentOpen(
 export default function CollapsibleSection({
   title,
   description,
+  badge,
   active = true,
   defaultOpen = false,
   children,
@@ -79,7 +81,10 @@ export default function CollapsibleSection({
           disabled={searching}
         >
           <span className="min-w-0">
-            <span id={`${id}-title`} className="section-title">{title}</span>
+            <span className="flex items-center gap-2">
+              <span id={`${id}-title`} className="section-title">{title}</span>
+              {badge && <span className="format-badge normal-case">{badge}</span>}
+            </span>
             {description && <span id={`${id}-description`} className="section-description">{description}</span>}
           </span>
           <span

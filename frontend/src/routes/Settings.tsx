@@ -1102,6 +1102,7 @@ export default function SettingsRoute() {
                     key={name}
                     title={name}
                     description={SECTION_SUMMARIES[name]}
+                    badge={name === "Culvert" ? "Beta" : undefined}
                     active={active}
                     storageKey={name === "Admin access" ? "settings-section-security" : undefined}
                     searchKey={name}
