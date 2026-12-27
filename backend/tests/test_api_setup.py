@@ -195,7 +195,7 @@ def test_feed_step_follows_the_default_feed(open_env: Path) -> None:
 def test_feed_access_choice(open_env: Path) -> None:
     with _client() as client:
         assert client.get(STATE).json()["steps"]["feed_access"] is False
-        for choice in ("culvert", "own_address", "local_only"):
+        for choice in ("own_address", "local_only"):
             res = client.put("/api/v1/setup/feed-access", json={"choice": choice})
             assert res.status_code == 200
             assert res.json()["steps"]["feed_access"] is True
@@ -203,6 +203,18 @@ def test_feed_access_choice(open_env: Path) -> None:
         assert conn.execute(
             "SELECT value FROM settings WHERE key = ?", (setup.FEED_ACCESS_KEY,)
         ).fetchone()["value"] == "local_only"
+
+
+def test_feed_access_culvert_needs_culvert_on(open_env: Path) -> None:
+    with _client() as client:
+        res = client.put("/api/v1/setup/feed-access", json={"choice": "culvert"})
+        assert res.status_code == 409
+        assert res.json()["error"] == "Turn Culvert on before choosing it for feed access"
+        assert client.get(STATE).json()["steps"]["feed_access"] is False
+        assert client.put("/api/v1/culvert", json={"enabled": True}).status_code == 200
+        res = client.put("/api/v1/setup/feed-access", json={"choice": "culvert"})
+        assert res.status_code == 200
+        assert res.json()["steps"]["feed_access"] is True
 
 
 @pytest.mark.parametrize("body", [{"choice": "elsewhere"}, {"choice": ""}, {}, {"choice": "culvert", "x": 1}])

@@ -10,11 +10,12 @@ from __future__ import annotations
 import sqlite3
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict
 
 from app.api.deps import get_conn
 from app.config import Settings, get_settings
+from app.culvert.state import culvert_state, settings_db
 from app.services import auth, runtime_settings, setup, setup_token
 
 router = APIRouter(prefix="/setup", tags=["setup"])
@@ -79,6 +80,8 @@ def put_feed_access(
     conn: Annotated[sqlite3.Connection, Depends(get_conn)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> SetupState:
+    if payload.choice == "culvert" and not culvert_state(settings, settings_db(settings)).enabled:
+        raise HTTPException(status_code=409, detail="Turn Culvert on before choosing it for feed access")
     setup.set_feed_access(conn, payload.choice)
     return _state(request, conn, settings)
 
