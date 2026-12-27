@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { api, ApiError } from "../lib/api";
-import StatusMessage from "./StatusMessage";
+import StatusMessage, { type Msg } from "./StatusMessage";
 
 export default function SecuritySection({
   passwordSet,
@@ -14,7 +14,7 @@ export default function SecuritySection({
 }) {
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
-  const [msg, setMsg] = useState<string | null>(null);
+  const [msg, setMsg] = useState<Msg | string | null>(null);
 
   const m = useMutation({
     mutationFn: (clear: boolean) => {
@@ -36,7 +36,7 @@ export default function SecuritySection({
     onError: (e) => {
       if (e instanceof ApiError) {
         if (e.status === 401) setMsg("Current password is incorrect");
-        else if (e.status === 403 || e.status === 423) setMsg(e.reason ?? `error ${e.status}`);
+        else if (e.status === 403 || e.status === 423) setMsg({ ok: false, text: e.reason ?? `error ${e.status}` });
         else if (e.status === 400)
           setMsg(
             typeof e.detail === "object" && e.detail && "detail" in e.detail

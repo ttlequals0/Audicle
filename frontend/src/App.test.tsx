@@ -15,6 +15,16 @@ vi.mock("./components/OpenModeBanner", () => ({ default: () => null }));
 vi.mock("./routes/Home", () => ({ default: () => <h1>Home page</h1> }));
 vi.mock("./routes/Feed", () => ({ default: () => <h1>Feed page</h1> }));
 vi.mock("./routes/Settings", () => ({ default: () => <h1>Settings page</h1> }));
+vi.mock("./routes/Setup", () => ({ default: () => <h1>Setup page</h1> }));
+
+const steps = { password: false, ai_provider: false, voice: false, feed: false, feed_access: false };
+let setupState: Record<string, unknown> = {
+  complete: true,
+  password_set: true,
+  token_required: false,
+  steps: { ...steps, password: true },
+  is_mac_app: false,
+};
 
 function renderApp() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -30,6 +40,7 @@ function renderApp() {
 beforeEach(() => {
   apiMock.mockImplementation((path: string) => {
     if (path === "/api/v1/auth/status") return Promise.resolve({ password_set: true, authenticated: true });
+    if (path === "/api/v1/setup/state") return Promise.resolve(setupState);
     return Promise.resolve({});
   });
 });
@@ -77,5 +88,34 @@ describe("App main focus", () => {
 
     expect(screen.getByRole("main")).toHaveFocus();
     expect(scroll).toHaveBeenCalledWith({ top: 0, behavior: "auto" });
+  });
+});
+
+describe("App setup gate", () => {
+  const withSetup = (state: Record<string, unknown>, passwordSet: boolean) => {
+    setupState = { token_required: false, is_mac_app: false, ...state };
+    apiMock.mockImplementation((path: string) => {
+      if (path === "/api/v1/auth/status") return Promise.resolve({ password_set: passwordSet, authenticated: true });
+      if (path === "/api/v1/setup/state") return Promise.resolve(setupState);
+      return Promise.resolve({});
+    });
+  };
+
+  it("sends a fresh install to /setup", async () => {
+    withSetup({ complete: false, password_set: false, steps }, false);
+    renderApp();
+    expect(await screen.findByRole("heading", { name: "Setup page" })).toBeInTheDocument();
+  });
+
+  it("leaves an existing open-mode install alone", async () => {
+    withSetup({ complete: false, password_set: false, steps: { ...steps, ai_provider: true, feed: true } }, false);
+    renderApp();
+    expect(await screen.findByRole("heading", { name: "Home page" })).toBeInTheDocument();
+  });
+
+  it("leaves a complete install alone", async () => {
+    withSetup({ complete: true, password_set: true, steps: { ...steps, password: true } }, true);
+    renderApp();
+    expect(await screen.findByRole("heading", { name: "Home page" })).toBeInTheDocument();
   });
 });

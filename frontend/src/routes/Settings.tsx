@@ -16,6 +16,8 @@ import FeedRulesWidget from "../components/FeedRulesSettings";
 import FeedsWidget from "../components/FeedsSettings";
 import { SettingsSearchContext } from "../components/SettingsSearchContext";
 import StatusMessage from "../components/StatusMessage";
+import { PASSWORD_MANAGER_IGNORE, PROVIDER_FIELDS, PROVIDER_OPTIONS, SECRET_INPUT_TYPE } from "../lib/llmProviders";
+import FinishSetupLink from "../components/setup/FinishSetupLink";
 import ModelField from "../components/ModelField";
 import SecuritySection from "../components/SecuritySection";
 import Toggle from "../components/Toggle";
@@ -498,17 +500,6 @@ const SIDECAR_BOOLEAN_KEYS = new Set(["WHISPER_ENABLED"]);
 // Site-override strategies that drive a real browser, so a subscriber cookie jar applies.
 const acceptsCookies = (proxy: string) => proxy === "flaresolverr" || proxy === "render";
 
-// A masked text field keeps password managers away from the cookie jar. Where the
-// browser can't mask text (no -webkit-text-security), fall back to a password field.
-const SECRET_INPUT_TYPE =
-  typeof CSS !== "undefined" && CSS.supports("-webkit-text-security", "disc") ? "text" : "password";
-// Attributes 1Password, LastPass, and Bitwarden read to skip a field.
-const PASSWORD_MANAGER_IGNORE = {
-  "data-1p-ignore": true,
-  "data-lpignore": "true",
-  "data-bwignore": true,
-  "data-form-type": "other",
-};
 
 // One terse help line per group, rendered above the group's fields.
 const GROUP_NOTES: Record<string, string> = {
@@ -569,7 +560,6 @@ const ENDPOINT_MANAGED_KEYS = new Set([
   "FEED_AUTH_KEY",
   "RETENTION_DAYS",
 ]);
-const PROVIDER_OPTIONS = ["openai-compatible", "anthropic", "openrouter", "ollama"];
 // Keep in sync with the EXTRACTION_ENGINE Literal in backend/app/config.py. The
 // backend rejects any other value on PUT, so this list only drives the dropdown.
 const EXTRACTION_ENGINE_OPTIONS = ["direct", "firecrawl"];
@@ -598,15 +588,6 @@ const WHISPER_REMOTE_KEYS = new Set([
   "WHISPER_API_STRICT",
 ]);
 
-// Which provider-specific keys are relevant per provider. Keys not listed for
-// the selected provider are hidden (openrouter's base URL is fixed server-side;
-// anthropic has no base URL). Provider-agnostic keys (model, tuning) always show.
-const PROVIDER_FIELDS: Record<string, Set<string>> = {
-  "openai-compatible": new Set(["OPENAI_BASE_URL", "OPENAI_API_KEY"]),
-  anthropic: new Set(["ANTHROPIC_API_KEY"]),
-  openrouter: new Set(["OPENROUTER_API_KEY"]),
-  ollama: new Set(["OLLAMA_BASE_URL"]),
-};
 // Union of every provider's keys, derived so it can't drift from PROVIDER_FIELDS.
 const PROVIDER_SPECIFIC_KEYS = new Set(
   Object.values(PROVIDER_FIELDS).flatMap((s) => [...s])
@@ -1046,6 +1027,8 @@ export default function SettingsRoute() {
           </button>
         )}
       </div>
+
+      <FinishSetupLink />
 
       <div className="settings-layout">
         <aside className="settings-sidebar">
