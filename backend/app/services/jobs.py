@@ -149,6 +149,24 @@ class FeedConflictError(Exception):
         self.slug = slug
         self.title = title
 
+    @classmethod
+    def owned_by(
+        cls, conn: sqlite3.Connection, episode_id: str, owner_feed_id: str | None
+    ) -> FeedConflictError:
+        """The conflict naming ``owner_feed_id``; the default feed when that row is
+        missing (no FK ties ``feed_id`` columns to ``feeds``) or the id is NULL."""
+
+        owner = None
+        if owner_feed_id:
+            owner = conn.execute(
+                "SELECT id, slug, title FROM feeds WHERE id = ?", (owner_feed_id,)
+            ).fetchone()
+        if owner is None:
+            owner = conn.execute(
+                "SELECT id, slug, title FROM feeds WHERE is_default = 1"
+            ).fetchone()
+        return cls(episode_id, owner["id"], owner["slug"], owner["title"])
+
 
 def existing_feed_id(conn: sqlite3.Connection, episode_id: str) -> str | None:
     """The feed an episode, or failing that an in-flight job for it, belongs to."""
@@ -208,11 +226,9 @@ def create_job(
         if feed_id is None:
             feed_id = current_feed
         elif current_feed is not None and current_feed != feed_id:
-            owner = conn.execute(
-                "SELECT id, slug, title FROM feeds WHERE id = ?", (current_feed,)
-            ).fetchone()
+            conflict = FeedConflictError.owned_by(conn, episode_id, current_feed)
             conn.execute("ROLLBACK")
-            raise FeedConflictError(episode_id, owner["id"], owner["slug"], owner["title"])
+            raise conflict
         in_flight = get_job_by_episode_id(
             conn, episode_id, statuses=("staging", "queued", "processing")
         )

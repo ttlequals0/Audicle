@@ -2,7 +2,7 @@
 
 # Slim Python base (no GPU -- the browser is CPU-only). Camoufox + a headful
 # Firefox run under xvfb.
-FROM ghcr.io/astral-sh/uv:0.13.13 AS uv
+FROM ghcr.io/astral-sh/uv:0.13.15 AS uv
 
 # Empty stand-in for libcups2t64 (see the CUPS note below). Architecture: all, so one
 # .deb serves amd64 and arm64. Built here so equivs never reaches the final image.
@@ -95,13 +95,20 @@ RUN useradd --create-home --uid 1000 render \
     && chown -R render:render /app
 ENV HOME=/home/render
 # `camoufox fetch` exits 0 even when extraction fails (e.g. a full disk), so verify the
-# browser binary landed; otherwise the build "succeeds" with a renderer that can't start.
+# browser launcher resolves; otherwise the build "succeeds" with a renderer that can't start.
+# The check asks the package itself where it expects the executable, so it follows the package
+# instead of a hard-coded file name.
+# The browser build is pinned: camoufox 0.5.6 launches `camoufox-bin`, and builds from
+# 159.0-beta.48 on ship `camoucat-bin` instead (upstream renamed to camoucat), so an unpinned
+# fetch installs a browser the locked package cannot start. Move the pin together with the
+# camoufox package in render/uv.lock; list builds with `python -m camoufox list all`.
 # An optional BuildKit secret (id github_token) authenticates the GitHub API calls so shared CI
 # runners do not hit the unauthenticated rate limit; camoufox reads GITHUB_TOKEN. Absent = anonymous.
+ARG CAMOUFOX_BROWSER=official/159.0-beta.43
 RUN --mount=type=secret,id=github_token,required=false,uid=1000 \
     GITHUB_TOKEN="$(cat /run/secrets/github_token 2>/dev/null || true)" \
-    setpriv --reuid=1000 --regid=1000 --init-groups python -m camoufox fetch \
-    && find /home/render/.cache/camoufox/browsers -name camoufox-bin -type f -perm -u+x | grep -q . \
+    setpriv --reuid=1000 --regid=1000 --init-groups python -m camoufox fetch "$CAMOUFOX_BROWSER" \
+    && setpriv --reuid=1000 --regid=1000 --init-groups python -I -c "import os,sys; from camoufox.pkgman import launch_path; p = launch_path(); sys.exit(0 if os.path.isfile(p) and os.access(p, os.X_OK) else 1)" \
     || { echo "ERROR: Camoufox installation failed" >&2; exit 1; }
 
 EXPOSE 8000

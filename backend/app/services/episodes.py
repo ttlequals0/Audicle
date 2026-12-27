@@ -139,6 +139,19 @@ def ids_with_cleaned_text(conn: sqlite3.Connection, ids: list[str]) -> set[str]:
     return {row["id"] for row in rows}
 
 
+def book_ids_for(conn: sqlite3.Connection, ids: list[str]) -> dict[str, str]:
+    """Map episode id -> book id for the book-chapter episodes among ``ids``."""
+
+    if not ids:
+        return {}
+    placeholders = ",".join("?" * len(ids))
+    rows = conn.execute(
+        f"SELECT episode_id, book_id FROM book_chapters WHERE episode_id IN ({placeholders})",
+        ids,
+    ).fetchall()
+    return {row["episode_id"]: row["book_id"] for row in rows}
+
+
 def get_cleaned_text(conn: sqlite3.Connection, episode_id: str) -> str | None:
     """Fetch just the cleaned article text for one episode (the /media/{id}.txt
     body). Kept separate from the default select so the large text isn't loaded
@@ -623,6 +636,14 @@ def published_counts_by_feed(conn: sqlite3.Connection) -> dict[str, int]:
         "WHERE audio_path IS NOT NULL AND feed_id IS NOT NULL GROUP BY feed_id"
     ).fetchall()
     return {row["feed_id"]: int(row["n"]) for row in rows}
+
+
+def published_count_for_feed(conn: sqlite3.Connection, feed_id: str) -> int:
+    row = conn.execute(
+        "SELECT COUNT(*) AS n FROM episodes WHERE audio_path IS NOT NULL AND feed_id = ?",
+        (feed_id,),
+    ).fetchone()
+    return int(row["n"])
 
 
 def latest_updated_at(conn: sqlite3.Connection) -> str | None:

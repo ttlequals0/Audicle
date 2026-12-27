@@ -211,8 +211,12 @@ def sweep_orphan_media(settings: Settings) -> int:
     return removed
 
 
-def purge_expired_jobs(settings: Settings, older_than_days: int) -> int:
+def purge_expired_jobs(
+    settings: Settings, older_than_days: int, feed_id: str | None = None
+) -> int:
     """Delete terminal job rows older than ``older_than_days``.
+
+    ``feed_id`` limits the sweep to that feed's jobs; ``None`` covers every feed.
 
     Expired job rows are swept alongside episodes.
     Only ``done``/``failed`` rows are eligible so an old-but-still-queued job is
@@ -227,16 +231,18 @@ def purge_expired_jobs(settings: Settings, older_than_days: int) -> int:
         return 0
     cutoff = datetime.now(UTC) - timedelta(days=older_than_days)
     cutoff_iso = cutoff.strftime("%Y-%m-%dT%H:%M:%SZ")
+    feed_clause = "" if feed_id is None else " AND feed_id = ?"
+    params = (cutoff_iso,) if feed_id is None else (cutoff_iso, feed_id)
     conn = database.connect(database.db_path(settings.DATA_DIR))
     try:
         cur = conn.execute(
-            """
+            f"""
             DELETE FROM jobs
             WHERE status IN ('done', 'failed')
               AND created_at < ?
-              AND id NOT IN (SELECT job_id FROM episodes WHERE job_id IS NOT NULL)
+              AND id NOT IN (SELECT job_id FROM episodes WHERE job_id IS NOT NULL){feed_clause}
             """,
-            (cutoff_iso,),
+            params,
         )
         deleted = cur.rowcount
         conn.commit()

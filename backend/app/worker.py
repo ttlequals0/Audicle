@@ -184,8 +184,7 @@ def _maybe_run_retention_sweep(settings: Settings, last_sweep_day: str | None) -
         for feed_id, days in feed_windows:
             if days and days > 0:
                 retention.purge_older_than(overlaid, older_than_days=days, feed_id=feed_id)
-        if overlaid.RETENTION_DAYS > 0:
-            retention.purge_expired_jobs(overlaid, older_than_days=overlaid.RETENTION_DAYS)
+                retention.purge_expired_jobs(overlaid, older_than_days=days, feed_id=feed_id)
         retention.sweep_orphan_media(overlaid)
         database.prune_backups(
             overlaid.DATA_DIR, retention_days=overlaid.MIGRATION_BACKUP_RETENTION_DAYS

@@ -952,6 +952,16 @@ def _m034_feeds(conn: sqlite3.Connection) -> None:
         "FROM feed_state WHERE id = 1"
     ).fetchone()
     now = datetime.now(tz=UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    revision, modified_at, fingerprint, ambiguous = (
+        (0, now, "", 0)
+        if state is None
+        else (
+            state["revision"],
+            state["modified_at"],
+            state["settings_fingerprint"],
+            state["ims_ambiguous"],
+        )
+    )
     feed_id = feeds.new_feed_id()
     conn.execute(
         "INSERT INTO feeds (id, is_default, title, slug, description, author, email, language, "
@@ -974,10 +984,10 @@ def _m034_feeds(conn: sqlite3.Connection) -> None:
             effective.RETENTION_DAYS,
             guid,
             epoch,
-            state["revision"],
-            state["modified_at"],
-            state["settings_fingerprint"],
-            state["ims_ambiguous"],
+            revision,
+            modified_at,
+            fingerprint,
+            ambiguous,
             now,
         ),
     )

@@ -14,6 +14,10 @@ The defaults below come from the backend configuration model (`backend/app/confi
 
 The public base URL determines feed and media links. Changing it updates generated links without rotating podcast identity; subscribers may need the new subscription URL if the host changes.
 
+`FEED_TITLE`, `FEED_DESCRIPTION`, `FEED_AUTHOR`, `FEED_EMAIL`, `FEED_LANGUAGE`, `FEED_CATEGORY`, `FEED_EXPLICIT`, `FEED_ARTWORK_URL` and `RETENTION_DAYS` seed the default feed. On upgrade, or the first start of a new install, the default feed takes the effective value of each one. That is a saved setting if there was one, else the environment value. After that the feed's saved value wins and a change to the environment variable has no effect. Existing `.env` files keep working. Change these values in Settings > Publishing > Feeds, or with `PUT /api/v1/settings`, which writes them to the default feed. Sending `null` for one resets the default feed's field to the environment value. Other feeds start with these fields unset and follow the default feed; see [Multiple feeds](feeds-and-podcasting.md#multiple-feeds).
+
+`FEED_AUTH_ENABLED` and `FEED_AUTH_KEY` work differently. They are not copied into the default feed and stay live for it until you save a value of your own. While no saved on/off setting exists, `FEED_AUTH_ENABLED` decides whether the default feed needs a key. While no saved key exists, `FEED_AUTH_KEY` is its key. Saving a setting takes over that one field (for example turning authenticated feeds on or off in Settings, or regenerating the key). From then on the environment value is ignored. Resetting the field with `null` makes the environment value apply again. Other feeds never read these two variables; each has its own key and follows the default feed's on/off setting unless it has one of its own.
+
 | Variable | Default | Runtime |
 |---|---|---|
 | `BASE_URL` | `http://localhost:8000` | yes |
@@ -256,9 +260,10 @@ Use the TTS wrapper controls in Settings or `PUT /api/v1/settings/sidecars`. The
 | `WHISPER_MODEL` | `base` | faster-whisper model size |
 | `TTS_MEMORY_SOFT_LIMIT_MB` | `8000` | RSS above this runs cleanup after a chunk; 0 disables |
 | `TTS_MEMORY_HARD_LIMIT_MB` | `14000` | Still above this after cleanup restarts the wrapper between chunks; 0 disables |
+| `TTS_VRAM_LIMIT_PERCENT` | `90` | Device VRAM use at or above this percent after cleanup restarts the wrapper between chunks, but only when use has also grown by at least 5 percent of the card since the wrapper started; 0 disables |
 | `MALLOC_ARENA_MAX` | `2` (compose) | Caps glibc arenas, bounding allocator growth |
 
-The memory limits are the [memory ladder](how-it-works.md#the-wrappers-memory-ladder).
+The memory limits are the [memory ladder](how-it-works.md#the-wrappers-memory-ladder). The VRAM limit reads device-wide use, so it counts other processes on the GPU. On a GPU out-of-memory error the wrapper returns 503 and restarts itself.
 
 ## Renderer settings
 

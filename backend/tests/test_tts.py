@@ -721,3 +721,27 @@ def test_cache_identity_remote_extra_body(env: Path, monkeypatch: pytest.MonkeyP
     assert a == fingerprint('{ "lang": "en",  "speed": 1.1 }')
     assert a != fingerprint('{"speed": 1.2, "lang": "en"}')
     get_settings.cache_clear()
+
+
+async def test_restarting_503_is_unreachable(env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    get_settings.cache_clear()
+    body = {"detail": {"error": "GPU OOM", "restarting": True, "cause": "x" * 500}}
+    _patch_async_client(monkeypatch, httpx.MockTransport(lambda _r: httpx.Response(503, json=body)))
+    with pytest.raises(tts.TTSUnreachableError) as info:
+        await tts.generate_chunk("hi", "ep", 0, get_settings())
+    assert "x" * 500 in str(info.value)
+
+
+async def test_plain_503_and_500_stay_provider_errors(
+    env: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    get_settings.cache_clear()
+    for response in (
+        httpx.Response(503, json={"detail": {"error": "inference busy"}}),
+        httpx.Response(500, json={"detail": {"error": "GPU OOM", "restarting": True}}),
+        httpx.Response(503, text="not json"),
+    ):
+        _patch_async_client(monkeypatch, httpx.MockTransport(lambda _r, r=response: r))
+        with pytest.raises(tts.TTSProviderError) as info:
+            await tts.generate_chunk("hi", "ep", 0, get_settings())
+        assert not isinstance(info.value, tts.TTSUnreachableError)

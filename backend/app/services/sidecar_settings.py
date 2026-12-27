@@ -28,6 +28,7 @@ TTS_KEYS = frozenset(
     {
         "TTS_MEMORY_SOFT_LIMIT_MB",
         "TTS_MEMORY_HARD_LIMIT_MB",
+        "TTS_VRAM_LIMIT_PERCENT",
         "TTS_IDLE_UNLOAD_SECONDS",
         "WHISPER_ENABLED",
         "WHISPER_MODEL",
@@ -51,6 +52,7 @@ _BOUNDS: dict[str, tuple[int | float, int | float]] = {
     "RENDER_BUDGET_SECONDS": (1, 300),
     "TTS_MEMORY_SOFT_LIMIT_MB": (0, 100_000),
     "TTS_MEMORY_HARD_LIMIT_MB": (0, 100_000),
+    "TTS_VRAM_LIMIT_PERCENT": (0, 100),
     "TTS_IDLE_UNLOAD_SECONDS": (0, 86_400),
     "TTS_REQUEST_TIMEOUT_SECONDS": (1, 3600),
 }

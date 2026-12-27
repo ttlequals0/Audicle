@@ -340,9 +340,9 @@ def test_effective_auth_reads_env_default_and_override(env: Path) -> None:
     conn = database.connect(database.db_path(env))
     try:
         # No stored rows: env/code defaults (disabled, no key).
-        assert feed_auth.effective_auth(conn, feeds.get_default(conn)) == (False, None)
+        assert feeds.effective_auth(feeds.get_default(conn), feeds.get_default(conn)) == (False, None)
         runtime_settings.set_value(conn, "FEED_AUTH_KEY", _KEY)
         runtime_settings.set_value(conn, "FEED_AUTH_ENABLED", True)
-        assert feed_auth.effective_auth(conn, feeds.get_default(conn)) == (True, _KEY)
+        assert feeds.effective_auth(feeds.get_default(conn), feeds.get_default(conn)) == (True, _KEY)
     finally:
         conn.close()

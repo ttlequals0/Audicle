@@ -57,7 +57,7 @@ Version tags are immutable and stay on Docker Hub, so a rollback needs no rebuil
 - SQLite migrations use SQLite's online backup API to write a consistent timestamped snapshot before applying. Snapshots are pruned after `MIGRATION_BACKUP_RETENTION_DAYS`.
 - A complete backup also needs the media directory, reference voices, session signing secret, and feed-authentication key. Restore those with the database into a separate test instance, run an integrity check, and verify the schema version and referenced media before replacing a running instance.
 - `POST /api/v1/purge?confirm=true&older_than_days=N` deletes episodes and their files. The default `older_than_days=0` wipes everything, so pass a cutoff when you mean one.
-- `POST /api/v1/feed/recreate?confirm=true` rotates every GUID: all subscribers re-download everything. It is the blunt fallback; per-episode reprocess already bumps its own GUID.
+- `POST /api/v1/feed/recreate?confirm=true` rotates every GUID in the default feed: all its subscribers re-download everything. `POST /api/v1/feeds/{id}/recreate?confirm=true` does the same for one other feed. It is the blunt fallback; per-episode reprocess already bumps its own GUID.
 
 For a complete operator backup outside migrations, stop the stack first. This prevents publication or retention from changing the database and files between copies. Then use SQLite's backup API and copy the media and reference directories before restarting:
 
