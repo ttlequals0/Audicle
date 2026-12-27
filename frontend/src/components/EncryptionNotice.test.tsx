@@ -2,7 +2,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import "@testing-library/jest-dom/vitest";
 import EncryptionNotice from "./EncryptionNotice";
-import { SECRET_ENCRYPTION_DOCS_URL } from "../lib/culvert";
+import { SECRET_ENCRYPTION_DOCS_URL } from "../lib/docs";
 import type { SecretEncryption } from "../lib/api";
 
 const state = (over: Partial<SecretEncryption> = {}): SecretEncryption => ({
@@ -43,7 +43,10 @@ describe("EncryptionNotice", () => {
 
   it("says a key is still needed for plain text secrets when there is none", () => {
     render(<EncryptionNotice encryption={state({ crypto_ready: false, key_source: "none", plaintext_secrets: 1 })} />);
-    expect(screen.getByRole("alert")).toHaveTextContent("1 stored secret is still plain text. They are encrypted at the next start once a key is set.");
+    expect(screen.getByRole("alert")).toHaveTextContent("1 stored secret is still plain text.");
+    expect(screen.getByRole("alert")).not.toHaveTextContent(/encrypted at the next start/);
+    expect(screen.getByRole("alert")).toHaveTextContent(/cannot be stored until secret encryption is set up/);
+    expect(screen.getAllByText(/AUDICLE_MASTER_PASSPHRASE/)).toHaveLength(1);
   });
 
   it("counts secrets the current key cannot read", () => {
@@ -51,5 +54,6 @@ describe("EncryptionNotice", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(
       "2 stored secrets cannot be read with the current key. Restore the previous passphrase or key file, or enter them again."
     );
+    expect(screen.getByRole("link", { name: "How to set it up" })).toHaveAttribute("href", SECRET_ENCRYPTION_DOCS_URL);
   });
 });

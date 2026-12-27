@@ -6,7 +6,7 @@ import {
   CULVERT_DOCS_URL,
   CULVERT_KEY,
   CULVERT_PATH,
-  SECRET_ENCRYPTION_DOCS_URL,
+  RELAY_ADDRESS_EXISTS,
   Culvert,
   Tone,
   lastErrorText,
@@ -15,6 +15,7 @@ import {
 } from "../lib/culvert";
 import { useCopy } from "../lib/useCopy";
 import CulvertDisclosure from "./CulvertDisclosure";
+import EncryptionHint from "./EncryptionHint";
 import StatusMessage, { useStatusMessage } from "./StatusMessage";
 import Toggle from "./Toggle";
 
@@ -54,7 +55,7 @@ export default function CulvertSettings() {
       setConfirmOn(false);
       // The server knows about an address this page does not: warn, then resend with confirm.
       // Other 409s, such as missing encryption, show their own message.
-      if (e instanceof ApiError && e.status === 409 && body.server_url && !body.confirm && e.reason?.startsWith("A different relay server")) {
+      if (e instanceof ApiError && e.code === RELAY_ADDRESS_EXISTS && body.server_url && !body.confirm) {
         setConfirmMove(true);
         return;
       }
@@ -105,11 +106,7 @@ export default function CulvertSettings() {
 
       {!data.crypto_ready && (
         <p className="text-sm text-warning" role="alert">
-          Culvert needs secret encryption to store its address. Set{" "}
-          <code className="font-mono">AUDICLE_MASTER_PASSPHRASE</code> in the environment and restart Audicle.{" "}
-          <a href={SECRET_ENCRYPTION_DOCS_URL} target="_blank" rel="noreferrer" className="underline hover:no-underline">
-            How to set it up
-          </a>
+          Culvert needs secret encryption to store its address. <EncryptionHint />
         </p>
       )}
 

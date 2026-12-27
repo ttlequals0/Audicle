@@ -8,13 +8,13 @@ import {
   CULVERT_ACCEPTABLE_USE_URL,
   CULVERT_DOCS_URL,
   CULVERT_PRIVACY_URL,
-  SECRET_ENCRYPTION_DOCS_URL,
   STATE_TEXT,
   lastErrorText,
   stateText,
   type Culvert,
   type CulvertState,
 } from "../lib/culvert";
+import { SECRET_ENCRYPTION_DOCS_URL } from "../lib/docs";
 import { renderWithClient } from "../test/feedFixtures";
 
 const { apiMock } = vi.hoisted(() => ({ apiMock: vi.fn() }));
@@ -213,7 +213,9 @@ describe("Culvert settings", () => {
       if (init?.method === "PUT") {
         const body = JSON.parse(init.body!);
         if (!body.confirm) {
-          return Promise.reject(new ApiError(409, { detail: "A different relay server needs a new address.", status: 409 }));
+          return Promise.reject(
+            new ApiError(409, { error: "Move your address?", status: 409, details: { code: "relay_address_exists" } })
+          );
         }
         current = { ...current, server_url: body.server_url };
         return Promise.resolve(current);
@@ -229,6 +231,20 @@ describe("Culvert settings", () => {
     await waitFor(() =>
       expect(puts().at(-1)).toEqual({ path: "/api/v1/culvert", body: { server_url: "https://other.example.com", confirm: true } })
     );
+  });
+
+  it("does not read the message text: a 409 without the code is an ordinary failure", async () => {
+    const user = userEvent.setup();
+    apiMock.mockImplementation((_path: string, init?: { method?: string }) =>
+      init?.method === "PUT"
+        ? Promise.reject(new ApiError(409, { error: "A different relay server needs a new address.", status: 409 }))
+        : Promise.resolve(current)
+    );
+    renderWithClient(<CulvertSettings />);
+    fireEvent.change(await screen.findByLabelText("Relay server"), { target: { value: "https://other.example.com" } });
+    await user.click(screen.getByRole("button", { name: "Save server" }));
+    expect(await screen.findByText("A different relay server needs a new address.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Change server" })).not.toBeInTheDocument();
   });
 
   it("still shows a non-confirm failure message", async () => {

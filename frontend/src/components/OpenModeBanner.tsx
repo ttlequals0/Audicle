@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { api, SettingsPayload } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { useHealthLive } from "../lib/useHealthLive";
+import { DANGER_TONE, WARNING_TONE } from "../lib/tones";
 import Banner from "./Banner";
 
 function isLocal(baseUrl: string | undefined): boolean {
@@ -36,9 +37,7 @@ export default function OpenModeBanner({ pageWidth = "max-w-2xl" }: { pageWidth?
 
   const baseUrl = settings.data?.values.BASE_URL ?? settings.data?.defaults.BASE_URL ?? health.data?.base_url;
   const exposed = !isLocal(typeof baseUrl === "string" ? baseUrl : undefined);
-  const tone = exposed
-    ? "border-danger/60 bg-danger/10 text-danger"
-    : "border-warning/50 bg-warning/10 text-warning";
+  const tone = exposed ? DANGER_TONE : WARNING_TONE;
   const message = exposed
     ? "No password set and this server looks internet-facing. Anyone who can reach it has full admin access. Set a password in Settings."
     : "No password set, so admin actions are open. Fine on your own machine; set one before you expose this.";

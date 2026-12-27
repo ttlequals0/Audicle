@@ -30,10 +30,11 @@ export interface Culvert {
   };
 }
 
+// The server's error code for a server change that would replace an existing address.
+export const RELAY_ADDRESS_EXISTS = "relay_address_exists";
 export const CULVERT_KEY = ["culvert"] as const;
 export const CULVERT_PATH = "/api/v1/culvert";
 export const CULVERT_DOCS_URL = "https://github.com/ttlequals0/Audicle/blob/main/docs/culvert.md";
-export const SECRET_ENCRYPTION_DOCS_URL = "https://github.com/ttlequals0/Audicle/blob/main/docs/secret-encryption.md";
 export const CULVERT_ACCEPTABLE_USE_URL = "https://github.com/ttlequals0/Culvert/blob/main/docs/acceptable-use.md";
 export const CULVERT_PRIVACY_URL = "https://github.com/ttlequals0/Culvert/blob/main/docs/privacy.md";
 
