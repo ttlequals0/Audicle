@@ -106,7 +106,7 @@ export default function FeedsWidget() {
                 {feed.is_default && <span className="format-badge ml-2 normal-case">Default</span>}
               </div>
               <div className="text-xs text-mute">
-                {feed.episode_count} episode{feed.episode_count === 1 ? "" : "s"} · /{feed.slug}
+                {feed.episode_count} episode{feed.episode_count === 1 ? "" : "s"}, /{feed.slug}
               </div>
             </div>
             <button

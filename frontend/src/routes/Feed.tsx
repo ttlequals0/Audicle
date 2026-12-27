@@ -204,7 +204,7 @@ export default function Feed() {
                 </span>
                 <span className="text-xs text-mute">
                   {f.episode_count} episode{f.episode_count === 1 ? "" : "s"}
-                  {feedFilter === f.id ? " · showing" : ""}
+                  {feedFilter === f.id ? ", showing" : ""}
                 </span>
               </button>
               <FeedUrlActions title={f.title} url={f.feed_url} />
