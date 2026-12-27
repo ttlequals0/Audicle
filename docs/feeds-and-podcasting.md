@@ -85,7 +85,7 @@ The feed is open by default: anyone with the URL can read it. Turning on "Requir
 
 The Feed page shows the subscribe URL with the key included. Regenerating the key changes every protected URL, so existing subscriptions need the new feed URL. Disabling authentication removes the key from generated URLs. The same controls sit behind `GET`/`POST /api/v1/feed-auth` and `POST /api/v1/feed-auth/regenerate`. Regeneration returns 409 while authentication is off and is rate limited to 3 per hour. Re-enabling reuses the stored key.
 
-With [Culvert](culvert.md) on, every feed requires a key and the switch cannot be turned off. Each feed then also has a Remote URL beside the Local one, each with Copy and QR.
+With [Culvert](culvert.md) (Beta) on, every feed requires a key and the switch cannot be turned off. A relayed request needs the feed's key, and the relay operator and Cloudflare can see it in transit. Each feed then also has a Remote URL beside the Local one, each with Copy and QR.
 
 ## Feed artwork
 
