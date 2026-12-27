@@ -7,7 +7,10 @@ export const FEED_RULES_KEY = ["feed-rules"] as const;
 export function useFeeds() {
   return useQuery({
     queryKey: FEEDS_KEY,
-    queryFn: () => api<Feed[]>("/api/v1/feeds"),
+    queryFn: async () => {
+      const feeds = await api<Feed[]>("/api/v1/feeds");
+      return Array.isArray(feeds) ? feeds : [];
+    },
     staleTime: 30_000,
   });
 }
@@ -15,7 +18,7 @@ export function useFeeds() {
 export function useFeedRules() {
   return useQuery({
     queryKey: FEED_RULES_KEY,
-    queryFn: async () => (await api<{ rules: FeedRule[] }>("/api/v1/feed-rules")).rules,
+    queryFn: async () => (await api<{ rules?: FeedRule[] }>("/api/v1/feed-rules"))?.rules ?? [],
     staleTime: 30_000,
   });
 }
