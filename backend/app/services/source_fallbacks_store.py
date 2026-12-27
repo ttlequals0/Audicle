@@ -131,20 +131,36 @@ def _rules(config: object) -> list[dict[str, Any]]:
     return [rule for rule in rules if isinstance(rule, dict)] if isinstance(rules, list) else []
 
 
-def load(conn: sqlite3.Connection) -> dict[str, Any]:
+def _load(conn: sqlite3.Connection) -> tuple[dict[str, Any], list[bool]]:
+    """The config with readable jars decrypted, and per rule whether its stored jar cannot be opened."""
     raw = settings_store.get(conn, _KEY)
     if not raw:
-        return _defaults()
+        return _defaults(), []
     try:
         config = json.loads(raw)
+        unreadable = []
         for rule in _rules(config):
-            if isinstance(rule.get("cookies"), str):
+            sealed = rule.get("cookies")
+            decoded = secrets_crypto.decode_secret(conn, sealed, _KEY) if isinstance(sealed, str) else None
+            if isinstance(sealed, str):
                 # An unreadable jar reads as no cookies, with one warning and never the value.
-                rule["cookies"] = secrets_crypto.decode_secret(conn, rule["cookies"], _KEY) or ""
-        return _validate(config)
+                rule["cookies"] = decoded or ""
+            unreadable.append(bool(sealed) and decoded is None)
+        return _validate(config), unreadable
     except (ValueError, TypeError, json.JSONDecodeError):
         # A corrupt stored blob must never break extraction.
-        return _defaults()
+        return _defaults(), []
+
+
+def load(conn: sqlite3.Connection) -> dict[str, Any]:
+    return _load(conn)[0]
+
+
+def load_view(conn: sqlite3.Connection) -> dict[str, Any]:
+    """``load`` plus a ``cookies_unreadable`` flag on each rule whose stored jar cannot be opened."""
+    config, unreadable = _load(conn)
+    rules = [{**rule, "cookies_unreadable": flag} for rule, flag in zip(config["rules"], unreadable, strict=True)]
+    return {**config, "rules": rules}
 
 
 def load_registry(settings: Settings) -> tuple[SourceFallback, ...]:
@@ -161,31 +177,32 @@ def load_registry(settings: Settings) -> tuple[SourceFallback, ...]:
 
 
 def _seal_cookies(conn: sqlite3.Connection, validated: dict[str, Any]) -> dict[str, Any]:
-    """The config with each non-empty cookie jar encrypted; an unreadable stored jar is kept when its rule sends none."""
-    try:
-        stored = _rules(json.loads(settings_store.get(conn, _KEY) or "{}"))
-    except ValueError:
-        stored = []
-    unreadable = {
-        str(rule.get("host", "")): rule["cookies"]
-        for rule in stored
-        if secrets_crypto.is_ciphertext(rule.get("cookies"))
-        and secrets_crypto.decode_secret(conn, rule["cookies"], _KEY) is None
-    }
+    """The config ready to store: a mask sentinel keeps that rule's stored jar as it is, a new jar is encrypted."""
+    stored: dict[str, list[str]] = {}
+    for rule in _rules(_stored_config(conn)):
+        stored.setdefault(str(rule.get("host", "")).strip().lower(), []).append(str(rule.get("cookies") or ""))
+    seen: dict[str, int] = {}
     rules = []
     for rule in validated["rules"]:
-        if rule["cookies"]:
+        host = rule["host"]
+        # Match by position among the rules with the same host, so duplicate hosts never swap jars.
+        slot = seen[host] = seen.get(host, -1) + 1
+        if rule["cookies"] == secrets_crypto.MASK_SENTINEL:
+            jars = stored.get(host, [])
+            rule = {**rule, "cookies": jars[slot] if slot < len(jars) else ""}
+        elif rule["cookies"]:
             if not secrets_crypto.is_available():
                 raise secrets_crypto.SecretWriteRejected(CRYPTO_MESSAGE)
-            try:
-                sealed = secrets_crypto.encrypt(conn, rule["cookies"])
-            except secrets_crypto.CryptoUnavailableError as exc:
-                raise secrets_crypto.SecretWriteRejected(CRYPTO_MESSAGE) from exc
-            rule = {**rule, "cookies": sealed}
-        elif rule["host"] in unreadable:
-            rule = {**rule, "cookies": unreadable[rule["host"]]}
+            rule = {**rule, "cookies": secrets_crypto.encrypt(conn, rule["cookies"])}
         rules.append(rule)
     return {**validated, "rules": rules}
+
+
+def _stored_config(conn: sqlite3.Connection) -> object:
+    try:
+        return json.loads(settings_store.get(conn, _KEY) or "{}")
+    except ValueError:
+        return {}
 
 
 def save(conn: sqlite3.Connection, config: dict[str, Any]) -> dict[str, Any]:

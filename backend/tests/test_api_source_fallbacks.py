@@ -51,7 +51,7 @@ def test_put_round_trips_and_normalizes(client: TestClient) -> None:
         got = client.get("/api/v1/source-fallbacks").json()
     assert got["min_chars"] == 3500
     assert got["rules"] == [
-        {"host": "washingtonpost.com", "proxy": "none", "custom_template": "", "cookies": ""}
+        {"host": "washingtonpost.com", "proxy": "none", "custom_template": "", "cookies": "", "cookies_unreadable": False}
     ]
 
 

@@ -18,7 +18,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.services.feeds import CulvertAuthRequiredError, UnknownFeedError
 from app.services.jobs import FeedConflictError
-from app.services.secrets_crypto import CryptoUnavailableError, SecretWriteRejected
+from app.services.secrets_crypto import SecretWriteRejected
 
 logger = logging.getLogger("app.api.errors")
 
@@ -49,9 +49,9 @@ def register(app: FastAPI) -> None:
         return envelope(status=exc.status_code, error=error, details=details)
 
     @app.exception_handler(SecretWriteRejected)
-    @app.exception_handler(CryptoUnavailableError)
-    async def _secret_encryption_handler(request: Request, exc: Exception) -> JSONResponse:
-        # The one place a secret write that cannot be encrypted becomes a 409; the message names no secret.
+    async def _secret_write_handler(request: Request, exc: SecretWriteRejected) -> JSONResponse:
+        # The message is written for the operator and names no secret. CryptoUnavailableError is a
+        # server fault and falls through to the 500 handler, which logs it and sends a fixed message.
         return envelope(status=409, error=str(exc))
 
     @app.exception_handler(RequestValidationError)

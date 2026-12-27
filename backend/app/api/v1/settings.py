@@ -81,7 +81,11 @@ async def get_settings_overrides(
     stored = runtime_settings.get_all(conn)
     effective = runtime_settings.validated_overlay(settings, stored)
     return _masked_response(
-        conn, stored, effective, _effective_feed_key(conn, effective), defaults_settings=settings
+        stored,
+        effective,
+        await _encryption_status(conn),
+        _effective_feed_key(conn, effective),
+        defaults_settings=settings,
     )
 
 
@@ -281,7 +285,11 @@ async def put_settings_overrides(
 
     effective = runtime_settings.validated_overlay(settings, stored)
     return _masked_response(
-        conn, stored, effective, _effective_feed_key(conn, effective), defaults_settings=settings
+        stored,
+        effective,
+        await _encryption_status(conn),
+        _effective_feed_key(conn, effective),
+        defaults_settings=settings,
     )
 
 
@@ -300,10 +308,18 @@ def _effective_feed_key(conn: sqlite3.Connection, settings: Settings) -> str | N
     return key if enabled else None
 
 
+async def _encryption_status(conn: sqlite3.Connection) -> dict:
+    """The status, derived in a thread when the key is cold so the 600000-round PBKDF2 never blocks the loop."""
+    if secrets_crypto.is_warm():
+        return secrets_crypto.encryption_status(conn)
+    # get_conn opens with check_same_thread=False and the handler awaits, so the thread has the connection alone.
+    return await asyncio.to_thread(secrets_crypto.encryption_status, conn)
+
+
 def _masked_response(
-    conn: sqlite3.Connection,
     stored: dict[str, str],
     settings: Settings,
+    encryption: dict,
     feed_key: str | None = None,
     *,
     defaults_settings: Settings | None = None,
@@ -328,7 +344,7 @@ def _masked_response(
         values=values,
         defaults=_defaults_map(defaults_settings or settings),
         feed_url=feed.feed_url_with_key(settings.BASE_URL, _effective_title(stored, settings), feed_key),
-        encryption=EncryptionStatus(**secrets_crypto.encryption_status(conn)),
+        encryption=EncryptionStatus(**encryption),
     )
 
 

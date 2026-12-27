@@ -295,7 +295,7 @@ CRYPTO_MESSAGE = (
 # Sentinel returned by GET for a masked key that has a stored override, and
 # recognized by PUT as "leave unchanged" so re-saving the form doesn't clobber
 # the secret with the mask.
-MASK_SENTINEL = "********"
+MASK_SENTINEL = secrets_crypto.MASK_SENTINEL
 
 # Keys that live on the default feed's row, not in runtime_settings. get_all reads
 # them from there and every writer below routes them there, so code that overlays
@@ -364,10 +364,7 @@ def _stored_form(conn: sqlite3.Connection, key: str, value: Any) -> str:
         return serialized
     if not secrets_crypto.is_available():
         raise secrets_crypto.SecretWriteRejected(CRYPTO_MESSAGE)
-    try:
-        return secrets_crypto.encrypt(conn, serialized)
-    except secrets_crypto.CryptoUnavailableError as exc:
-        raise secrets_crypto.SecretWriteRejected(CRYPTO_MESSAGE) from exc
+    return secrets_crypto.encrypt(conn, serialized)
 
 
 def set_value(conn: sqlite3.Connection, key: str, value: Any) -> None:

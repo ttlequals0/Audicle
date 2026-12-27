@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from pathlib import Path
 
@@ -187,3 +188,39 @@ def test_the_settings_status_counts_secrets_the_key_cannot_open(env: Path, encry
         "unreadable_secrets": 1,
     }
     assert _raw(env, "OPENAI_API_KEY") == before
+
+
+def _status_runs_on_the_event_loop(monkeypatch) -> list[bool]:
+    seen: list[bool] = []
+    real = secrets_crypto.encryption_status
+
+    def spy(conn):
+        try:
+            asyncio.get_running_loop()
+            seen.append(True)
+        except RuntimeError:
+            seen.append(False)
+        return real(conn)
+
+    monkeypatch.setattr(secrets_crypto, "encryption_status", spy)
+    return seen
+
+
+def test_a_cold_key_computes_the_settings_status_off_the_event_loop(env: Path, encrypted: str, monkeypatch) -> None:
+    client = _client(env)
+    seen = _status_runs_on_the_event_loop(monkeypatch)
+    with client:
+        secrets_crypto.reset_cache()  # startup warmed the key
+        seen.clear()
+        assert client.get(API).status_code == 200
+    assert seen == [False]
+
+
+def test_a_warm_key_computes_the_settings_status_directly(env: Path, encrypted: str, monkeypatch) -> None:
+    client = _client(env)
+    seen = _status_runs_on_the_event_loop(monkeypatch)
+    with client:
+        assert secrets_crypto.is_warm()
+        seen.clear()
+        assert client.get(API).status_code == 200
+    assert seen == [True]

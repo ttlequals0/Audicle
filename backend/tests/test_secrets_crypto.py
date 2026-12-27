@@ -659,7 +659,7 @@ def test_is_warm_follows_the_derived_key_and_the_passphrase(env, encrypted, monk
     assert not secrets_crypto.is_warm()
 
 
-def test_both_encryption_errors_become_one_409_in_one_place():
+def test_a_rejected_write_is_409_and_a_crypto_fault_is_a_generic_500():
     from app.api import errors
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
@@ -675,7 +675,8 @@ def test_both_encryption_errors_become_one_409_in_one_place():
     def unavailable():
         raise secrets_crypto.CryptoUnavailableError("the stored salt is corrupt")
 
-    with TestClient(app) as client:
+    with TestClient(app, raise_server_exceptions=False) as client:
         first, second = client.get("/rejected"), client.get("/unavailable")
     assert (first.status_code, first.json()["error"]) == (409, "set it up first")
-    assert (second.status_code, second.json()["error"]) == (409, "the stored salt is corrupt")
+    assert (second.status_code, second.json()["error"]) == (500, "Internal server error")
+    assert "salt" not in second.text

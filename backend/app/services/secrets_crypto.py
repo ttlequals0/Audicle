@@ -31,6 +31,8 @@ from app.services import settings_store
 logger = logging.getLogger("app.secrets_crypto")
 
 ENVELOPE_PREFIX = "enc:v1:"
+# What the API sends in place of a stored secret, and reads back as "leave unchanged".
+MASK_SENTINEL = "********"
 SALT_KEY = "provider_crypto_salt"
 PASSPHRASE_ENV = "AUDICLE_MASTER_PASSPHRASE"
 KEY_FILE_NAME = ".encryption_key"
