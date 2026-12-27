@@ -2,7 +2,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import "@testing-library/jest-dom/vitest";
 import EncryptionNotice from "./EncryptionNotice";
-import { SECRET_ENCRYPTION_DOCS_URL } from "../lib/docs";
+import { SECRET_ENCRYPTION_DOCS_URL, SECRET_ENCRYPTION_LOST_KEY_DOCS_URL } from "../lib/docs";
 import type { SecretEncryption } from "../lib/api";
 
 const state = (over: Partial<SecretEncryption> = {}): SecretEncryption => ({
@@ -54,6 +54,19 @@ describe("EncryptionNotice", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(
       "2 stored secrets cannot be read with the current key. Restore the previous passphrase or key file, or enter them again."
     );
+  });
+
+  it("does not tell the operator to set a passphrase when a key is loaded that cannot open a secret", () => {
+    render(<EncryptionNotice encryption={state({ unreadable_secrets: 2 })} />);
+    const alert = screen.getByRole("alert");
+    expect(alert).not.toHaveTextContent(/AUDICLE_MASTER_PASSPHRASE|restart Audicle/);
+    expect(screen.queryByRole("link", { name: "How to set it up" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "What this means" })).toHaveAttribute("href", SECRET_ENCRYPTION_LOST_KEY_DOCS_URL);
+  });
+
+  it("keeps the set-up hint when there is no key and some secrets are unreadable", () => {
+    render(<EncryptionNotice encryption={state({ crypto_ready: false, key_source: "none", unreadable_secrets: 1 })} />);
+    expect(screen.getByRole("alert")).toHaveTextContent("AUDICLE_MASTER_PASSPHRASE");
     expect(screen.getByRole("link", { name: "How to set it up" })).toHaveAttribute("href", SECRET_ENCRYPTION_DOCS_URL);
   });
 });

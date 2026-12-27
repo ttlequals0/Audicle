@@ -1821,6 +1821,8 @@ interface FallbackRule {
   custom_template: string;
   cookies: string;
   cookies_unreadable: boolean;
+  invalid?: boolean;
+  invalid_reason?: string;
 }
 
 interface SourceFallbacksConfig {
@@ -1839,6 +1841,7 @@ interface FallbackRow {
   customTemplate: string;
   cookies: string; // sentinel ("********") when a jar is stored; "" clears it
   cookiesUnreadable: boolean;
+  invalidReason: string; // why the stored rule fails validation; "" when it is fine
 }
 
 // What the server sends in place of a stored cookie jar.
@@ -1853,6 +1856,7 @@ const newFallbackRow = (rule?: FallbackRule): FallbackRow => ({
   customTemplate: rule?.custom_template ?? "",
   cookies: rule?.cookies ?? "",
   cookiesUnreadable: rule?.cookies_unreadable ?? false,
+  invalidReason: rule?.invalid ? rule.invalid_reason || "invalid" : "",
 });
 
 function SourceFallbacksTable({ initial }: { initial: SourceFallbacksConfig }) {
@@ -1874,13 +1878,15 @@ function SourceFallbacksTable({ initial }: { initial: SourceFallbacksConfig }) {
   const m = useMutation({
     mutationFn: async () => {
       const sentRows = rows;
+      const sentDefaultProxy = defaultProxy;
+      const sentMinChars = minChars;
       const sent = sentRows.filter((r) => r.host.trim());
       const sentCookies = sent.map((r) => (acceptsCookies(r.proxy) ? r.cookies.trim() : ""));
       const saved = await api<SourceFallbacksConfig>("/api/v1/source-fallbacks", {
         method: "PUT",
         body: JSON.stringify({
-          default_proxy: defaultProxy,
-          min_chars: Number(minChars) || 0,
+          default_proxy: sentDefaultProxy,
+          min_chars: Number(sentMinChars) || 0,
           rules: sent.map((r, i) => ({
             // The id keeps a rule's cookie jar through removals; a new rule has none until saved.
             id: r.ruleId ?? undefined,
@@ -1898,6 +1904,8 @@ function SourceFallbacksTable({ initial }: { initial: SourceFallbacksConfig }) {
         const i = sent.indexOf(r);
         const rule = i < 0 ? undefined : saved.rules[i];
         if (!rule) return r;
+        // An empty sent value deleted the jar, even if the field still holds the mask (hidden by the strategy).
+        if (sentCookies[i] === "") return { ...r, ruleId: rule.id, cookies: "", cookiesUnreadable: false };
         const jarSaved = r.cookies.trim() === sentCookies[i];
         return {
           ...r,
@@ -1906,12 +1914,12 @@ function SourceFallbacksTable({ initial }: { initial: SourceFallbacksConfig }) {
           cookiesUnreadable: jarSaved ? rule.cookies_unreadable : r.cookiesUnreadable,
         };
       };
-      return { adopt, sentRows };
+      return { adopt, sentRows, sentDefaultProxy, sentMinChars };
     },
-    onSuccess: ({ adopt, sentRows }) => {
+    onSuccess: ({ adopt, sentRows, sentDefaultProxy, sentMinChars }) => {
       // Edits made while the save ran keep their rows; only a row the save covered is updated.
       setRows((rs) => rs.map((r) => (sentRows.includes(r) ? adopt(r) : r)));
-      setSavedSnapshot(JSON.stringify([defaultProxy, minChars, rowsContent(sentRows.map(adopt))]));
+      setSavedSnapshot(JSON.stringify([sentDefaultProxy, sentMinChars, rowsContent(sentRows.map(adopt))]));
       setMsg("Saved");
       setTimeout(() => setMsg(null), 2000);
       qc.invalidateQueries({ queryKey: ["source-fallbacks"] });
@@ -2023,6 +2031,11 @@ function SourceFallbacksTable({ initial }: { initial: SourceFallbacksConfig }) {
                   Remove
                 </button>
               </div>
+              {row.invalidReason && (
+                <p className="text-sm text-warning" role="alert">
+                  This stored override is invalid and is skipped: {row.invalidReason}. Fix it or remove it; saving is refused until you do.
+                </p>
+              )}
               <select
                 className="field w-full sm:w-96"
                 aria-label={`Extraction strategy for ${host}`}

@@ -467,6 +467,56 @@ describe("SettingsRoute secret encryption", () => {
     expect(bodies[1].rules.map((r) => r.id)).toEqual(["bb22", "new1"]);
   });
 
+  it("marks a stored rule the server flags invalid, with the reason", async () => {
+    renderSystem()(healthy, [
+      { id: "bb22", host: "bad host", proxy: "render", custom_template: "", cookies: "", cookies_unreadable: false, invalid: true, invalid_reason: "host must be a bare domain" },
+      savedRules[0],
+    ]);
+    renderWithAuth("extraction");
+    await userEvent.setup().click(await screen.findByRole("button", { name: /^Site overrides/ }));
+    expect(await screen.findAllByText(/is invalid and is skipped: host must be a bare domain/)).toHaveLength(1);
+  });
+
+  const leavePrevented = () => {
+    const event = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+
+  it("keeps the unsaved state for a threshold edited while the save is in flight", async () => {
+    const user = userEvent.setup();
+    renderSystem()(healthy, savedRules.slice(0, 1));
+    let finish!: (value: unknown) => void;
+    captureRulePuts((body) => new Promise((resolve) => { finish = () => resolve({ default_proxy: "", min_chars: 0, rules: body.rules, available_proxies: [], builtin: [] }); }));
+    renderWithAuth("extraction");
+    await user.click(await screen.findByRole("button", { name: /^Site overrides/ }));
+    expect(leavePrevented()).toBe(false);
+    await user.click(await screen.findByRole("button", { name: "Save site overrides" }));
+    await waitFor(() => expect(finish).toBeDefined());
+    fireEvent.change(screen.getByLabelText("Teaser threshold (characters)"), { target: { value: "4321" } });
+    finish(undefined);
+    await screen.findByRole("button", { name: "Save site overrides" });
+    expect(leavePrevented()).toBe(true);
+  });
+
+  it("drops the mask and the unreadable note of a jar the server deleted because the strategy no longer takes cookies", async () => {
+    const user = userEvent.setup();
+    renderSystem()(healthy, [
+      { id: "aa11", host: "x.com", proxy: "render", custom_template: "", cookies: "********", cookies_unreadable: true },
+    ]);
+    captureRulePuts((body) =>
+      Promise.resolve({ default_proxy: "", min_chars: 0, rules: body.rules.map((r) => ({ ...(r as object), cookies: "", cookies_unreadable: false })), available_proxies: [], builtin: [] })
+    );
+    renderWithAuth("extraction");
+    await user.click(await screen.findByRole("button", { name: /^Site overrides/ }));
+    await user.selectOptions(await screen.findByLabelText("Extraction strategy for x.com"), "");
+    await user.click(screen.getByRole("button", { name: "Save site overrides" }));
+    await screen.findByRole("button", { name: "Save site overrides" });
+    await user.selectOptions(screen.getByLabelText("Extraction strategy for x.com"), "render");
+    expect(screen.getByPlaceholderText("name=value; name2=value2")).toHaveValue("");
+    expect(screen.queryByText(/cannot be read with the current key/)).not.toBeInTheDocument();
+  });
+
   it("shows the server's refusal when the host of a saved jar is edited and the jar is left as is", async () => {
     const user = userEvent.setup();
     const message = "the host changed from x.com to y.com: enter the cookies again, or send an empty value to clear them";

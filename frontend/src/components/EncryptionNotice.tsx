@@ -1,4 +1,5 @@
 import { SecretEncryption } from "../lib/api";
+import { SECRET_ENCRYPTION_LOST_KEY_DOCS_URL } from "../lib/docs";
 import { WARNING_TONE } from "../lib/tones";
 import EncryptionHint from "./EncryptionHint";
 
@@ -28,9 +29,16 @@ export default function EncryptionNotice({ encryption }: { encryption: SecretEnc
           previous passphrase or key file, or enter them again.
         </p>
       )}
-      {(!crypto_ready || unreadable_secrets > 0) && (
+      {!crypto_ready && (
         <p>
           <EncryptionHint />
+        </p>
+      )}
+      {crypto_ready && unreadable_secrets > 0 && (
+        <p>
+          <a href={SECRET_ENCRYPTION_LOST_KEY_DOCS_URL} target="_blank" rel="noreferrer" className="underline hover:no-underline">
+            What this means
+          </a>
         </p>
       )}
     </div>
