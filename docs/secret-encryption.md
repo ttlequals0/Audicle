@@ -1,6 +1,6 @@
 # Secret encryption
 
-Audicle encrypts the secrets it keeps in its database. A copy of the database file, or a backup of it, does not give up those secrets without the key. This page covers what is encrypted, where the key comes from, what happens on an existing install, and how to rotate or recover the key.
+Audicle encrypts the secrets it keeps in its database. A copy of the database file, or a backup of it, does not give up those secrets without the key.
 
 > **Keep the key.** Losing the passphrase or the `.encryption_key` file loses the stored secrets for good. Setting `AUDICLE_MASTER_PASSPHRASE` on an install that already encrypted with the generated key file does not carry the secrets over: the new passphrase cannot open them, so they read as not set until the key is rotated with the script described in [Moving from the generated key to a passphrase](#moving-from-the-generated-key-to-a-passphrase). `GET /api/v1/settings` reports how many secrets the current key cannot open as `encryption.unreadable_secrets`, and Audicle logs a warning at each start while that count is not zero.
 
@@ -79,10 +79,10 @@ Every database snapshot and backup can hold the secrets it was taken with.
 With no key, Audicle cannot encrypt, so it refuses to save a secret instead of writing plain text.
 
 - Saving an API key in Settings returns `409` and names `AUDICLE_MASTER_PASSPHRASE`. Other settings in the same request are not saved either. Clearing a key still works.
-- Saving a host rule that carries a cookie jar returns `409` with the same advice. A rule with no cookie jar saves as usual.
+- Saving a host rule with a new or changed cookie jar returns `409` with the same advice. A rule with no jar saves as usual. So does a rule whose jar comes back as the mask: the stored jar is kept as it is, with no key needed, so an install from before encryption can still change other rules. Clearing the jar works too.
 - Turning Culvert on, changing its server and resetting its address return `409` with "Secret encryption must be set up before Culvert can store its address." The Culvert response reports `crypto_ready`.
-- A secret that cannot be decrypted is treated as not set, and the environment value applies. A cookie jar that cannot be decrypted reads as no cookies. The log names the setting and never the value.
-- A host rule saved with no cookie jar keeps its stored jar when that jar cannot be decrypted, so a restored key reads it again. Sending a new jar or removing the rule discards it.
+- A secret that cannot be decrypted is treated as not set, and the environment value applies. Extraction gets no cookies from a jar that cannot be decrypted. The log names the setting and never the value.
+- A jar that cannot be decrypted still shows as set in Settings > Site overrides, and the rule reports `cookies_unreadable: true`. Saving it unchanged keeps the stored jar, so a restored key reads it again. Clearing the field deletes it. Unchanged jars are matched to stored rules by position among the rules with the same host.
 - A Culvert address that cannot be decrypted is reported as unreadable. Audicle never regenerates or clears it. Only an explicit address reset replaces the values.
 
 ## Losing the key

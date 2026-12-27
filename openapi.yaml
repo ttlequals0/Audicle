@@ -752,9 +752,7 @@ paths:
           content:
             application/json:
               schema:
-                additionalProperties: true
-                type: object
-                title: Response Read Source Fallbacks Api V1 Source Fallbacks Get
+                $ref: '#/components/schemas/SourceFallbacksOut'
       security:
       - {}
       - AdminSession: []
@@ -777,9 +775,7 @@ paths:
           content:
             application/json:
               schema:
-                additionalProperties: true
-                type: object
-                title: Response Write Source Fallbacks Api V1 Source Fallbacks Put
+                $ref: '#/components/schemas/SourceFallbacksOut'
         '400':
           description: Invalid request
           content:
@@ -3144,6 +3140,19 @@ components:
       - can_resume
       - chapters
       title: BookResponse
+    BuiltinOut:
+      properties:
+        host:
+          type: string
+          title: Host
+        proxy:
+          type: string
+          title: Proxy
+      type: object
+      required:
+      - host
+      - proxy
+      title: BuiltinOut
     ChaptersRegenResponse:
       properties:
         episode_id:
@@ -4066,6 +4075,19 @@ components:
       - prompt
       - is_default
       title: PromptResponse
+    ProxyOut:
+      properties:
+        key:
+          type: string
+          title: Key
+        label:
+          type: string
+          title: Label
+      type: object
+      required:
+      - key
+      - label
+      title: ProxyOut
     PurgeResponse:
       properties:
         older_than_days:
@@ -4121,6 +4143,31 @@ components:
       required:
       - chapters
       title: QueueChaptersRequest
+    RuleOut:
+      properties:
+        host:
+          type: string
+          title: Host
+        proxy:
+          type: string
+          title: Proxy
+        custom_template:
+          type: string
+          title: Custom Template
+        cookies:
+          type: string
+          title: Cookies
+        cookies_unreadable:
+          type: boolean
+          title: Cookies Unreadable
+      type: object
+      required:
+      - host
+      - proxy
+      - custom_template
+      - cookies
+      - cookies_unreadable
+      title: RuleOut
     SettingsResponse:
       properties:
         allowlist:
@@ -4173,6 +4220,37 @@ components:
       - slot
       - filled
       title: SlotInfo
+    SourceFallbacksOut:
+      properties:
+        default_proxy:
+          type: string
+          title: Default Proxy
+        min_chars:
+          type: integer
+          title: Min Chars
+        rules:
+          items:
+            $ref: '#/components/schemas/RuleOut'
+          type: array
+          title: Rules
+        available_proxies:
+          items:
+            $ref: '#/components/schemas/ProxyOut'
+          type: array
+          title: Available Proxies
+        builtin:
+          items:
+            $ref: '#/components/schemas/BuiltinOut'
+          type: array
+          title: Builtin
+      type: object
+      required:
+      - default_proxy
+      - min_chars
+      - rules
+      - available_proxies
+      - builtin
+      title: SourceFallbacksOut
     SubmitRequest:
       properties:
         url:
