@@ -477,6 +477,24 @@ describe("SettingsRoute secret encryption", () => {
     expect(await screen.findAllByText(/is invalid and is skipped: host must be a bare domain/)).toHaveLength(1);
   });
 
+  it("clears the invalid marker once the fixed rule saves", async () => {
+    const user = userEvent.setup();
+    renderSystem()(healthy, [
+      { id: "bb22", host: "bad host", proxy: "", custom_template: "", cookies: "", cookies_unreadable: false, invalid: true, invalid_reason: "host must be a bare domain" },
+    ]);
+    captureRulePuts((body) =>
+      Promise.resolve({ default_proxy: "", min_chars: 0, rules: body.rules.map((r) => ({ ...(r as object), cookies_unreadable: false, invalid: false, invalid_reason: "" })), available_proxies: [], builtin: [] })
+    );
+    renderWithAuth("extraction");
+    await user.click(await screen.findByRole("button", { name: /^Site overrides/ }));
+    const host = await screen.findByLabelText("Site domain");
+    await user.clear(host);
+    await user.type(host, "good.com");
+    await user.click(screen.getByRole("button", { name: "Save site overrides" }));
+    await screen.findByText("Saved");
+    expect(screen.queryByText(/is invalid and is skipped/)).not.toBeInTheDocument();
+  });
+
   const leavePrevented = () => {
     const event = new Event("beforeunload", { cancelable: true });
     window.dispatchEvent(event);

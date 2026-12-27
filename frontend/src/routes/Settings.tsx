@@ -1905,13 +1905,14 @@ function SourceFallbacksTable({ initial }: { initial: SourceFallbacksConfig }) {
         const rule = i < 0 ? undefined : saved.rules[i];
         if (!rule) return r;
         // An empty sent value deleted the jar, even if the field still holds the mask (hidden by the strategy).
-        if (sentCookies[i] === "") return { ...r, ruleId: rule.id, cookies: "", cookiesUnreadable: false };
+        if (sentCookies[i] === "") return { ...r, ruleId: rule.id, cookies: "", cookiesUnreadable: false, invalidReason: "" };
         const jarSaved = r.cookies.trim() === sentCookies[i];
         return {
           ...r,
           ruleId: rule.id,
           cookies: jarSaved ? rule.cookies : r.cookies,
           cookiesUnreadable: jarSaved ? rule.cookies_unreadable : r.cookiesUnreadable,
+          invalidReason: "",
         };
       };
       return { adopt, sentRows, sentDefaultProxy, sentMinChars };
