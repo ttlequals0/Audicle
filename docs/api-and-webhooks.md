@@ -20,7 +20,7 @@ Send `null` for an individual setting to reset it. The app stores desired values
 |---|---|
 | Auth | `GET /auth/status`, `POST /auth/login` (rate limited; 423 while locked out), `POST /auth/logout`, `PUT /auth/password`, `POST /auth/revoke-sessions` |
 | Submit | `POST /submit` (URL), `POST /upload` (one file per request; the UI loops for batches), `POST /upload/{episode_id}/reprocess`, `GET /status/{job_id}` |
-| Books | `GET /books`, `GET /books/{book_id}`, `POST /books/{book_id}/chapters`, `DELETE /books/{book_id}` |
+| Books | `GET /books`, `GET /books/{book_id}`, `POST /books/{book_id}/chapters`, `POST /books/{book_id}/m4b`, `GET /books/{book_id}/m4b`, `GET /books/{book_id}/m4b/download`, `DELETE /books/{book_id}` |
 | Jobs | `GET /jobs?status=&page=&per_page=` (`X-Total-Count` header), `POST /jobs/{id}/requeue`, `POST /jobs/{id}/cancel`, `DELETE /jobs/{id}`, `DELETE /jobs?scope=all` or `failed` (finished runs only; queued and processing jobs are kept) |
 | Episodes | `GET /episodes?page=&per_page=&q=` (paginated, `X-Total-Count` header carries the filtered total; `q` matches title, source URL, and uploaded filename), `DELETE /episodes/{id}`, `POST /episodes/{id}/chapters` |
 | Feed | `GET/POST /feed-auth`, `POST /feed-auth/regenerate`, `POST /feed/recreate?confirm=true` (global GUID reset: every subscriber re-downloads; returns `podcast_guid` and `guid_epoch`) |
@@ -99,6 +99,19 @@ curl -b cookies.txt -H "X-CSRF-Token: $CSRF" \
 The response is the book with `queued` (chapter numbers) and `skipped` (chapters already done or in flight, not selectable, or already requested by another call). A failed or cancelled chapter listed by number is queued again. A chapter number out of range, a chapter with no text named explicitly, or a malformed value returns 400; an unknown book returns 404. A book narrates in one voice: `voice` is stored on the book the first time chapters are queued, and later calls reuse it unless `voice` is given.
 
 `DELETE /books/{book_id}` returns 204, or 409 while any chapter is queued or processing. It removes the book and its stored original and cover. Published chapter episodes stay in the feed but can no longer be reprocessed. To re-run one chapter, use `POST /upload/{episode_id}/reprocess` or `POST /jobs/{id}/requeue`; both read the source from the book.
+
+`POST /books/{book_id}/m4b` queues an audiobook build and returns 202 with the status object. A second call while a build is queued or running returns the current status and does not queue another. `GET /books/{book_id}/m4b` returns the same object:
+
+| Field | Meaning |
+|---|---|
+| `state` | `none`, `queued`, `building`, `ready` or `failed` |
+| `stale` | `true` when a chapter's audio was regenerated, a chapter gained or lost audio, or `M4B_BITRATE_KBPS` changed since the build |
+| `chapters_included`, `chapters_total` | chapters in the file, and chapters in the book |
+| `skipped` | `[{index, title, reason}]` for chapters left out |
+| `size_bytes`, `duration_secs`, `bitrate_kbps`, `built_at` | null until a build is ready |
+| `error` | the reason when `state` is `failed` |
+
+`GET /books/{book_id}/m4b/download` serves the file as an attachment, with Range support. It needs the admin session, returns 404 until the file is ready, and is never reachable with a feed key. A stale file can still be downloaded. See [How it works](how-it-works.md#audiobook-export).
 
 In `GET /jobs`, a chapter job has `source_filename` set to the book's filename and `chapter` set to its number. `chapter` is null for every other job.
 

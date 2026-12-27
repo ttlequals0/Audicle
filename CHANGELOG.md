@@ -6,6 +6,10 @@ work lives under `[Unreleased]`.
 
 ## [Unreleased]
 
+### Added
+
+- Audiobook export: `POST /api/v1/books/{id}/m4b` builds one `.m4b` per book from the published chapter audio, with chapter markers, title, author and cover. `GET /books/{id}/m4b` reports status and staleness, and `GET /books/{id}/m4b/download` serves the file to an admin session. The bitrate is the `M4B_BITRATE_KBPS` setting (default 64, mono).
+
 ## [0.64.6] - 2026-12-12
 
 ### Changed

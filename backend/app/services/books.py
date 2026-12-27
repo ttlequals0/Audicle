@@ -490,6 +490,7 @@ def has_published_chapter(conn: sqlite3.Connection, book_id: str) -> bool:
 def delete_book(conn: sqlite3.Connection, settings: Settings, book_id: str) -> None:
     conn.execute("BEGIN IMMEDIATE")
     try:
+        conn.execute("DELETE FROM book_m4b WHERE book_id = ?", (book_id,))
         conn.execute("DELETE FROM book_chapters WHERE book_id = ?", (book_id,))
         conn.execute("DELETE FROM books WHERE id = ?", (book_id,))
         conn.execute("COMMIT")

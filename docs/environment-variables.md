@@ -140,6 +140,7 @@ The wrapper connection, model, chunking, generation, and the delivery budgets th
 | `TTS_ADAPTIVE_MAX_CHARS_ENABLED` | `True` | yes |
 | `TTS_IDLE_RESTART_ENABLED` | `True` | yes |
 | `CHIME_ENABLED` | `False` | yes |
+| `M4B_BITRATE_KBPS` | `64` | yes |
 | `INTRO_READ_ENABLED` | `True` | yes |
 
 ## Verification and audio analysis

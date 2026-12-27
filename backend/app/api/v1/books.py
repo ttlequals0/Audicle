@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import re
 import sqlite3
 from collections import Counter
 from dataclasses import replace
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
 from app.api.deps import get_conn, require_voice_loaded
@@ -15,7 +17,7 @@ from app.api.v1.feed_ref import FeedRef, ref_by_id, refs_by_id, require_feed
 from app.api.v1.jobs import _EPISODE_ID_RE
 from app.config import Settings, get_settings
 from app.core import database
-from app.services import books, feed_revision, jobs, runtime_settings, voices
+from app.services import books, feed_revision, jobs, m4b, runtime_settings, voices
 
 router = APIRouter(prefix="/books", tags=["books"])
 _STATUSES = ("not_queued", "queued", "processing", "done", "failed", "cancelled", "removed")
@@ -49,6 +51,25 @@ class BookResponse(BaseModel):
     chapters: list[BookChapterOut]
     queued: list[int] = []
     skipped: list[int] = []
+
+
+class M4bSkipped(BaseModel):
+    index: int
+    title: str
+    reason: str
+
+
+class M4bStatus(BaseModel):
+    state: Literal["none", "queued", "building", "ready", "failed"]
+    stale: bool = Field(description="Chapters or the bitrate setting changed since the file was built.")
+    chapters_included: int
+    chapters_total: int
+    skipped: list[M4bSkipped]
+    size_bytes: int | None
+    duration_secs: float | None
+    bitrate_kbps: int | None
+    built_at: str | None
+    error: str | None
 
 
 class QueueChaptersRequest(BaseModel):
@@ -194,6 +215,55 @@ async def queue_chapters(
             return queue_selection(conn, book, body.chapters, body.voice)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+def _m4b_status(conn: sqlite3.Connection, settings: Settings, book_id: str) -> M4bStatus:
+    effective = runtime_settings.overlay_from_conn(settings, conn)
+    return M4bStatus(**m4b.status(conn, effective, book_id))
+
+
+@router.post(
+    "/{book_id}/m4b",
+    status_code=202,
+    response_model=M4bStatus,
+    summary="Queue an audiobook (M4B) build for a book",
+)
+async def build_m4b(
+    book_id: str,
+    conn: Annotated[sqlite3.Connection, Depends(get_conn)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> M4bStatus:
+    _get_or_404(conn, book_id)
+    m4b.request_build(conn, book_id)
+    return _m4b_status(conn, settings, book_id)
+
+
+@router.get("/{book_id}/m4b", response_model=M4bStatus, summary="Audiobook (M4B) build status")
+async def get_m4b(
+    book_id: str,
+    conn: Annotated[sqlite3.Connection, Depends(get_conn)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> M4bStatus:
+    _get_or_404(conn, book_id)
+    return _m4b_status(conn, settings, book_id)
+
+
+@router.get(
+    "/{book_id}/m4b/download",
+    summary="Download the built audiobook (M4B)",
+    response_class=FileResponse,
+)
+async def download_m4b(
+    book_id: str,
+    conn: Annotated[sqlite3.Connection, Depends(get_conn)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> FileResponse:
+    book = _get_or_404(conn, book_id)
+    path = m4b.ready_file(conn, settings, book_id)
+    if path is None:
+        raise HTTPException(status_code=404, detail="audiobook not built")
+    stem = re.sub(r"[^A-Za-z0-9._ -]+", "", book.title).strip(" .") or "audiobook"
+    return FileResponse(path, media_type="audio/mp4", filename=f"{stem}.m4b")
 
 
 @router.delete("/{book_id}", status_code=204, summary="Delete a book and its stored source")

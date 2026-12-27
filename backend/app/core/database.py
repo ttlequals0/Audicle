@@ -850,6 +850,22 @@ def _m033_short_chapters_selectable(conn: sqlite3.Connection) -> None:
     conn.execute("UPDATE book_chapters SET selectable = 1 WHERE selectable = 0 AND char_count > 0")
 
 
+def _m035_book_m4b(conn: sqlite3.Connection) -> None:
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS book_m4b ("
+        "book_id TEXT PRIMARY KEY REFERENCES books(id) ON DELETE CASCADE, "
+        "state TEXT NOT NULL, "
+        "requested_at TEXT, "
+        "built_at TEXT, "
+        "error TEXT, "
+        "bitrate_kbps INTEGER, "
+        "size_bytes INTEGER, "
+        "duration_secs REAL, "
+        "chapters_json TEXT, "
+        "skipped_json TEXT)"
+    )
+
+
 def _m034_feeds(conn: sqlite3.Connection) -> None:
     """Multiple feeds: move the single feed's settings, guid, epoch and revision
     state into a ``feeds`` default row, and tag every episode, job and book with it."""
@@ -1018,6 +1034,7 @@ MIGRATIONS: list[tuple[str, Migration]] = [
     ("032_job_recovery_count", _m032_job_recovery_count),
     ("033_short_chapters_selectable", _m033_short_chapters_selectable),
     ("034_feeds", _m034_feeds),
+    ("035_book_m4b", _m035_book_m4b),
 ]
 
 

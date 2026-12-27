@@ -362,6 +362,89 @@ paths:
       - {}
       - AdminSession: []
         CsrfToken: []
+  /api/v1/books/{book_id}/m4b:
+    post:
+      tags:
+      - books
+      summary: Queue an audiobook (M4B) build for a book
+      operationId: build_m4b_api_v1_books__book_id__m4b_post
+      parameters:
+      - name: book_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Book Id
+      responses:
+        '202':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/M4bStatus'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+      security:
+      - {}
+      - AdminSession: []
+        CsrfToken: []
+    get:
+      tags:
+      - books
+      summary: Audiobook (M4B) build status
+      operationId: get_m4b_api_v1_books__book_id__m4b_get
+      parameters:
+      - name: book_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Book Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/M4bStatus'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+      security:
+      - {}
+      - AdminSession: []
+  /api/v1/books/{book_id}/m4b/download:
+    get:
+      tags:
+      - books
+      summary: Download the built audiobook (M4B)
+      operationId: download_m4b_api_v1_books__book_id__m4b_download_get
+      parameters:
+      - name: book_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Book Id
+      responses:
+        '200':
+          description: Successful Response
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+      security:
+      - {}
+      - AdminSession: []
   /api/v1/status/{job_id}:
     get:
       tags:
@@ -3389,6 +3472,88 @@ components:
       required:
       - password
       title: LoginRequest
+    M4bSkipped:
+      properties:
+        index:
+          type: integer
+          title: Index
+        title:
+          type: string
+          title: Title
+        reason:
+          type: string
+          title: Reason
+      type: object
+      required:
+      - index
+      - title
+      - reason
+      title: M4bSkipped
+    M4bStatus:
+      properties:
+        state:
+          type: string
+          enum:
+          - none
+          - queued
+          - building
+          - ready
+          - failed
+          title: State
+        stale:
+          type: boolean
+          title: Stale
+          description: Chapters or the bitrate setting changed since the file was
+            built.
+        chapters_included:
+          type: integer
+          title: Chapters Included
+        chapters_total:
+          type: integer
+          title: Chapters Total
+        skipped:
+          items:
+            $ref: '#/components/schemas/M4bSkipped'
+          type: array
+          title: Skipped
+        size_bytes:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Size Bytes
+        duration_secs:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Duration Secs
+        bitrate_kbps:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Bitrate Kbps
+        built_at:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Built At
+        error:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Error
+      type: object
+      required:
+      - state
+      - stale
+      - chapters_included
+      - chapters_total
+      - skipped
+      - size_bytes
+      - duration_secs
+      - bitrate_kbps
+      - built_at
+      - error
+      title: M4bStatus
     ModelEntry:
       properties:
         id:

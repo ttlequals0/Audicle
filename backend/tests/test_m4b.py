@@ -1,0 +1,296 @@
+from __future__ import annotations
+
+import asyncio
+import io
+import json
+import shutil
+import sqlite3
+import subprocess
+from pathlib import Path
+
+import pytest
+from app import worker
+from app.config import get_settings
+from app.core import database
+from app.main import create_app
+from app.services import auth, books, m4b, runtime_settings
+from fastapi.testclient import TestClient
+from PIL import Image
+
+from tests.conftest import simple_epub
+
+pytestmark = pytest.mark.skipif(
+    shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None,
+    reason="ffmpeg/ffprobe not available in test environment",
+)
+
+PASSWORD = "m4b-test-pass"
+
+
+def _mp3(path: Path, secs: float, freq: int = 440) -> Path:
+    subprocess.run(
+        ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i",
+         f"sine=frequency={freq}:duration={secs}:sample_rate=24000", "-ac", "1",
+         "-b:a", "48k", str(path)],
+        check=True,
+    )  # fmt: skip
+    return path
+
+
+def _probe(path: Path, *args: str) -> dict:
+    out = subprocess.run(
+        ["ffprobe", "-v", "error", "-print_format", "json", *args, str(path)],
+        capture_output=True, text=True, check=True,
+    )  # fmt: skip
+    return json.loads(out.stdout)
+
+
+def _db(env: Path) -> sqlite3.Connection:
+    return database.connect(database.db_path(env))
+
+
+def _make_book(env: Path, *, cover: bool = False) -> str:
+    database.run_migrations(env)
+    with TestClient(create_app()) as client:
+        resp = client.post(
+            "/api/v1/upload",
+            files={"file": ("book.epub", simple_epub(), "application/epub+zip")},
+            data={"split_chapters": "true"},
+        )
+    book_id = resp.json()["book_id"]
+    if cover:
+        books.cover_file(get_settings(), book_id).write_bytes(_jpeg())
+        conn = _db(env)
+        conn.execute("UPDATE books SET has_cover = 1 WHERE id = ?", (book_id,))
+        conn.close()
+    return book_id
+
+
+def _jpeg() -> bytes:
+    buf = io.BytesIO()
+    Image.new("RGB", (16, 16), (10, 120, 200)).save(buf, format="JPEG")
+    return buf.getvalue()
+
+
+def _publish(env: Path, book_id: str, idx: int, secs: float, token: str = "t1") -> Path:
+    conn = _db(env)
+    try:
+        episode_id = books.get_chapters(conn, book_id)[idx - 1].episode_id
+        path = _mp3(env / f"{episode_id}.mp3", secs, 300 + idx * 100)
+        conn.execute("DELETE FROM episodes WHERE id = ?", (episode_id,))
+        conn.execute(
+            "INSERT INTO episodes (id, original_url, audio_path, audio_generation_token) "
+            "VALUES (?, ?, ?, ?)",
+            (episode_id, f"x-{episode_id}", str(path), token),
+        )
+        return path
+    finally:
+        conn.close()
+
+
+def _status(env: Path, book_id: str) -> dict:
+    conn = _db(env)
+    try:
+        return m4b.status(conn, runtime_settings.overlay_from_conn(get_settings(), conn), book_id)
+    finally:
+        conn.close()
+
+
+def _build(env: Path, book_id: str) -> dict:
+    conn = _db(env)
+    m4b.request_build(conn, book_id)
+    assert m4b.claim_next(conn) == book_id
+    conn.close()
+    m4b.build(get_settings(), book_id)
+    return _status(env, book_id)
+
+
+def test_build_orders_chapters_and_marks_times(env: Path) -> None:
+    book_id = _make_book(env)
+    secs = {1: 2.0, 2: 1.5, 3: 2.5}
+    paths = {i: _publish(env, book_id, i, s) for i, s in secs.items()}
+    status = _build(env, book_id)
+    assert status["state"] == "ready"
+    assert (status["chapters_included"], status["chapters_total"]) == (3, 3)
+    assert status["skipped"] == []
+    out = m4b.m4b_path(get_settings(), book_id)
+    chapters = _probe(out, "-show_chapters")["chapters"]
+    assert [c["tags"]["title"] for c in chapters] == ["Chapter 1", "Chapter 2", "Chapter 3"]
+    real = [float(_probe(p, "-show_format")["format"]["duration"]) for p in paths.values()]
+    starts = [0.0, real[0], real[0] + real[1]]
+    for ch, start in zip(chapters, starts, strict=True):
+        assert abs(float(ch["start_time"]) - start) < 0.05
+    assert abs(float(chapters[-1]["end_time"]) - sum(real)) < 0.05
+
+
+def test_tags_and_cover(env: Path) -> None:
+    book_id = _make_book(env, cover=True)
+    _publish(env, book_id, 1, 1.0)
+    _build(env, book_id)
+    out = m4b.m4b_path(get_settings(), book_id)
+    info = _probe(out, "-show_format", "-show_streams")
+    tags = {k.lower(): v for k, v in info["format"]["tags"].items()}
+    assert (tags["title"], tags["album"], tags["artist"], tags["genre"]) == (
+        "Test Book", "Test Book", "Test Author", "Audiobook",
+    )  # fmt: skip
+    kinds = {s["codec_type"]: s for s in info["streams"]}
+    assert kinds["audio"]["codec_name"] == "aac" and kinds["audio"]["channels"] == 1
+    assert kinds["video"]["disposition"]["attached_pic"] == 1
+
+
+def test_no_cover_without_book_cover_or_local_artwork(env: Path) -> None:
+    book_id = _make_book(env)
+    default = get_settings().DATA_DIR / "media" / "default.jpg"
+    default.unlink(missing_ok=True)
+    _publish(env, book_id, 1, 1.0)
+    _build(env, book_id)
+    streams = _probe(m4b.m4b_path(get_settings(), book_id), "-show_streams")["streams"]
+    assert "video" not in {s["codec_type"] for s in streams}
+
+
+def test_partial_book_lists_skipped(env: Path) -> None:
+    book_id = _make_book(env)
+    _publish(env, book_id, 2, 1.0)
+    status = _build(env, book_id)
+    assert (status["chapters_included"], status["chapters_total"]) == (1, 3)
+    assert status["skipped"] == [
+        {"index": 1, "title": "Chapter 1", "reason": "no published audio"},
+        {"index": 3, "title": "Chapter 3", "reason": "no published audio"},
+    ]
+
+
+def test_zero_audio_fails_cleanly(env: Path) -> None:
+    book_id = _make_book(env)
+    status = _build(env, book_id)
+    assert status["state"] == "failed"
+    assert "no chapter" in status["error"]
+    assert not m4b.m4b_path(get_settings(), book_id).exists()
+
+
+def test_stale_detection(env: Path) -> None:
+    book_id = _make_book(env)
+    _publish(env, book_id, 1, 1.0)
+    assert _build(env, book_id)["stale"] is False
+    _publish(env, book_id, 1, 1.0, token="t2")
+    assert _status(env, book_id)["stale"] is True
+
+    _build(env, book_id)
+    assert _status(env, book_id)["stale"] is False
+    _publish(env, book_id, 2, 1.0)
+    assert _status(env, book_id)["stale"] is True
+
+    _build(env, book_id)
+    assert _status(env, book_id)["stale"] is False
+    conn = _db(env)
+    runtime_settings.set_value(conn, "M4B_BITRATE_KBPS", 96)
+    conn.close()
+    assert _status(env, book_id)["stale"] is True
+
+
+def test_post_twice_does_not_queue_twice(env: Path) -> None:
+    book_id = _make_book(env)
+    with TestClient(create_app()) as client:
+        first = client.post(f"/api/v1/books/{book_id}/m4b")
+        conn = _db(env)
+        claimed = m4b.claim_next(conn)
+        conn.close()
+        second = client.post(f"/api/v1/books/{book_id}/m4b")
+        status = client.get(f"/api/v1/books/{book_id}/m4b")
+    assert first.status_code == 202 and first.json()["state"] == "queued"
+    assert claimed == book_id
+    assert second.status_code == 202 and second.json()["state"] == "building"
+    assert status.json()["state"] == "building"
+    conn = _db(env)
+    assert conn.execute("SELECT COUNT(*) FROM book_m4b").fetchone()[0] == 1
+    conn.close()
+
+
+def test_building_row_requeued_at_worker_start(env: Path) -> None:
+    book_id = _make_book(env)
+    conn = _db(env)
+    m4b.request_build(conn, book_id)
+    m4b.claim_next(conn)
+    conn.close()
+    asyncio.run(worker._crash_recovery(env))
+    assert _status(env, book_id)["state"] == "queued"
+
+
+def test_status_for_unbuilt_book(env: Path) -> None:
+    book_id = _make_book(env)
+    with TestClient(create_app()) as client:
+        body = client.get(f"/api/v1/books/{book_id}/m4b").json()
+        assert client.get("/api/v1/books/" + "0" * 16 + "/m4b").status_code == 404
+        assert client.get(f"/api/v1/books/{book_id}/m4b/download").status_code == 404
+    assert body["state"] == "none" and body["chapters_total"] == 3 and body["skipped"] == []
+
+
+def test_download_needs_admin_range_and_ignores_feed_key(env: Path) -> None:
+    book_id = _make_book(env)
+    _publish(env, book_id, 1, 1.0)
+    _build(env, book_id)
+    conn = _db(env)
+    auth.set_password(conn, PASSWORD)
+    runtime_settings.set_value(conn, "FEED_AUTH_KEY", "a" * 64)
+    runtime_settings.set_value(conn, "FEED_AUTH_ENABLED", True)
+    conn.close()
+    url = f"/api/v1/books/{book_id}/m4b/download"
+    with TestClient(create_app()) as client:
+        assert client.get(url).status_code == 401
+        assert client.get(url, params={"key": "a" * 64}).status_code == 401
+        assert client.post(f"/api/v1/books/{book_id}/m4b").status_code == 401
+        client.post("/api/v1/auth/login", json={"password": PASSWORD})
+        full = client.get(url)
+        part = client.get(url, headers={"Range": "bytes=0-9"})
+    assert full.status_code == 200
+    assert full.headers["content-disposition"].startswith("attachment")
+    assert "Test%20Book.m4b" in full.headers["content-disposition"]
+    assert full.content[4:8] == b"ftyp"
+    assert part.status_code == 206 and part.content == full.content[:10]
+
+
+def test_delete_book_removes_file_and_row(env: Path) -> None:
+    book_id = _make_book(env)
+    _publish(env, book_id, 1, 1.0)
+    _build(env, book_id)
+    out = m4b.m4b_path(get_settings(), book_id)
+    assert out.is_file()
+    with TestClient(create_app()) as client:
+        assert client.delete(f"/api/v1/books/{book_id}").status_code == 204
+    assert not out.exists()
+    conn = _db(env)
+    assert conn.execute("SELECT COUNT(*) FROM book_m4b").fetchone()[0] == 0
+    conn.close()
+
+
+def test_migration_035_leaves_books_untouched(env: Path) -> None:
+    conn = _db(env)
+    database._ensure_meta_table(conn)
+    old = [(n, fn) for n, fn in database.MIGRATIONS if n < "035"]
+    database._apply_pending(conn, old, [])
+    conn.execute(
+        "INSERT INTO books(id, source_uri, filename, format, title, season_number) "
+        "VALUES('b1','upload://h/b.epub','b.epub','epub','Kept',1)"
+    )
+    conn.close()
+    assert database.run_migrations(env) == ["035_book_m4b"]
+    conn = _db(env)
+    assert conn.execute("SELECT title FROM books WHERE id = 'b1'").fetchone()[0] == "Kept"
+    assert conn.execute("SELECT COUNT(*) FROM book_m4b").fetchone()[0] == 0
+    conn.close()
+
+
+def test_worker_starts_queued_build(env: Path) -> None:
+    book_id = _make_book(env)
+    _publish(env, book_id, 1, 1.0)
+    conn = _db(env)
+    m4b.request_build(conn, book_id)
+    conn.close()
+
+    async def run() -> None:
+        task = await worker._start_m4b_build(get_settings())
+        assert task is not None
+        await task
+        assert await worker._start_m4b_build(get_settings()) is None
+
+    asyncio.run(run())
+    assert _status(env, book_id)["state"] == "ready"
