@@ -201,6 +201,36 @@ def test_list_episodes_returns_season_and_episode_numbers(env: Path) -> None:
     assert rows["plain"]["season_number"] is None and rows["plain"]["episode_number"] is None
 
 
+def test_list_episodes_returns_book_id_for_chapter_episodes(env: Path) -> None:
+    database.run_migrations(env)
+    conn = database.connect(database.db_path(env))
+    try:
+        for id_ in ("chap", "plain"):
+            episodes.upsert(
+                conn,
+                id=id_,
+                job_id=None,
+                original_url=f"https://example.test/{id_}",
+                title="t",
+                author="a",
+                audio_path=f"/data/media/{id_}.mp3",
+                artwork_path=None,
+                transcript_vtt=None,
+                duration_secs=10,
+            )
+        conn.execute(
+            "INSERT INTO book_chapters (book_id, idx, title, locator, word_count, "
+            "char_count, selectable, default_selected, episode_id) "
+            "VALUES ('book1', 1, 'c', 'l', 1, 1, 1, 1, 'chap')"
+        )
+    finally:
+        conn.close()
+    with _client(env) as client:
+        rows = {r["id"]: r for r in client.get("/api/v1/episodes").json()}
+    assert rows["chap"]["book_id"] == "book1"
+    assert rows["plain"]["book_id"] is None
+
+
 def test_delete_episode_removes_row_and_files(env: Path) -> None:
     _seed(env, id_="del", with_files=True)
     media = media_dir(get_settings())

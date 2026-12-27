@@ -68,6 +68,7 @@ class EpisodeListItem(BaseModel):
     # Book-chapter episodes only; NULL for everything else.
     season_number: int | None = None
     episode_number: int | None = None
+    book_id: str | None = None
     feed: FeedRef | None = None
 
 
@@ -91,7 +92,9 @@ async def list_episodes(
         conn, limit=per_page, offset=(page - 1) * per_page, q=q, feed_id=feed_id
     )
     feed_refs = refs_by_id(conn)
-    with_text = episodes_service.ids_with_cleaned_text(conn, [ep.id for ep in page_rows])
+    page_ids = [ep.id for ep in page_rows]
+    with_text = episodes_service.ids_with_cleaned_text(conn, page_ids)
+    book_ids = episodes_service.book_ids_for(conn, page_ids)
     response.headers["X-Total-Count"] = str(total)
     return [
         EpisodeListItem(
@@ -112,6 +115,7 @@ async def list_episodes(
             voice_label=ep.voice_label,
             season_number=ep.season_number,
             episode_number=ep.episode_number,
+            book_id=book_ids.get(ep.id),
             feed=feed_refs.get(ep.feed_id or ""),
         )
         for ep in page_rows
