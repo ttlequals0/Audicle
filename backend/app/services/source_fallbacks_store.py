@@ -266,6 +266,11 @@ def _seal_rules(conn: sqlite3.Connection, rules: list[dict[str, str]]) -> list[d
     for rule, previous in zip(rules, _match_stored(rules, stored), strict=True):
         cookies = rule["cookies"]
         if cookies == MASK_SENTINEL:
+            if previous and str(previous.get("host", "")).strip().lower() != rule["host"]:
+                raise ValueError(
+                    f"the host changed from {previous.get('host')} to {rule['host']}: enter the cookies again, "
+                    "or send an empty value to clear them"
+                )
             kept = previous.get("cookies") if previous else ""
             cookies = kept if isinstance(kept, str) else ""
         elif cookies:

@@ -65,11 +65,26 @@ def test_reordering_rules_keeps_each_jar_with_its_rule(env: Path, encrypted: str
     assert _jars(env) == [("x.example", "second=2"), ("x.example", "first=1")]
 
 
-def test_renaming_a_host_keeps_the_jar(env: Path, encrypted: str) -> None:
+def test_renaming_the_host_of_an_unchanged_jar_is_refused_and_nothing_changes(env: Path, encrypted: str) -> None:
     with TestClient(create_app()) as client:
         first, second = _two_same_host(client)
-        assert _put(client, [_masked(first, host="renamed.example"), _masked(second)]).status_code == 200
-    assert _jars(env) == [("renamed.example", "first=1"), ("x.example", "second=2")]
+        before = _blob(env)
+        for marker in (MASK_SENTINEL, None):
+            refused = _put(client, [{**first, "host": "other.example", "cookies": marker}, _masked(second)])
+            assert refused.status_code == 400
+            assert "host" in refused.json()["error"] and "enter the cookies again" in refused.json()["error"]
+        sub = _put(client, [_masked(first, host="www.x.example"), _masked(second)])
+        assert sub.status_code == 400
+    assert _blob(env) == before
+
+
+def test_renaming_a_host_with_a_new_value_or_a_clear_is_saved(env: Path, encrypted: str) -> None:
+    with TestClient(create_app()) as client:
+        first, second = _two_same_host(client)
+        done = _put(client, [{**first, "host": "new.example", "cookies": "fresh=9"}, {**second, "host": "gone.example", "cookies": ""}])
+        assert done.status_code == 200
+        assert [r["id"] for r in done.json()["rules"]] == [first["id"], second["id"]]
+    assert _jars(env) == [("new.example", "fresh=9"), ("gone.example", "")]
 
 
 def test_a_client_without_ids_keeps_jars_when_each_host_is_unique(env: Path, encrypted: str) -> None:
