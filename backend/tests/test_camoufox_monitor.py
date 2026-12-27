@@ -35,7 +35,7 @@ def test_versions_compare_numerically():
     assert monitor.version_key("159.0-alpha.50") < monitor.version_key("159.0-beta.1")
 
 
-def test_only_stable_camoufox_named_builds_with_both_arches_count():
+def test_stable_builds_mark_launchable_and_renamed():
     releases = [
         _release("159.0-beta.44"),
         _release("159.0-beta.45", prerelease=True),
@@ -43,18 +43,47 @@ def test_only_stable_camoufox_named_builds_with_both_arches_count():
         _release("159.0-beta.47", arches=("x86_64",)),
         _release("159.0-beta.43"),
     ]
-    assert monitor.launchable_builds(releases) == ["159.0-beta.43", "159.0-beta.44"]
+    assert monitor.stable_builds(releases) == {
+        "159.0-beta.44": True,
+        "159.0-beta.46": False,
+        "159.0-beta.43": True,
+    }
 
 
-@pytest.mark.parametrize(
-    "pin,expected",
-    [
-        ("159.0-beta.43", "160.0-beta.1"),
-        ("160.0-beta.1", None),
-        ("160.0-beta.2", None),
-    ],
-)
-def test_newest_after_picks_highest_newer_build(pin, expected):
-    builds = ["159.0-beta.43", "159.0-beta.44", "160.0-beta.1"]
-    result = monitor.newest_after(pin, builds)
-    assert result == expected
+def test_case_a_launchable_newer_than_pin():
+    builds = {"159.0-beta.43": True, "159.0-beta.44": True}
+    assert monitor.classify("159.0-beta.43", builds) == ("A", "159.0-beta.44", None)
+
+
+def test_case_a_with_newer_renamed_build_noted():
+    builds = {"159.0-beta.43": True, "159.0-beta.44": True, "159.0-beta.46": False}
+    assert monitor.classify("159.0-beta.43", builds) == ("A", "159.0-beta.44", "159.0-beta.46")
+
+
+def test_case_a_ignores_renamed_build_older_than_latest_launchable():
+    builds = {"159.0-beta.44": False, "160.0-beta.1": True}
+    assert monitor.classify("159.0-beta.43", builds) == ("A", "160.0-beta.1", None)
+
+
+def test_case_b_renamed_only_upstream():
+    builds = {"159.0-beta.43": True, "159.0-beta.46": False, "159.0-beta.9": False}
+    assert monitor.classify("159.0-beta.43", builds) == ("B", None, "159.0-beta.46")
+
+
+@pytest.mark.parametrize("pin", ["159.0-beta.46", "160.0-beta.1"])
+def test_case_c_nothing_newer(pin):
+    builds = {"159.0-beta.43": True, "159.0-beta.46": False}
+    assert monitor.classify(pin, builds) == ("C", None, None)
+
+
+def test_case_b_title_is_stable_per_pin():
+    t1, _ = monitor.issue_b("159.0-beta.43", "159.0-beta.46")
+    t2, _ = monitor.issue_b("159.0-beta.43", "159.0-beta.53")
+    assert t1 == t2 == (
+        "Pinned Camoufox build 159.0-beta.43 cannot follow upstream without a newer camoufox package"
+    )
+
+
+def test_case_a_body_names_renamed_build():
+    _, body = monitor.issue_a("159.0-beta.43", "159.0-beta.44", "159.0-beta.46")
+    assert "159.0-beta.46" in body and "camoucat-bin" in body
