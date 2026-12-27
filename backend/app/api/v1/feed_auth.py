@@ -1,7 +1,7 @@
 """``GET/POST /api/v1/feed-auth`` -- manage the optional authenticated-feeds key.
 
-Storage lives in the runtime-settings overlay (``FEED_AUTH_ENABLED``,
-``FEED_AUTH_KEY``), but a server-generated secret with lazy generation, rotation,
+These act on the default feed, whose auth state the runtime-settings bridge
+exposes as ``FEED_AUTH_ENABLED``/``FEED_AUTH_KEY``, but a server-generated secret with lazy generation, rotation,
 and 409-while-disabled semantics does not fit the generic settings form, so it
 gets these purpose-built endpoints. The key is returned in the clear -- the
 operator must read it to build the keyed subscribe URL. Admin session + CSRF come
@@ -19,7 +19,7 @@ from pydantic import BaseModel, ConfigDict
 from app.api.deps import get_conn
 from app.api.v1.auth import _LOGIN_LIMITER
 from app.config import Settings, get_settings
-from app.services import feed, feed_auth, feed_revision, runtime_settings
+from app.services import feed, feed_auth, feed_revision, feeds, runtime_settings
 
 router = APIRouter(tags=["feed-auth"])
 
@@ -84,7 +84,7 @@ async def set_feed_auth_enabled(
             updates["FEED_AUTH_KEY"] = feed_auth.generate_key()
         runtime_settings.apply(conn, updates, manage_transaction=False)
         effective = runtime_settings.validated_overlay(settings, runtime_settings.get_all(conn))
-        feed_revision.bump(conn, effective)
+        feed_revision.bump(conn, feeds.get_default(conn).id, effective)
         conn.commit()
     except Exception:
         conn.rollback()
@@ -103,20 +103,17 @@ async def regenerate_feed_auth_key(
     and surprising on re-enable. The old key stops working the moment the new one
     is stored, so every subscribed app must re-subscribe with the new URL."""
 
-    enabled, _key = feed_auth.effective_auth(conn, settings)
+    default = feeds.get_default(conn)
+    enabled, _key = feed_auth.effective_auth(conn, default)
     if not enabled:
         raise HTTPException(
             status_code=409, detail="enable authenticated feeds before rotating the key"
         )
     conn.execute("BEGIN IMMEDIATE")
     try:
-        runtime_settings.apply(
-            conn,
-            {"FEED_AUTH_KEY": feed_auth.generate_key()},
-            manage_transaction=False,
-        )
+        feeds.regenerate_key(conn, default.id)
         effective = runtime_settings.validated_overlay(settings, runtime_settings.get_all(conn))
-        feed_revision.bump(conn, effective)
+        feed_revision.bump(conn, default.id, effective)
         conn.commit()
     except Exception:
         conn.rollback()

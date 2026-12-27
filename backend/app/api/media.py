@@ -21,9 +21,9 @@ from fastapi.responses import FileResponse
 from app.api.deps import get_conn, require_feed_key
 from app.config import Settings, get_settings
 from app.core.paths import default_artwork_path, media_dir
-from app.services import episodes, feed_auth
+from app.services import episodes, feed_auth, feeds
 
-# require_feed_key gates every asset when FEED_AUTH_ENABLED (no-op otherwise).
+# require_feed_key gates every asset of a feed that has auth on (no-op otherwise).
 router = APIRouter(prefix="/media", tags=["media"], dependencies=[Depends(require_feed_key)])
 
 # jobs.py generates episode_ids as short hex tokens. This pattern enforces
@@ -67,7 +67,7 @@ async def get_mp3(
     return FileResponse(
         path,
         media_type="audio/mpeg",
-        headers={"Cache-Control": feed_auth.cache_control(conn, settings, 86400)},
+        headers={"Cache-Control": feed_auth.cache_control(conn, feeds.for_episode(conn, episode_id), 86400)},
     )
 
 
@@ -94,7 +94,7 @@ async def get_jpg(
     return FileResponse(
         path,
         media_type="image/jpeg",
-        headers={"Cache-Control": feed_auth.cache_control(conn, settings, 86400)},
+        headers={"Cache-Control": feed_auth.cache_control(conn, feeds.for_episode(conn, episode_id), 86400)},
     )
 
 
@@ -113,7 +113,7 @@ async def get_vtt(
     return Response(
         content=transcript_vtt,
         media_type="text/vtt; charset=utf-8",
-        headers={"Cache-Control": feed_auth.cache_control(conn, settings, 86400)},
+        headers={"Cache-Control": feed_auth.cache_control(conn, feeds.for_episode(conn, episode_id), 86400)},
     )
 
 
@@ -135,7 +135,7 @@ async def get_chapters(
     return Response(
         content=chapters_json,
         media_type="application/json+chapters",
-        headers={"Cache-Control": feed_auth.cache_control(conn, settings, 86400)},
+        headers={"Cache-Control": feed_auth.cache_control(conn, feeds.for_episode(conn, episode_id), 86400)},
     )
 
 
@@ -157,5 +157,5 @@ async def get_cleaned_text(
     return Response(
         content=cleaned_text,
         media_type="text/plain; charset=utf-8",
-        headers={"Cache-Control": feed_auth.cache_control(conn, settings, 86400)},
+        headers={"Cache-Control": feed_auth.cache_control(conn, feeds.for_episode(conn, episode_id), 86400)},
     )

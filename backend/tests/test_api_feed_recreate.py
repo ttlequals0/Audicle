@@ -4,7 +4,7 @@ from pathlib import Path
 
 from app.core import database
 from app.main import create_app
-from app.services import settings_store
+from app.services import feeds
 from fastapi.testclient import TestClient
 
 
@@ -41,7 +41,8 @@ def test_recreate_persists_epoch_and_guid(env: Path) -> None:
 
     conn = database.connect(database.db_path(env))
     try:
-        assert settings_store.get_feed_guid_epoch(conn) == 1
-        assert settings_store.get(conn, settings_store.PODCAST_GUID_KEY) == body["podcast_guid"]
+        default = feeds.get_default(conn)
+        assert default.guid_epoch == 1
+        assert default.podcast_guid == body["podcast_guid"]
     finally:
         conn.close()

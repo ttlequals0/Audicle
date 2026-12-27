@@ -9,7 +9,7 @@ import pytest
 from app.config import get_settings
 from app.core import database
 from app.main import create_app
-from app.services import episodes, feed, settings_store
+from app.services import episodes, feed, feeds
 from fastapi.testclient import TestClient
 
 _PODCAST_NS = "https://podcastindex.org/namespace/1.0"
@@ -80,15 +80,15 @@ def test_feed_projection_renders_same_xml_as_full_rows(env: Path) -> None:
     _seed(env)
     with database.connection(env) as conn:
         settings = get_settings()
-        guid = settings_store.get_or_init_podcast_guid(conn, settings.BASE_URL)
+        default = feeds.get_default(conn)
         kwargs = {
             "settings": settings,
-            "podcast_guid": guid,
+            "podcast_guid": default.podcast_guid,
             "last_build": parsedate_to_datetime("Thu, 28 May 2026 18:00:00 GMT"),
-            "feed_guid_epoch": settings_store.get_feed_guid_epoch(conn),
+            "feed_guid_epoch": default.guid_epoch,
         }
         full = feed.render(episodes.list_published(conn), **kwargs)
-        projected = feed.render(episodes.list_for_feed(conn), **kwargs)
+        projected = feed.render(episodes.list_for_feed(conn, default.id), **kwargs)
     assert projected == full
 
 
@@ -112,7 +112,7 @@ def test_head_and_conditional_requests_skip_episode_projection(
     with _client(env) as client:
         first = client.get("/rss/test_feed.xml")
 
-        def _unexpected(_conn):
+        def _unexpected(_conn, _feed_id):
             raise AssertionError("episode projection should not be loaded")
 
         monkeypatch.setattr(episodes, "list_for_feed", _unexpected)
@@ -198,7 +198,7 @@ def test_environment_feed_change_invalidates_after_restart(env: Path, monkeypatc
     _seed(env)
     with _client(env) as client:
         first = client.get("/rss/test_feed.xml")
-    monkeypatch.setenv("FEED_DESCRIPTION", "Changed through the environment")
+    monkeypatch.setenv("BASE_URL", "https://changed.example.test")
     get_settings.cache_clear()
     with _client(env) as client:
         refreshed = client.get(

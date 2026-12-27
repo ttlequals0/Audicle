@@ -184,11 +184,11 @@ async def delete_book(
 ) -> Response:
     _get_or_404(conn, book_id)
     with database.upload_staging_lock(settings.DATA_DIR, book_id):
-        _get_or_404(conn, book_id)
+        book = _get_or_404(conn, book_id)
         if books.has_in_flight(conn, book_id):
             raise HTTPException(status_code=409, detail="a chapter of this book is processing")
         published = books.has_published_chapter(conn, book_id)
         books.delete_book(conn, settings, book_id)
         if published:
-            feed_revision.bump(conn)
+            feed_revision.bump(conn, book.feed_id)
     return Response(status_code=204)

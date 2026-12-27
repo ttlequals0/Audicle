@@ -11,7 +11,7 @@ from app.config import get_settings
 from app.core import database
 from app.core.paths import media_dir
 from app.main import create_app
-from app.services import auth, episodes, feed_auth, runtime_settings
+from app.services import auth, episodes, feed_auth, feeds, runtime_settings
 from fastapi.testclient import TestClient
 
 _KEY = "a" * 64  # a valid 64-hex key
@@ -339,11 +339,10 @@ def test_effective_auth_reads_env_default_and_override(env: Path) -> None:
     database.run_migrations(env)
     conn = database.connect(database.db_path(env))
     try:
-        settings = get_settings()
         # No stored rows: env/code defaults (disabled, no key).
-        assert feed_auth.effective_auth(conn, settings) == (False, None)
+        assert feed_auth.effective_auth(conn, feeds.get_default(conn)) == (False, None)
         runtime_settings.set_value(conn, "FEED_AUTH_KEY", _KEY)
         runtime_settings.set_value(conn, "FEED_AUTH_ENABLED", True)
-        assert feed_auth.effective_auth(conn, settings) == (True, _KEY)
+        assert feed_auth.effective_auth(conn, feeds.get_default(conn)) == (True, _KEY)
     finally:
         conn.close()

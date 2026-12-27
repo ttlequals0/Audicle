@@ -1,6 +1,6 @@
 """``POST /api/v1/feed/recreate`` -- rotate the feed + episode GUIDs.
 
-API-only (deliberately not surfaced in the UI). Requires an explicit
+Acts on the default feed. API-only (deliberately not surfaced in the UI). Requires an explicit
 ``confirm=true`` query parameter, mirroring ``/purge``: rotating the channel
 ``podcast:guid`` signals aggregators this is a new feed, and salting every
 episode ``<guid>`` makes podcast apps re-download all episodes. Intended for
@@ -18,7 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.api.deps import get_conn
 from app.config import Settings, get_settings
-from app.services import feed_revision, settings_store
+from app.services import feed_revision, feeds
 
 router = APIRouter(tags=["maintenance"])
 
@@ -49,8 +49,9 @@ async def post_feed_recreate(
         )
     conn.execute("BEGIN IMMEDIATE")
     try:
-        guid, epoch = settings_store.rotate_feed_guids(conn, settings.BASE_URL, commit=False)
-        feed_revision.bump(conn)
+        default = feeds.get_default(conn)
+        guid, epoch = feeds.rotate_guids(conn, default, settings.BASE_URL)
+        feed_revision.bump(conn, default.id)
         conn.commit()
     except Exception:
         conn.rollback()

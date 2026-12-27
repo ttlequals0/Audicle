@@ -244,7 +244,8 @@ async def delete_episode(
             )
             if deleted.rowcount != 1:
                 raise HTTPException(status_code=409, detail="episode changed during deletion")
-            feed_revision.bump(conn)
+            if episode.feed_id:
+                feed_revision.bump(conn, episode.feed_id)
             conn.execute("COMMIT")
         except Exception:
             if conn.in_transaction:

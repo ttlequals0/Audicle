@@ -21,7 +21,7 @@ from app.api.access_log import safe_path
 from app.config import Settings, get_settings
 from app.core import database
 from app.core.net import normalize_ip, parse_ip
-from app.services import auth, csrf, feed_auth, runtime_settings, voices
+from app.services import auth, csrf, feed_auth, feeds, runtime_settings, voices
 
 logger = logging.getLogger("app.api.deps")
 
@@ -119,21 +119,46 @@ def get_effective_settings(
     return getattr(request.state, "effective_settings", None) or runtime_settings.overlay(settings)
 
 
+def _guard_auth(conn: sqlite3.Connection, request: Request) -> list[tuple[bool, str | None]]:
+    """``(enabled, key)`` of every feed whose key can open the requested URL.
+
+    A known slug or episode names exactly one feed. An unknown slug or episode,
+    and the shared ``default`` cover, may match any feed, so they take every
+    feed's key (and need none when no feed has auth on): an unauthenticated
+    caller cannot tell a missing id from a protected one.
+    """
+
+    feed = None
+    feed_slug = request.path_params.get("slug")
+    if feed_slug is not None:
+        feed = feeds.get_by_slug(conn, feed_slug)
+    else:
+        episode_id, _ = feed_auth.split_cover_token(request.path_params.get("episode_id"))
+        episode_id, _ = feed_auth.split_cover_generation(episode_id)
+        if episode_id:
+            row = conn.execute(
+                "SELECT feed_id FROM episodes WHERE id = ?", (episode_id,)
+            ).fetchone()
+            feed = feeds.get(conn, row["feed_id"]) if row and row["feed_id"] else None
+    candidates = [feed] if feed is not None else feeds.list_feeds(conn)
+    return [feed_auth.effective_auth(conn, candidate) for candidate in candidates]
+
+
 def require_feed_key(
     request: Request,
     conn: Annotated[sqlite3.Connection, Depends(get_conn)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> None:
-    """Gate the public feed/media surface on the global feed key.
+    """Gate the public feed/media surface on the requested feed's key.
 
-    No-op while ``FEED_AUTH_ENABLED`` is off; when on, 401 unless the request
-    carries the active key. The key comes from ``?key=`` (RSS, mp3, vtt, txt)
-    or, for cover art, the ``<episode_id>-<key>`` path token. Fails closed if
-    enabled with no stored key. Reads only the two feed-auth rows off the
-    request connection (``feed_auth.effective_auth``) -- no full overlay on the
-    hot media path -- per request, so a rotation applies with no restart. HEAD
-    is covered (Starlette serves it through the GET view). Router-level on the
-    rss + media routers only; the admin API, /health, and the SPA are not gated.
+    No-op while the feed's auth is off; when on, 401 unless the request carries
+    that feed's key (another feed's key is refused). The key comes from ``?key=``
+    (RSS, mp3, vtt, txt) or, for cover art, the ``<episode_id>-<key>`` path
+    token. Fails closed if enabled with no stored key. Reads only feed rows off
+    the request connection -- no full overlay on the hot media path -- per
+    request, so a rotation applies with no restart. HEAD is covered (Starlette
+    serves it through the GET view). Router-level on the rss + media routers
+    only; the admin API, /health, and the SPA are not gated.
 
     An authenticated admin is exempt: the Feed/Settings UI links to ``/media/...``
     relatively, so the browser sends the session cookie, and the logged-in operator
@@ -141,14 +166,14 @@ def require_feed_key(
     own dashboard. Public podcast clients have no session and still need the key.
     """
 
-    enabled, expected = feed_auth.effective_auth(conn, settings)
-    if not enabled:
+    protected = [key for enabled, key in _guard_auth(conn, request) if enabled]
+    if not protected:
         return
     if auth.session_is_current(conn, request.session.get(SESSION_KEY_USER)):
         return
     _, cover_key = feed_auth.split_cover_token(request.path_params.get("episode_id"))
     supplied = request.query_params.get("key") or cover_key
-    if not feed_auth.verify(supplied, expected):
+    if not any(feed_auth.verify(supplied, key) for key in protected):
         logger.warning(
             "feed key rejected: %s %s [%s]",
             request.method,
