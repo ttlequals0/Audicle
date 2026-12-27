@@ -40,7 +40,11 @@ def settings_db(settings: Settings) -> SettingsDb:
 
 def culvert_state(settings: Settings, db: SettingsDb, *, identity_when_off: bool = False) -> CulvertState:
     """Read CULVERT_ENABLED and CULVERT_SERVER_URL from the runtime-settings overlay, plus the identity."""
-    effective = runtime_settings.overlay(settings)
+    return culvert_state_from(runtime_settings.overlay(settings), db, identity_when_off=identity_when_off)
+
+
+def culvert_state_from(effective: Settings, db: SettingsDb, *, identity_when_off: bool = False) -> CulvertState:
+    """The same state from an overlay the caller already holds."""
     enabled = bool(effective.CULVERT_ENABLED)
     url = effective.CULVERT_SERVER_URL
     identity = load_identity(db) if (enabled or identity_when_off) else None

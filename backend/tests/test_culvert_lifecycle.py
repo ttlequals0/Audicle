@@ -390,3 +390,29 @@ async def test_a_worker_with_culvert_off_runs_only_the_idle_poller(env, monkeypa
     wait_for(lambda: not any(t.name == 'culvert-lifecycle' for t in threading.enumerate()), what='the thread to end')
     extra = {t.name for t in threading.enumerate()} - before
     assert not any(name.startswith('culvert') for name in extra), extra
+
+
+def test_a_disabled_service_idles_and_wakes_when_turned_on(env, db):
+    service = service_for(db)
+    assert service.tick() == lifecycle.DISABLED_POLL_SECONDS
+    reads = []
+    original = service._reconcile
+    service._reconcile = lambda: (reads.append(1), original())[1]
+    assert service.tick() == lifecycle.DISABLED_POLL_SECONDS and reads == []
+    set_runtime(env, 'CULVERT_ENABLED', True)
+    service._factory = RotatingClient
+    try:
+        assert service.tick() == lifecycle.POLL_SECONDS and reads == [1]
+    finally:
+        service.stop()
+
+
+def test_the_slug_table_is_reused_until_the_next_tick(env, db):
+    service = service_for(db)
+    first = service._slugs()
+    with database.connection(env) as conn:
+        conn.execute("UPDATE feeds SET slug = 'renamed' WHERE is_default = 1")
+        conn.commit()
+    assert service._slugs() == first
+    service.tick()
+    assert service._slugs() == ['renamed']

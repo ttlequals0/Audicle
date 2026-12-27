@@ -7,6 +7,7 @@ import contextlib
 import functools
 import logging
 import threading
+import time
 
 from starlette.types import ASGIApp
 
@@ -20,11 +21,13 @@ from app.culvert.relay_app import create_relay_app
 from app.culvert.state import culvert_state, settings_db
 from app.culvert.status import CulvertStatus, State
 from app.culvert.urls import remote_base
-from app.services import feeds
+from app.services import feeds, runtime_settings
 
 logger = logging.getLogger("app.culvert")
 
 POLL_SECONDS = 5
+DISABLED_POLL_SECONDS = 30
+SLUG_TTL_SECONDS = 5.0
 LOOP_STOP_SECONDS = 5.0
 
 STATUS = CulvertStatus()
@@ -58,6 +61,8 @@ class CulvertService:
         self._rotation_thread = None
         self._loop = None
         self._loop_thread = None
+        self._idle = False
+        self._slug_cache: tuple[float, list[str]] | None = None
 
     def reconcile(self) -> bool:
         """Follow the settings; False once stopped."""
@@ -67,13 +72,30 @@ class CulvertService:
             self._reconcile()
             return True
 
-    def tick(self) -> None:
-        """One iteration: follow the settings, publish the status, serve rotation and reconnect requests."""
+    def tick(self) -> float:
+        """One iteration: follow the settings, publish the status, serve rotation and reconnect requests.
+
+        Returns the seconds to wait before the next one. While Culvert is off and has
+        reported that, an iteration reads only the switch and the reconnect request.
+        """
+        if self._idle and not self._wanted():
+            return DISABLED_POLL_SECONDS
+        self._slug_cache = None
         self.reconcile()
-        self._publisher.publish(self._status.snapshot(), self._fingerprint)
+        snapshot = self._status.snapshot()
+        self._publisher.publish(snapshot, self._fingerprint)
         self._serve_rotation_request(self._db.get_setting(store.ROTATE_SETTING))
         if self._db.get_setting(store.RECONNECT_SETTING) and store.claim_reconnect(self._db):
             self.reconnect_now()
+        self._idle = self._client is None and snapshot.state is State.DISABLED
+        return DISABLED_POLL_SECONDS if self._idle else POLL_SECONDS
+
+    def _wanted(self) -> bool:
+        """True when Culvert is switched on or someone asked for a reconnect."""
+        return bool(
+            runtime_settings.overlay(self._settings).CULVERT_ENABLED
+            or self._db.get_setting(store.RECONNECT_SETTING)
+        )
 
     def reconnect_now(self) -> None:
         """Wake the current client out of its backoff; nothing when none is running."""
@@ -146,8 +168,14 @@ class CulvertService:
             self._start_client(state.server_url, result.identity)
 
     def _slugs(self) -> list[str]:
+        """Feed slugs for the hash lookup; kept a few seconds so a feed fetch costs no query."""
+        cached = self._slug_cache
+        if cached is not None and time.monotonic() < cached[0]:
+            return cached[1]
         with database.connection(self._settings.DATA_DIR) as conn:
-            return [feed.slug for feed in feeds.list_feeds(conn)]
+            slugs = [feed.slug for feed in feeds.list_feeds(conn)]
+        self._slug_cache = (time.monotonic() + SLUG_TTL_SECONDS, slugs)
+        return slugs
 
     def _start_client(self, url, identity) -> None:
         self._stop_client()
@@ -233,11 +261,12 @@ def culvert_loop(settings: Settings, shutdown_event: threading.Event, service: C
         except Exception:
             logger.exception("Culvert status history restore failed")
         while not shutdown_event.is_set():
+            wait = POLL_SECONDS
             try:
-                service.tick()
+                wait = service.tick() or POLL_SECONDS
             except Exception:
                 logger.exception("Culvert lifecycle iteration failed")
-            shutdown_event.wait(POLL_SECONDS)
+            shutdown_event.wait(wait)
         service.stop()
     except Exception:
         logger.exception("Culvert lifecycle stopped")

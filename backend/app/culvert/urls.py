@@ -34,11 +34,7 @@ def valid_server_url(value: object) -> bool:
 
 def valid_setting_url(value: object) -> bool:
     """The CULVERT_SERVER_URL setting: https with a host and no path beyond a trailing slash."""
-    return (
-        valid_server_url(value)
-        and urlsplit(value).scheme == "https"
-        and urlsplit(value).path in ("", "/")
-    )
+    return valid_server_url(value) and (parts := urlsplit(value)).scheme == "https" and parts.path in ("", "/")
 
 
 class RemoteAddress(NamedTuple):
