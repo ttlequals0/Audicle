@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import logging
 import os
 from functools import lru_cache
 from pathlib import Path
@@ -16,6 +17,9 @@ from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.culvert.urls import valid_setting_url
+
+logger = logging.getLogger("app.config")
+_culvert_url_warned = False
 
 # Hosts that ship with the "render" Site-override strategy (the headful render
 # sidecar that clicks expand-to-read gates). This is the single place to maintain
@@ -572,12 +576,19 @@ class Settings(BaseSettings):
                     self.UPLOAD_MAX_MB = max(1, int(legacy) // (1024 * 1024))
         return self
 
-    @field_validator("CULVERT_SERVER_URL")
-    @classmethod
-    def _check_culvert_server_url(cls, value: str) -> str:
-        if not valid_setting_url(value):
-            raise ValueError("CULVERT_SERVER_URL must be an https URL with a host and no path")
-        return value
+    @model_validator(mode="after")
+    def _check_culvert_server_url(self) -> Settings:
+        """A bad relay URL stops the app only while Culvert is on; off, it is warned about once."""
+        global _culvert_url_warned
+        if valid_setting_url(self.CULVERT_SERVER_URL):
+            return self
+        message = "CULVERT_SERVER_URL must be an https URL with a host and no path"
+        if self.CULVERT_ENABLED:
+            raise ValueError(message)
+        if not _culvert_url_warned:
+            _culvert_url_warned = True
+            logger.warning("%s; Culvert is off, so the value is ignored", message)
+        return self
 
     @field_validator("TTS_API_EXTRA_BODY")
     @classmethod

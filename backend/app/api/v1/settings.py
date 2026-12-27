@@ -200,13 +200,6 @@ async def put_settings_overrides(
             status_code=400,
             detail=f"{culvert_keys} are managed via /api/v1/culvert, not the settings form",
         )
-    if "FEED_AUTH_ENABLED" in payload:
-        value = payload["FEED_AUTH_ENABLED"]
-        feeds.ensure_auth_change_allowed(
-            conn,
-            None if value is None else runtime_settings._field_value("FEED_AUTH_ENABLED", value),
-            is_default=True,
-        )
     managed = sorted(_ENDPOINT_MANAGED_KEYS.intersection(payload))
     if managed:
         raise HTTPException(

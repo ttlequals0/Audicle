@@ -68,14 +68,12 @@ def render(
     feed_guid_epoch: int = 0,
     feed_auth_key: str | None = None,
     season_names: dict[int, str] | None = None,
-    base_url: str | None = None,
     self_slug: str | None = None,
 ) -> bytes:
     """Render the full RSS document (channel + items + PC2 tags) as bytes.
 
-    ``base_url`` replaces ``settings.BASE_URL`` for every link built here (a
-    relayed request renders on the relay's address) and ``self_slug`` replaces
-    the slug in the self link; GUIDs never depend on either.
+    ``self_slug`` replaces the slug in the self link (a relayed request names the
+    feed by its slug hash); the caller passes the relay address as ``BASE_URL``.
 
     ``last_build`` is the timestamp the operator wants to advertise as
     ``<lastBuildDate>``; the caller derives it from the newest episode's
@@ -86,7 +84,6 @@ def render(
     the RSS guid -- media/transcript URLs keep the bare episode id (real files).
     """
 
-    base_url = base_url or settings.BASE_URL
     fg = FeedGenerator()
     fg.load_extension("podcast")  # iTunes namespace shortcut
 
@@ -114,13 +111,13 @@ def render(
     # feed URL itself, which is the conventional rendering for podcast
     # players.
     # The self-link is the URL the client re-fetches, so it carries the key too.
-    self_url = (
-        f"{base_url.rstrip('/')}/rss/{self_slug}.xml"
+    self_link = (
+        _append_key(f"{settings.BASE_URL.rstrip('/')}/rss/{self_slug}.xml", feed_auth_key)
         if self_slug
-        else slug.feed_url(base_url, settings.FEED_TITLE)
+        else self_feed_url(settings, feed_auth_key)
     )
-    fg.link(href=_append_key(self_url, feed_auth_key), rel="self")
-    fg.link(href=base_url, rel="alternate")
+    fg.link(href=self_link, rel="self")
+    fg.link(href=settings.BASE_URL, rel="alternate")
     # Channel artwork precedence: operator FEED_ARTWORK_URL when set, then the
     # branded DEFAULT_ARTWORK_URL (raw-GitHub .jpg), then the server-local
     # /media/default.jpg seed as a final non-empty backstop. Both URL fields are
@@ -133,11 +130,11 @@ def render(
     artwork_url = _raw_github_url(
         settings.FEED_ARTWORK_URL
         or settings.DEFAULT_ARTWORK_URL
-        or _media_url(base_url, "default", "jpg", key=feed_auth_key)
+        or _media_url(settings.BASE_URL, "default", "jpg", key=feed_auth_key)
     )
     # Artwork URLs stay extension-clean (no ?v=): Apple requires the cover URL to
     # end in .jpg/.png, and apps that validate this drop a query-string URL.
-    fg.image(url=artwork_url, title=title, link=base_url)
+    fg.image(url=artwork_url, title=title, link=settings.BASE_URL)
     fg.podcast.itunes_image(artwork_url)
     fg.lastBuildDate(last_build)
     if settings.FEED_AUTHOR:
@@ -185,7 +182,7 @@ def render(
         item.podcast.itunes_summary(_episode_summary(ep))
         item.pubDate(_parse_iso(ep.pub_date) or last_build)
         if ep.audio_path:
-            audio_url = _media_url(base_url, ep.id, "mp3", audio_bust, key=feed_auth_key)
+            audio_url = _media_url(settings.BASE_URL, ep.id, "mp3", audio_bust, key=feed_auth_key)
             item.enclosure(
                 url=audio_url,
                 length=str(audio_size(ep) or 0),
@@ -199,7 +196,7 @@ def render(
         # png or jpg", crashing the whole feed render with a 500. The URL is
         # extension-clean (no ?v=) so Apple/podcast apps accept the cover.
         item.podcast.itunes_image(
-            _media_url(base_url, ep.id, "jpg", representation_bust, key=feed_auth_key)
+            _media_url(settings.BASE_URL, ep.id, "jpg", representation_bust, key=feed_auth_key)
             if ep.artwork_path
             else artwork_url
         )
@@ -216,7 +213,6 @@ def render(
         settings=settings,
         feed_auth_key=feed_auth_key,
         season_names=season_names,
-        base_url=base_url,
     )
 
 
@@ -287,7 +283,6 @@ def _inject_pc2_tags(
     podcast_guid: str,
     episodes: list[Episode],
     settings: Settings,
-    base_url: str,
     feed_auth_key: str | None = None,
     season_names: dict[int, str] | None = None,
 ) -> bytes:
@@ -363,7 +358,7 @@ def _inject_pc2_tags(
             episode_el.text = str(ep.episode_number)
         if ep.chapters_json:
             chapters_url = _media_url(
-                base_url,
+                settings.BASE_URL,
                 ep.id,
                 "chapters.json",
                 ep.generation_token or _cache_bust(ep.updated_at),
@@ -377,7 +372,7 @@ def _inject_pc2_tags(
         if not ep.transcript_vtt:
             continue
         transcript_url = _media_url(
-            base_url,
+            settings.BASE_URL,
             ep.id,
             "vtt",
             ep.generation_token or _cache_bust(ep.updated_at),

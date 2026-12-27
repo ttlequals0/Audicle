@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 import sqlite3
 from typing import Annotated, Any
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict
@@ -26,6 +27,8 @@ from app.services import feeds, runtime_settings
 logger = logging.getLogger("app.api.culvert")
 
 router = APIRouter(tags=["culvert"])
+
+_DEFAULT_PORTS = {"https": 443, "http": 80}
 
 _IDENTITY_MESSAGES = {
     identity.IdentityState.PARTIAL: (
@@ -74,8 +77,14 @@ def _view(settings: Settings, conn: sqlite3.Connection) -> CulvertOut:
     )
 
 
+def _server_key(url: str) -> tuple[str, str, int | None]:
+    parts = urlsplit(url)
+    scheme = parts.scheme.lower()
+    return scheme, (parts.hostname or "").lower(), parts.port or _DEFAULT_PORTS.get(scheme)
+
+
 def _same_server(a: str, b: str) -> bool:
-    return a.rstrip("/") == b.rstrip("/")
+    return _server_key(a) == _server_key(b)
 
 
 @router.get("/culvert", response_model=CulvertOut, summary="Culvert state and status")
@@ -102,35 +111,29 @@ async def put_culvert(
     server_url = current.server_url if body.server_url is None else body.server_url
     moved = not _same_server(server_url, current.server_url)
 
-    # The identity lives in its own connection, so settle it before the write below.
-    if moved and identity.identity_exists(db):
-        if body.confirm is not True:
-            raise HTTPException(
-                status_code=409,
-                detail=(
-                    "A different relay server needs a new address, so every remote URL "
-                    "changes and listeners must re-subscribe. Send confirm: true to continue."
-                ),
-            )
-        identity.reset_identity(db)
-    if enabled:
-        result = identity.ensure_identity(db)
-        if result.state is not identity.IdentityState.OK:
-            raise HTTPException(status_code=409, detail=_IDENTITY_MESSAGES[result.state])
-
-    conn.execute("BEGIN IMMEDIATE")
-    try:
+    # One transaction: a failed settings write must not leave the address rotated.
+    with db.settings_transaction() as txn:
+        if moved and identity.identity_exists(db):
+            if body.confirm is not True:
+                raise HTTPException(
+                    status_code=409,
+                    detail=(
+                        "A different relay server needs a new address, so every remote URL "
+                        "changes and listeners must re-subscribe. Send confirm: true to continue."
+                    ),
+                )
+            identity.reset_identity(db)
+        if enabled:
+            result = identity.ensure_identity(db)
+            if result.state is not identity.IdentityState.OK:
+                raise HTTPException(status_code=409, detail=_IDENTITY_MESSAGES[result.state])
         runtime_settings.apply(
-            conn,
+            txn,
             {"CULVERT_ENABLED": enabled, **({"CULVERT_SERVER_URL": server_url} if moved else {})},
             manage_transaction=False,
         )
         if enabled:
-            feeds.apply_culvert_auth_rule(conn)
-        conn.commit()
-    except Exception:
-        conn.rollback()
-        raise
+            feeds.apply_culvert_auth_rule(txn)
     if enabled or moved or current.enabled:
         status.request_reconnect(db)
     logger.info("culvert updated", extra={"enabled": enabled, "relay_moved": moved})

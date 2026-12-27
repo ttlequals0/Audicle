@@ -252,6 +252,39 @@ def test_a_slow_consumer_never_buffers_more_than_the_queue_bound(loop):
     assert len(b''.join(response)) == 600 and app.finished.is_set()
 
 
+def test_many_slow_consumers_do_not_block_a_small_request(loop):
+    slow = [custom(loop, CustomApp(chunks=1000)) for _ in range(40)]
+    done = threading.Event()
+    result = []
+    threading.Thread(target=lambda: (result.append(b''.join(custom(loop, CustomApp(chunks=2)))), done.set()),
+                     daemon=True).start()
+    assert done.wait(5) and result == [b'xxxxxxxxxxxxxxxxxxxx']
+    for response in slow:
+        response.close()
+
+
+def test_a_reader_waiting_for_data_is_released_when_the_loop_stops():
+    holder = Loop()
+
+    class Idle:
+        async def __call__(self, scope, receive, send):
+            await send({'type': 'http.response.start', 'status': 200, 'headers': []})
+            await asyncio.sleep(30)
+
+    response = custom(holder.loop, Idle())
+    done = threading.Event()
+    threading.Thread(target=lambda: (list(response), done.set()), daemon=True).start()
+    asyncio.run_coroutine_threadsafe(_cancel_all(), holder.loop).result(5)
+    assert done.wait(5)
+    holder.stop()
+
+
+async def _cancel_all():
+    for task in asyncio.all_tasks():
+        if task is not asyncio.current_task():
+            task.cancel()
+
+
 def test_response_headers_are_filtered_to_the_allowlist(loop):
     app = CustomApp(headers=[(b'ETag', b'"v1"'), (b'Set-Cookie', b'sid=1'), (b'X-Internal', b'1'),
                              (b'Cache-Control', b'no-store'), (b'Server', b'uvicorn')])

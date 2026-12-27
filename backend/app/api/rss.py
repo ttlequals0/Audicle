@@ -25,6 +25,7 @@ from email.utils import format_datetime, parsedate_to_datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
+from starlette.concurrency import run_in_threadpool
 
 from app.api.deps import FeedScope, enforce_feed_key, get_conn
 from app.config import Settings, get_settings
@@ -42,7 +43,7 @@ logger = logging.getLogger("app.api.rss")
 
 # No router-level key guard: the handler enforces the key against its own snapshot.
 router = APIRouter(prefix="/rss", tags=["rss"])
-_rendered_feeds: OrderedDict[tuple[str, str, int, str, str, str, str], bytes] = OrderedDict()
+_rendered_feeds: OrderedDict[tuple[str, str, int, str, str, str], bytes] = OrderedDict()
 _RENDERED_FEED_CACHE_SIZE = 8
 _RENDERED_FEED_CACHE_BYTES = 16 * 1024 * 1024
 
@@ -112,7 +113,6 @@ async def get_rss(
         identity.modified_at.isoformat(),
         identity.settings_fingerprint,
         culvert_base or "",
-        self_slug or "",
     )
     body = _rendered_feeds.get(cache_key)
     if body is None:
@@ -120,15 +120,19 @@ async def get_rss(
         rows = episodes.list_for_feed(conn, feed_row.id)
         season_names = {b.season_number: b.title for b in books.list_books(conn)}
         render_started = time.perf_counter()
-        body = feed.render(
+        render_settings = (
+            settings.model_copy(update={"BASE_URL": culvert_base}) if culvert_base else settings
+        )
+        # Off the event loop: the render is CPU work that would stall other relayed streams.
+        body = await run_in_threadpool(
+            feed.render,
             rows,
-            settings=settings,
+            settings=render_settings,
             podcast_guid=guid,
             last_build=last_build,
             feed_guid_epoch=guid_epoch,
             feed_auth_key=key,
             season_names=season_names,
-            base_url=culvert_base,
             self_slug=self_slug,
         )
         rendered_at = time.perf_counter()

@@ -9,7 +9,7 @@ from app.culvert import identity, status
 from app.culvert.slug import slug_hash
 from app.culvert.state import settings_db
 from app.main import create_app
-from app.services import auth, feeds
+from app.services import auth, feeds, runtime_settings
 from fastapi.testclient import TestClient
 
 API = "/api/v1"
@@ -156,6 +156,8 @@ def test_auth_cannot_be_turned_off_while_culvert_is_on(env: Path) -> None:
         _enable(client)
 
         refused = _turn_off_paths(client, feed["id"], default_id)
+        # the generic settings route never writes the auth keys at all
+        assert refused.pop("settings") == 400
         assert refused == dict.fromkeys(refused, 409)
         detail = client.put(f"{API}/feeds/{feed['id']}/auth", json={"enabled": False}).json()
         assert "Culvert" in detail["error"]
@@ -373,4 +375,30 @@ def test_server_url_change_needs_no_confirm_without_identity_or_for_same_url(env
         before = _ident()
         same = client.put(CULVERT, json={"server_url": "https://relay.example.test/"})
         assert same.status_code == 200
+        assert _ident() == before
+
+
+@pytest.mark.parametrize(
+    "variant", ["https://RELAY.example.test", "https://relay.example.test:443", "https://relay.example.test/"]
+)
+def test_a_case_or_default_port_difference_is_not_a_move(env: Path, variant: str) -> None:
+    with _client(env) as client:
+        client.put(CULVERT, json={"server_url": "https://relay.example.test"})
+        _enable(client)
+        before = _ident()
+        same = client.put(CULVERT, json={"server_url": variant})
+        assert same.status_code == 200 and _ident() == before
+
+
+def test_a_failed_settings_write_leaves_the_address_unchanged(env: Path, monkeypatch) -> None:
+    with _client(env) as client:
+        _enable(client)
+        before = _ident()
+
+        def boom(*args, **kwargs):
+            raise RuntimeError("write failed")
+
+        monkeypatch.setattr(runtime_settings, "apply", boom)
+        with pytest.raises(RuntimeError):
+            client.put(CULVERT, json={"server_url": "https://relay.example.test", "confirm": True})
         assert _ident() == before
