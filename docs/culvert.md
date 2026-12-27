@@ -16,7 +16,7 @@ With Culvert off, Audicle behaves as before and `remote_feed_url` is empty.
 
 1. Open Settings > Services > Culvert.
 2. Read the notice, then choose Turn on Culvert.
-3. Wait for the status to read Connected. The public address appears below the status.
+3. Wait for the status to read Connected. The worker notices the switch within 30 seconds. The public address appears below the status.
 4. In Settings > Publishing > Feeds, or on the Feed page, each feed now has a Local and a Remote URL, each with Copy and QR.
 
 Give podcast apps the Remote URL when they live outside your network. Keep using the Local URL inside it.
