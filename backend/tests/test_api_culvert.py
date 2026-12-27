@@ -448,7 +448,7 @@ def test_a_case_only_change_is_stored_without_reset_or_confirm(env: Path) -> Non
 def test_the_backstop_rolls_back_a_state_the_app_cannot_load(
     env: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from app.api.v1 import culvert as culvert_api
+    from app.culvert import control as culvert_api
 
     with _bad_env_client(env, monkeypatch) as client:
         monkeypatch.setattr(culvert_api, "valid_setting_url", lambda value: True)
@@ -487,7 +487,7 @@ def test_the_backstop_names_an_unrelated_failing_setting(
 def test_the_backstop_reports_the_server_url_when_that_is_what_fails(
     env: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from app.api.v1 import culvert as culvert_api
+    from app.culvert import control as culvert_api
 
     with _bad_env_client(env, monkeypatch) as client:
         monkeypatch.setattr(culvert_api, "valid_setting_url", lambda value: True)

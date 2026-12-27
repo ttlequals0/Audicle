@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 from app.config import get_settings
 from app.core import database
+from app.culvert import control
 from app.main import create_app
 from app.services import auth, feeds, runtime_settings, setup, setup_token, voices
 from fastapi.testclient import TestClient
@@ -195,7 +196,7 @@ def test_feed_step_follows_the_default_feed(open_env: Path) -> None:
 def test_feed_access_choice(open_env: Path) -> None:
     with _client() as client:
         assert client.get(STATE).json()["steps"]["feed_access"] is False
-        for choice in ("own_address", "local_only"):
+        for choice in ("culvert", "own_address", "local_only"):
             res = client.put("/api/v1/setup/feed-access", json={"choice": choice})
             assert res.status_code == 200
             assert res.json()["steps"]["feed_access"] is True
@@ -205,39 +206,48 @@ def test_feed_access_choice(open_env: Path) -> None:
         ).fetchone()["value"] == "local_only"
 
 
-def test_feed_access_culvert_needs_culvert_on(open_env: Path) -> None:
+def test_culvert_choice_turns_culvert_on(open_env: Path) -> None:
     with _client() as client:
-        res = client.put("/api/v1/setup/feed-access", json={"choice": "culvert"})
-        assert res.status_code == 409
-        assert res.json()["error"] == "Turn Culvert on before choosing it for feed access"
-        assert client.get(STATE).json()["steps"]["feed_access"] is False
-        assert client.put("/api/v1/culvert", json={"enabled": True}).status_code == 200
         res = client.put("/api/v1/setup/feed-access", json={"choice": "culvert"})
         assert res.status_code == 200
         assert res.json()["steps"]["feed_access"] is True
+        assert client.get("/api/v1/culvert").json()["enabled"] is True
 
 
 def test_other_choice_turns_culvert_off(open_env: Path) -> None:
     with _client() as client:
         assert client.put("/api/v1/culvert", json={"enabled": True}).status_code == 200
-        res = client.put("/api/v1/setup/feed-access", json={"choice": "local_only"})
-        assert res.status_code == 200
+        assert client.put("/api/v1/setup/feed-access", json={"choice": "local_only"}).status_code == 200
         assert client.get("/api/v1/culvert").json()["enabled"] is False
-    with database.connection(open_env) as conn:
-        assert conn.execute(
-            "SELECT value FROM settings WHERE key = ?", (setup.FEED_ACCESS_KEY,)
-        ).fetchone()["value"] == "local_only"
 
 
-def test_choice_not_stored_when_culvert_cannot_be_turned_off(open_env: Path, monkeypatch) -> None:
-    def boom(_settings) -> None:
-        raise RuntimeError("disable failed")
+def test_choice_not_stored_when_the_culvert_update_fails(open_env: Path, monkeypatch) -> None:
+    def boom(_settings, **_kw) -> bool:
+        raise RuntimeError("update failed")
 
-    monkeypatch.setattr("app.api.v1.setup.disable_culvert", boom)
+    monkeypatch.setattr(control, "update", boom)
     with _client() as client:
         with pytest.raises(RuntimeError):
             client.put("/api/v1/setup/feed-access", json={"choice": "local_only"})
         assert client.get(STATE).json()["steps"]["feed_access"] is False
+
+
+def test_culvert_choice_with_an_invalid_relay_url_stores_nothing(
+    open_env: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CULVERT_SERVER_URL", "http://relay.example.test/path")
+    get_settings.cache_clear()
+    with _client() as client:
+        res = client.put("/api/v1/setup/feed-access", json={"choice": "culvert"})
+        assert res.status_code == 400
+        assert "https URL" in res.json()["error"]
+        assert client.get(STATE).json()["steps"]["feed_access"] is False
+
+
+def test_update_to_off_while_off_changes_nothing(open_env: Path) -> None:
+    assert control.update(get_settings(), enabled=False) is False
+    with database.connection(open_env) as conn:
+        assert conn.execute("SELECT 1 FROM settings WHERE key = 'CULVERT_ENABLED'").fetchone() is None
 
 
 @pytest.mark.parametrize("body", [{"choice": "elsewhere"}, {"choice": ""}, {}, {"choice": "culvert", "x": 1}])
