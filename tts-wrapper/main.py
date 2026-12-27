@@ -98,9 +98,6 @@ _TORCH_VERSION = _pkg_version("torch")
 # torch call holds the lock forever and the wrapper stops serving anything.
 
 
-_VRAM_RESTART_MIN_CHUNKS = 20
-
-
 def _request_restart() -> None:
     """Ask uvicorn to shut down so the container restarts us.
 
@@ -426,7 +423,7 @@ def create_app(
     app.state.last_gpu_use = time.monotonic()
     app.state.intentionally_idle = False
     app.state.active_gpu_task = None
-    app.state.chunks_served = 0
+    app.state.vram_baseline_mb = None
     app.state.runtime_overrides = initial_runtime_overrides
 
     @app.get("/runtime-config")
@@ -679,7 +676,7 @@ def create_app(
                         **_vram(),
                     },
                 )
-                # BackgroundTasks do not run on HTTPException; restart from the loop.
+                # BackgroundTasks do not run on HTTPException; SIGTERM drains the 503, the delay is extra margin.
                 asyncio.get_running_loop().call_later(0.5, _request_restart)
                 raise HTTPException(
                     status_code=503,
@@ -783,15 +780,16 @@ def create_app(
         # Cleanup runs after the response is built but before it is returned, so
         # it never overlaps another chunk's inference.
         maybe_cleanup(cfg.memory_soft_limit_mb, getattr(engine, "torch_module", None))
-        request.app.state.chunks_served += 1
         vram_after = _vram()
-        # The 20-chunk floor stops a restart loop when another process holds the GPU.
+        used = vram_after.get("vram_used_mb")
+        if used is not None:
+            baseline = request.app.state.vram_baseline_mb
+            request.app.state.vram_baseline_mb = used if baseline is None else min(baseline, used)
         reason = (
             "tts_memory_restart"
             if over_hard_limit(cfg.memory_hard_limit_mb)
             else "tts_vram_restart"
-            if request.app.state.chunks_served >= _VRAM_RESTART_MIN_CHUNKS
-            and over_vram_limit(vram_after, cfg.vram_limit_percent)
+            if over_vram_limit(vram_after, cfg.vram_limit_percent, request.app.state.vram_baseline_mb)
             else None
         )
         if reason:
@@ -811,6 +809,7 @@ def create_app(
                     "hard_limit_mb": cfg.memory_hard_limit_mb,
                     **vram_after,
                     "vram_limit_percent": cfg.vram_limit_percent,
+                    "vram_baseline_mb": request.app.state.vram_baseline_mb,
                     "episode_id": body.episode_id,
                     "chunk_index": body.chunk_index,
                 },

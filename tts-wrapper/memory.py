@@ -32,6 +32,7 @@ logger = logging.getLogger("tts.memory")
 
 _PAGE_SIZE = os.sysconf("SC_PAGE_SIZE") if hasattr(os, "sysconf") else 4096
 _BYTES_PER_MB = 1024 * 1024
+_VRAM_GROWTH_MIN_FRACTION = 0.05
 
 # Resolved once. None when unavailable (non-glibc, e.g. musl), in which case the
 # trim step is skipped and the other two still run.
@@ -170,10 +171,13 @@ def vram_stats(torch_module: object | None) -> dict[str, int]:
         return {}
 
 
-def over_vram_limit(stats: dict[str, int], limit_percent: int) -> bool:
-    """True when device VRAM use is at or above ``limit_percent`` of the total.
-    Zero disables the check; missing stats never trigger it."""
+def over_vram_limit(stats: dict[str, int], limit_percent: int, baseline_mb: int | None) -> bool:
+    """True when VRAM use is at the limit and has grown 5% of the card past ``baseline_mb``.
 
-    if limit_percent <= 0 or stats.get("vram_total_mb", 0) <= 0:
+    Restart only when this process's run has grown VRAM use, so a GPU that is full from the start never loops."""
+
+    total = stats.get("vram_total_mb", 0)
+    if limit_percent <= 0 or total <= 0 or baseline_mb is None or "vram_used_mb" not in stats:
         return False
-    return stats["vram_used_mb"] * 100 >= stats["vram_total_mb"] * limit_percent
+    used = stats["vram_used_mb"]
+    return used * 100 >= total * limit_percent and used - baseline_mb >= total * _VRAM_GROWTH_MIN_FRACTION

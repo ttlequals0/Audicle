@@ -8,7 +8,7 @@ work lives under `[Unreleased]`.
 
 ### Added
 
-- `TTS_VRAM_LIMIT_PERCENT` (default 90, 0 turns it off). When GPU memory use is at or above this share of the card after a chunk, the wrapper restarts before the next chunk. The job waits for it and carries on. It is editable with the other wrapper memory limits in Settings.
+- `TTS_VRAM_LIMIT_PERCENT` (default 90, 0 turns it off). When GPU memory use is at or above this share of the card after a chunk, the wrapper restarts before the next chunk, but only when use has also grown by at least 5 percent of the card since the wrapper started. The job waits for it and carries on. It is editable with the other wrapper memory limits in Settings.
 - The wrapper's chunk log and `/health` now report GPU memory: allocated, reserved, used and total, in MB.
 
 ### Changed

@@ -66,7 +66,7 @@ _NUMBER_WORDS: dict[str, tuple[int, str]] = {
     **{w: (i, "teen") for i, w in enumerate(ONES) if i >= 10},
     **{w: (i * 10, "tens") for i, w in enumerate(TENS) if w},
 }
-_SCALE_VALUES = {w: 1000**i for i, w in enumerate(SCALES) if 1 <= i <= 3}
+_SCALE_VALUES = {w: 1000**i for i, w in enumerate(SCALES) if i >= 1}
 _ZEROS = {"zero", "oh"}
 # New word kind -> previous kinds that end the current number ("five six", "twenty ten").
 _FLUSH_AFTER = {
@@ -78,8 +78,9 @@ _FLUSH_AFTER = {
 _MIXED_SPLIT = re.compile(r"\d+\D*|\D{1,2}\d+")  # "58s", "v4"
 _DIGIT_SPLIT = re.compile(r"\d|\D+")
 
-# Spoken-form words that ASR writes as symbols ("$0.0093", "5%"); dropped next to a digit.
-_NUMBER_FILLER = {"point", "dollar", "dollars", "percent", "cents"}
+# Spoken-form words that ASR writes as symbols ("$0.0093", "5%"): "point" between
+# digits, the unit words right after a digit.
+_UNIT_FILLER = {"dollar", "dollars", "percent", "cents"}
 
 
 def _spell_numbers(words: list[str]) -> list[str]:
@@ -145,17 +146,28 @@ def _drop_number_filler(words: list[str]) -> list[str]:
         w
         for i, w in enumerate(words)
         if not (
-            w in _NUMBER_FILLER
-            and ((i > 0 and is_digit[i - 1]) or (i < last and is_digit[i + 1]))
+            (w == "point" and 0 < i < last and is_digit[i - 1] and is_digit[i + 1])
+            or (w in _UNIT_FILLER and i > 0 and is_digit[i - 1])
         )
     ]
+
+
+def _tokens(text: str) -> list[str]:
+    """Lowercase, strip punctuation and split on whitespace."""
+
+    return _NON_WORD.sub(" ", text.lower()).split()
+
+
+def spoken_word_count(text: str) -> int:
+    """Word count with numbers left whole ("404" is one word), for length thresholds."""
+
+    return len(_collapse_single_letter_runs(_tokens(text)))
 
 
 def normalize_words(text: str) -> list[str]:
     """Lowercase, strip punctuation and split into words; numbers become one token per digit."""
 
-    cleaned = _NON_WORD.sub(" ", text.lower())
-    words = _split_digits(_spell_numbers(cleaned.split()))
+    words = _split_digits(_spell_numbers(_tokens(text)))
     return _collapse_single_letter_runs(_drop_number_filler(words))
 
 
