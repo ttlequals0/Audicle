@@ -40,7 +40,7 @@ export default function FeedAccessStep() {
   });
 
   const savedCulvert = saveM.isSuccess && saveM.variables === "culvert";
-  const culvert = useCulvert({ poll: savedCulvert }).data;
+  const culvert = useCulvert({ poll: savedCulvert, enabled: savedCulvert }).data;
 
   return (
     <fieldset className="space-y-3">

@@ -130,10 +130,11 @@ export function stateText(state: CulvertState): StateText | null {
 const WATCHED: ReadonlySet<CulvertState> = new Set(["connecting", "reconnecting"]);
 
 // Polls only while `poll` is set, Culvert is on, and the caller is mounted.
-export function useCulvert({ poll = false }: { poll?: boolean } = {}) {
+export function useCulvert({ poll = false, enabled = true }: { poll?: boolean; enabled?: boolean } = {}) {
   return useQuery({
     queryKey: CULVERT_KEY,
     queryFn: () => api<Culvert>(CULVERT_PATH),
+    enabled,
     staleTime: 30_000,
     refetchInterval: (query) => {
       const data = query.state.data;
