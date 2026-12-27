@@ -71,6 +71,9 @@ from app.services import (
 )
 from app.services import prompt as prompt_service
 from app.services.atomic_write import write_bytes_atomic
+from app.services.number_words import ONES as _ONES
+from app.services.number_words import SCALES as _SCALES
+from app.services.number_words import TENS as _TENS
 from app.utils.logging import episode_id_ctx, job_id_ctx, stage_ctx
 
 logger = logging.getLogger("app.services.pipeline")
@@ -839,32 +842,6 @@ _MAGNITUDE_WORDS = {"k": "thousand", "m": "million", "b": "billion", "t": "trill
 # Self-contained integer-to-words (num2words is LGPL, outside the project's
 # license allow-list). Covers up to quintillions; beyond the scale table we fall
 # back to digit-by-digit, which is never wrong.
-_ONES = (
-    "zero",
-    "one",
-    "two",
-    "three",
-    "four",
-    "five",
-    "six",
-    "seven",
-    "eight",
-    "nine",
-    "ten",
-    "eleven",
-    "twelve",
-    "thirteen",
-    "fourteen",
-    "fifteen",
-    "sixteen",
-    "seventeen",
-    "eighteen",
-    "nineteen",
-)
-_TENS = ("", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety")
-_SCALES = ("", "thousand", "million", "billion", "trillion", "quadrillion", "quintillion")
-
-
 def _three_to_words(n: int) -> list[str]:
     """Words for 0..999 (empty list for 0, so callers can skip empty groups)."""
 
@@ -1482,10 +1459,10 @@ async def _generate_chunk_quality_checked(
     verify_enabled = settings.verification_enabled
     # Tiny chunks skip the tuned thresholds (transcription noise dominates) but
     # still get a gross-mismatch check -- a fully wrong 3-word chunk is audible.
-    # Gate on the comparison word list, not the raw split: spaced acronyms
+    # Gate on the comparison word count, not the raw split: spaced acronyms
     # ("F O R T R A N") collapse to one word for the diff, so an acronym-heavy
     # line is tiny for ASR purposes even when its raw word count is not.
-    short_chunk = len(asr_verify.normalize_words(text)) < settings.WHISPER_VERIFY_MIN_WORDS
+    short_chunk = asr_verify.spoken_word_count(text) < settings.WHISPER_VERIFY_MIN_WORDS
     # max(0, ...) so a misconfigured negative regen count can't make the loop
     # body skip and return None (the field is operator-tunable at runtime).
     max_extra = (

@@ -6,6 +6,29 @@ work lives under `[Unreleased]`.
 
 ## [Unreleased]
 
+### Added
+
+- `TTS_VRAM_LIMIT_PERCENT` (default 90, 0 turns it off). When GPU memory use is at or above this share of the card after a chunk, the wrapper restarts before the next chunk, but only when use has also grown by at least 5 percent of the card since the wrapper started. The job waits for it and carries on. It is editable with the other wrapper memory limits in Settings.
+- The wrapper's chunk log and `/health` now report GPU memory: allocated, reserved, used and total, in MB.
+
+### Changed
+
+- Dependencies: fastapi 0.167.0 and ruff 0.17.7 in the backend, `tts-wrapper` and `render`; python-multipart 0.0.34, rapidocr 3.10.1 and huggingface-hub 2.7.0 in the backend. No behaviour change for operators.
+- The uv build image and CI uv move to 0.13.15 in the app, `tts-wrapper` (GPU and CPU) and `render` images.
+- Errors from the wrapper are kept to 1000 characters in the job error, up from 200, so a GPU out-of-memory message is no longer cut off.
+
+### Fixed
+
+- The `render` image build failed at the browser install step. Upstream renamed the Camoufox browser to Camoucat and its builds from 159.0-beta.48 ship `camoucat-bin`, which the locked Camoufox 0.5.6 package cannot launch, so the image now installs the pinned browser build 159.0-beta.43 (the one in 0.64.6) instead of the latest. The build check now asks the package where the executable should be rather than looking for a fixed file name.
+- With ASR verification on, text full of numbers failed the check on correct audio. The narration spells numbers out ("zero point zero nine") and Whisper writes digits ("0.09"), and the two were compared as different words. Each chunk was then synthesized three times. On one 412-chunk article this stretched the job to 8 hours and ended in a GPU out-of-memory failure. Numbers are now compared digit by digit on both sides.
+- A GPU out-of-memory error in the wrapper failed the job after a few retries against the same full GPU. The wrapper now restarts itself, and the job waits for it and resumes at the same chunk.
+
+### Security
+
+- vite 8.4 in the frontend, which fixes CVE-2026-140097 in the development server. `npm audit` reports no known vulnerabilities.
+- transformers 5.27.1 in `tts-wrapper`, which fixes CVE-2026-145808 in `transformers serve`. Audicle does not run that command.
+- Three orjson advisories in the `render` image (CVE-2026-120506, CVE-2026-111182, CVE-2026-111189) and one Pillow advisory in the backend and `tts-wrapper` (CVE-2026-137940) have no fixed release yet. They are accepted for now. orjson comes in through Camoufox and no Audicle code calls it, and the Pillow issue is in `ImageMath`, which Audicle does not use.
+
 ## [0.64.6] - 2026-12-12
 
 ### Changed
