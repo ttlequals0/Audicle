@@ -678,5 +678,6 @@ def test_a_rejected_write_is_409_and_a_crypto_fault_is_a_generic_500():
     with TestClient(app, raise_server_exceptions=False) as client:
         first, second = client.get("/rejected"), client.get("/unavailable")
     assert (first.status_code, first.json()["error"]) == (409, "set it up first")
+    assert first.json()["details"] == {"code": "crypto_unavailable"}
     assert (second.status_code, second.json()["error"]) == (500, "Internal server error")
     assert "salt" not in second.text

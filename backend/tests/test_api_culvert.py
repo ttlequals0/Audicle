@@ -374,6 +374,7 @@ def test_server_url_change_needs_confirm_when_an_identity_exists(env: Path) -> N
         refused = client.put(CULVERT, json={"server_url": "https://relay.example.test"})
         assert refused.status_code == 409
         assert "remote URL" in refused.json()["error"] and "confirm" in refused.json()["error"]
+        assert refused.json()["details"] == {"code": "relay_address_exists"}
         refused = client.put(
             CULVERT, json={"server_url": "https://relay.example.test", "confirm": False}
         )

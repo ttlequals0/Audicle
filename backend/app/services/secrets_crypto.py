@@ -5,6 +5,7 @@ The key is PBKDF2-derived from ``AUDICLE_MASTER_PASSPHRASE`` or a generated key 
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 import logging
@@ -18,6 +19,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives import hashes
@@ -31,8 +33,6 @@ from app.services import settings_store
 logger = logging.getLogger("app.secrets_crypto")
 
 ENVELOPE_PREFIX = "enc:v1:"
-# What the API sends in place of a stored secret, and reads back as "leave unchanged".
-MASK_SENTINEL = "********"
 SALT_KEY = "provider_crypto_salt"
 PASSPHRASE_ENV = "AUDICLE_MASTER_PASSPHRASE"
 KEY_FILE_NAME = ".encryption_key"
@@ -67,8 +67,7 @@ RUNTIME_SECRET_KEYS = frozenset(
         "WHISPER_API_KEY",
     }
 )
-# Per-host source-fallback cookie jars live inside the JSON blob in the settings row below; each is
-# addressed as the pseudo key ``source_fallbacks#<rule index>``.
+# Cookie jars live in the source-fallbacks JSON blob, addressed as the pseudo key ``source_fallbacks#<rule index>``.
 SOURCE_FALLBACKS_KEY = "source_fallbacks"
 _COOKIE_PREFIX = f"{SOURCE_FALLBACKS_KEY}#"
 
@@ -87,7 +86,16 @@ class CryptoUnavailableError(RuntimeError):
 
 
 class SecretWriteRejected(Exception):
-    """A secret write was refused because encryption is unavailable; the message is shown to the operator (HTTP 409)."""
+    """A secret write refused for want of encryption; the message is for the operator (HTTP 409)."""
+
+
+SETUP_HINT = f"Set {PASSPHRASE_ENV} and restart."
+
+
+def require_available(action: str, *, hint: bool = True) -> None:
+    """Raise SecretWriteRejected("Secret encryption must be set up before <action>.") when no key is loaded."""
+    if not is_available():
+        raise SecretWriteRejected(f"Secret encryption must be set up before {action}." + (f" {SETUP_HINT}" if hint else ""))
 
 
 def key_file_path() -> Path:
@@ -148,14 +156,20 @@ def retire_generated_key() -> Path | None:
     return retired
 
 
-def _load_blob(conn: sqlite3.Connection) -> dict | None:
-    """The source-fallbacks blob as stored, or None when absent or not a JSON object with a rules list."""
+def load_blob(conn: sqlite3.Connection) -> dict | None:
+    """The source-fallbacks blob as stored, or None when absent or not a JSON object."""
     raw = settings_store.get(conn, SOURCE_FALLBACKS_KEY)
     try:
         blob = json.loads(raw) if raw else None
     except ValueError:
         return None
-    return blob if isinstance(blob, dict) and isinstance(blob.get("rules"), list) else None
+    return blob if isinstance(blob, dict) else None
+
+
+def blob_rules(blob: dict | None) -> list:
+    """The blob's rules list as stored, [] when there is none."""
+    rules = blob.get("rules") if blob else None
+    return rules if isinstance(rules, list) else []
 
 
 def secret_rows(conn: sqlite3.Connection) -> list[tuple[str, str, str]]:
@@ -165,8 +179,7 @@ def secret_rows(conn: sqlite3.Connection) -> list[tuple[str, str, str]]:
         marks = ",".join("?" * len(keys))
         found = conn.execute(f"SELECT key, value FROM {table} WHERE key IN ({marks})", sorted(keys)).fetchall()
         rows.extend((table, row[0], row[1]) for row in found if row[1])
-    blob = _load_blob(conn)
-    for index, rule in enumerate(blob["rules"] if blob else []):
+    for index, rule in enumerate(blob_rules(load_blob(conn))):
         cookies = rule.get("cookies") if isinstance(rule, dict) else None
         if cookies and isinstance(cookies, str):
             rows.append(("settings", f"{_COOKIE_PREFIX}{index}", cookies))
@@ -175,9 +188,10 @@ def secret_rows(conn: sqlite3.Connection) -> list[tuple[str, str, str]]:
 
 def _fetch(conn: sqlite3.Connection, table: str, key: str) -> str | None:
     if key.startswith(_COOKIE_PREFIX):
-        blob = _load_blob(conn)
+        rules = blob_rules(load_blob(conn))
         index = int(key[len(_COOKIE_PREFIX) :])
-        return blob["rules"][index].get("cookies") if blob and index < len(blob["rules"]) else None
+        rule = rules[index] if index < len(rules) else None
+        return rule.get("cookies") if isinstance(rule, dict) else None
     row = conn.execute(f"SELECT value FROM {table} WHERE key = ?", (key,)).fetchone()
     return row[0] if row else None
 
@@ -185,11 +199,14 @@ def _fetch(conn: sqlite3.Connection, table: str, key: str) -> str | None:
 def _put(conn: sqlite3.Connection, table: str, key: str, value: str, expected: str | None = None) -> bool:
     """Write one secret; with ``expected`` only while it still holds that value. True when a row changed."""
     if key.startswith(_COOKIE_PREFIX):
-        blob = _load_blob(conn)
+        blob = load_blob(conn)
+        rules = blob_rules(blob)
         index = int(key[len(_COOKIE_PREFIX) :])
-        if blob is None or index >= len(blob["rules"]) or (expected is not None and _fetch(conn, table, key) != expected):
+        if index >= len(rules) or not isinstance(rules[index], dict):
             return False
-        blob["rules"][index]["cookies"] = value
+        if expected is not None and _fetch(conn, table, key) != expected:
+            return False
+        rules[index]["cookies"] = value
         return bool(
             conn.execute(
                 f"UPDATE settings SET value = ?, updated_at = {_NOW} WHERE key = ?",
@@ -205,7 +222,7 @@ def _put(conn: sqlite3.Connection, table: str, key: str, value: str, expected: s
 
 
 @contextmanager
-def _transaction(conn: sqlite3.Connection) -> Iterator[None]:
+def transaction(conn: sqlite3.Connection) -> Iterator[None]:
     """BEGIN IMMEDIATE, then COMMIT on success or ROLLBACK on any error."""
     conn.execute("BEGIN IMMEDIATE")
     try:
@@ -248,7 +265,7 @@ def _blocks_generation(conn: sqlite3.Connection) -> bool:
 
 
 def ensure_generated_key(conn: sqlite3.Connection) -> bool:
-    """Create the key file on a fresh install; skipped with an env passphrase, a key file, a password or a stored secret."""
+    """Create the key file on a fresh install only."""
     global _key_file_cache
     if is_available():
         return True
@@ -257,7 +274,7 @@ def ensure_generated_key(conn: sqlite3.Connection) -> bool:
     path = key_file_path()
     try:
         with database.flock_exclusive(path.parent, KEY_LOCK_NAME):
-            # Re-check under the lock, past any cached miss: another process may have won, or a secret was saved.
+            # Re-check under the lock: another process may have won, or a secret was saved.
             _key_file_cache = None
             if is_available():
                 return True
@@ -364,6 +381,13 @@ def warm(conn: sqlite3.Connection) -> None:
         _derive_dek(conn)
 
 
+async def run_when_cold[T](fn: Callable[..., T], *args: Any) -> T:
+    """Call ``fn`` inline when the key is derived, else in a thread so the PBKDF2 never blocks the event loop."""
+    if is_warm():
+        return fn(*args)
+    return await asyncio.to_thread(fn, *args)
+
+
 def _seal(dek: bytes, plaintext: str) -> str:
     nonce = secrets.token_bytes(_NONCE_LEN)
     sealed = AESGCM(dek).encrypt(nonce, plaintext.encode("utf-8"), None)
@@ -391,7 +415,7 @@ def decrypt(conn: sqlite3.Connection, envelope: str) -> str:
 
 
 def decode_secret(conn: sqlite3.Connection, raw: str | None, key: str = "") -> str | None:
-    """Plain text of a stored value; ciphertext that cannot be opened reads as None, with one warning per key and never the value."""
+    """Plain text of a stored value; ciphertext that cannot be opened reads as None, warned once per key."""
     if not raw:
         return None
     if not is_ciphertext(raw):
@@ -406,7 +430,7 @@ def decode_secret(conn: sqlite3.Connection, raw: str | None, key: str = "") -> s
 
 
 def migrate_plaintext_secrets(conn: sqlite3.Connection) -> dict:
-    """Encrypt every plain-text secret after a snapshot, verifying each row before it commits; idempotent, and a no-op without a key."""
+    """Encrypt every plain-text secret after a snapshot; idempotent, and a no-op without a key."""
     result = {"migrated": 0, "skipped": 0, "backup_path": None}
     if not is_available():
         logger.warning(
@@ -429,7 +453,7 @@ def migrate_plaintext_secrets(conn: sqlite3.Connection) -> dict:
         for table, key, value in rows:
             try:
                 envelope = encrypt(conn, value)
-                with _transaction(conn):
+                with transaction(conn):
                     changed = _store_verified(
                         conn, table, key, envelope, value, lambda stored: decrypt(conn, stored), expected=value
                     )
@@ -448,12 +472,12 @@ def migrate_plaintext_secrets(conn: sqlite3.Connection) -> dict:
 
 
 def rotate(conn: sqlite3.Connection, old_passphrase: str, new_passphrase: str) -> int:
-    """Offline: re-encrypt every encrypted secret under a new passphrase and salt in one verified transaction, after a snapshot."""
+    """Offline: re-encrypt every secret under a new passphrase in one transaction, after a snapshot."""
     global _dek_cache
     current, source = master_passphrase()
     if not current:
         raise CryptoUnavailableError(f"{PASSPHRASE_ENV} is not set")
-    # Rotating while the key file is the source would leave it stale and the ciphertext unreadable at the next start.
+    # A key file source would go stale and leave the ciphertext unreadable at the next start.
     if source != SOURCE_ENV:
         raise CryptoUnavailableError(f"rotation needs {PASSPHRASE_ENV} set to the current passphrase")
     if old_passphrase != current:
@@ -472,7 +496,7 @@ def rotate(conn: sqlite3.Connection, old_passphrase: str, new_passphrase: str) -
     new_salt = secrets.token_bytes(_SALT_LEN)
     new_dek = _kdf(new_passphrase, new_salt)
 
-    with _transaction(conn):
+    with transaction(conn):
         for (table, key), plain in plaintexts.items():
             _store_verified(conn, table, key, _seal(new_dek, plain), plain, lambda stored: _open(new_dek, stored))
         conn.execute(

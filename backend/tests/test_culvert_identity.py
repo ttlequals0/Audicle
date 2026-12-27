@@ -34,6 +34,19 @@ def test_ensure_generates_three_distinct_hex_values(db):
     assert _values(ident.load_identity(db)) == identity
 
 
+def test_loading_the_identity_opens_two_connections_whatever_the_secret_count(env, db):
+    ident.ensure_identity(db)
+    ident.begin_rotation(db)
+    opened = []
+
+    def counting():
+        opened.append(1)
+        return database.connect(database.db_path(env))
+
+    assert ident.load_identity(SettingsDb(counting)).pending is not None
+    assert len(opened) == 2
+
+
 def test_values_are_stored_encrypted(db):
     identity = _values(ident.ensure_identity(db))
     for key, value in zip(ident.IDENTITY_KEYS, identity, strict=True):

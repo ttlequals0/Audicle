@@ -52,7 +52,7 @@ def register(app: FastAPI) -> None:
     async def _secret_write_handler(request: Request, exc: SecretWriteRejected) -> JSONResponse:
         # The message is written for the operator and names no secret. CryptoUnavailableError is a
         # server fault and falls through to the 500 handler, which logs it and sends a fixed message.
-        return envelope(status=409, error=str(exc))
+        return envelope(status=409, error=str(exc), details={"code": "crypto_unavailable"})
 
     @app.exception_handler(RequestValidationError)
     async def _validation_handler(request: Request, exc: RequestValidationError) -> JSONResponse:

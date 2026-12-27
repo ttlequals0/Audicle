@@ -8,7 +8,6 @@ type-coerced against the ``Settings`` field annotations so a stored string
 
 from __future__ import annotations
 
-import asyncio
 import contextlib
 import json
 import operator
@@ -24,6 +23,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 
 from app.api.deps import get_conn
 from app.config import RUNTIME_SETTING_BOUNDS, Settings, get_settings, parse_extra_body
+from app.core.masking import MASK_SENTINEL
 from app.services import (
     chapters,
     feed,
@@ -224,11 +224,10 @@ async def put_settings_overrides(
     # The current feed slug, before applying, so a FEED_TITLE rename can be
     # detected below. Derived live from the effective title (no stored copy
     # to drift from the live FEED_TITLE the feed is actually served at).
-    if runtime_settings.MASKED_KEYS & payload.keys() and not secrets_crypto.is_warm():
-        # The key first appears after startup only when it was added later; derive it off the event loop.
-        # get_conn opens with check_same_thread=False and the handler awaits, so the thread has the connection alone.
+    if runtime_settings.MASKED_KEYS & payload.keys():
+        # get_conn opens with check_same_thread=False and the handler awaits, so a thread has the connection alone.
         with contextlib.suppress(secrets_crypto.CryptoUnavailableError):
-            await asyncio.to_thread(secrets_crypto.warm, conn)
+            await secrets_crypto.run_when_cold(secrets_crypto.warm, conn)
     conn.execute("BEGIN IMMEDIATE")
     try:
         stored_before = runtime_settings.get_all(conn)
@@ -236,7 +235,7 @@ async def put_settings_overrides(
         updates: dict[str, Any | None] = {}
         proposed = dict(stored_before)
         for key, value in payload.items():
-            if key in runtime_settings.MASKED_KEYS and value == runtime_settings.MASK_SENTINEL:
+            if key in runtime_settings.MASKED_KEYS and value == MASK_SENTINEL:
                 continue
             if value is None:
                 updates[key] = None
@@ -309,11 +308,7 @@ def _effective_feed_key(conn: sqlite3.Connection, settings: Settings) -> str | N
 
 
 async def _encryption_status(conn: sqlite3.Connection) -> dict:
-    """The status, derived in a thread when the key is cold so the 600000-round PBKDF2 never blocks the loop."""
-    if secrets_crypto.is_warm():
-        return secrets_crypto.encryption_status(conn)
-    # get_conn opens with check_same_thread=False and the handler awaits, so the thread has the connection alone.
-    return await asyncio.to_thread(secrets_crypto.encryption_status, conn)
+    return await secrets_crypto.run_when_cold(secrets_crypto.encryption_status, conn)
 
 
 def _masked_response(
@@ -336,7 +331,7 @@ def _masked_response(
         if runtime_settings.is_env_default(key, value, env_defaults):
             continue
         if key in runtime_settings.MASKED_KEYS:
-            values[key] = runtime_settings.MASK_SENTINEL if value else ""
+            values[key] = MASK_SENTINEL if value else ""
         else:
             values[key] = _coerce(key, value, settings)
     return SettingsResponse(
@@ -364,7 +359,7 @@ def _defaults_map(settings: Settings) -> dict[str, Any]:
     for key in runtime_settings.ALLOWED_KEYS:
         value = getattr(settings, key, None)
         if key in runtime_settings.MASKED_KEYS:
-            defaults[key] = runtime_settings.MASK_SENTINEL if value else ""
+            defaults[key] = MASK_SENTINEL if value else ""
         else:
             defaults[key] = value
     return defaults

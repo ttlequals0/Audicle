@@ -8,7 +8,6 @@ the address); the instance secret and slug key are never returned. Admin session
 
 from __future__ import annotations
 
-import asyncio
 import contextlib
 import logging
 import sqlite3
@@ -30,6 +29,7 @@ logger = logging.getLogger("app.api.culvert")
 
 router = APIRouter(tags=["culvert"])
 
+RELAY_ADDRESS_EXISTS = "relay_address_exists"
 _DEFAULT_PORTS = {"https": 443, "http": 80}
 _BAD_SERVER_URL = "server_url must be an https URL with a host and no path"
 
@@ -83,10 +83,8 @@ def _view(settings: Settings, conn: sqlite3.Connection) -> CulvertOut:
 
 
 async def _warm_crypto(db: identity.SettingsDb) -> None:
-    """Derive the key off the event loop when it first appears after startup; db opens its own connection in the thread."""
-    if not secrets_crypto.is_warm():
-        with contextlib.suppress(secrets_crypto.CryptoUnavailableError):
-            await asyncio.to_thread(db.warm_crypto)
+    with contextlib.suppress(secrets_crypto.CryptoUnavailableError):
+        await secrets_crypto.run_when_cold(db.warm_crypto)
 
 
 def _server_key(url: str) -> tuple[str, str, int | None]:
@@ -145,10 +143,13 @@ async def put_culvert(
             if body.confirm is not True:
                 raise HTTPException(
                     status_code=409,
-                    detail=(
-                        "A different relay server needs a new address, so every remote URL "
-                        "changes and listeners must re-subscribe. Send confirm: true to continue."
-                    ),
+                    detail={
+                        "error": (
+                            "A different relay server needs a new address, so every remote URL "
+                            "changes and listeners must re-subscribe. Send confirm: true to continue."
+                        ),
+                        "details": {"code": RELAY_ADDRESS_EXISTS},
+                    },
                 )
             identity.reset_identity(db)
         if enabled:

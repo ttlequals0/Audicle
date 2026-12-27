@@ -21,8 +21,6 @@ IDENTITY_KEYS = (ROUTE_TOKEN_KEY, INSTANCE_SECRET_KEY, SLUG_KEY_KEY)
 KEY_PREFIX = "culvert_"
 HEX64 = re.compile(r"[0-9a-f]{64}")
 
-CRYPTO_MESSAGE = "Secret encryption must be set up before Culvert can store its address."
-
 _UPSERT = (
     "INSERT INTO settings(key,value,updated_at) VALUES(?,?,strftime('%Y-%m-%dT%H:%M:%SZ','now')) "
     "ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at"
@@ -97,8 +95,12 @@ class SettingsDb:
 
     def decode_secret(self, raw: str | None, key: str = "") -> str | None:
         """The plain text of a stored value already read; None when unset or it cannot be decrypted."""
+        return self.decode_secrets({key: raw})[key]
+
+    def decode_secrets(self, raws: dict[str, str | None]) -> dict[str, str | None]:
+        """decode_secret for several stored values (keyed by setting name) on one connection."""
         with self._conn() as conn:
-            return secrets_crypto.decode_secret(conn, raw, key)
+            return {key: secrets_crypto.decode_secret(conn, raw, key) for key, raw in raws.items()}
 
     def warm_crypto(self) -> None:
         """Derive the encryption key now; call in a thread, not on the event loop."""
@@ -210,21 +212,20 @@ def load_identity(db: SettingsDb) -> IdentityResult:
     """Read the identity values and any pending secret, each row once; never creates or repairs."""
     rows = db.settings_with_prefix(KEY_PREFIX)
     raw_pending = rows.get(PENDING_SECRET_KEY)
-    if not raw_pending:
-        pending, pending_state = None, PendingState.NONE
-    else:
-        decoded = db.decode_secret(raw_pending, PENDING_SECRET_KEY)
-        if _valid(decoded):
-            pending, pending_state = decoded, PendingState.PRESENT
-        else:
-            pending, pending_state = None, PendingState.UNREADABLE
     raws = [rows.get(key) for key in IDENTITY_KEYS]
     present = [bool(v) for v in raws]
+    decoded = db.decode_secrets({PENDING_SECRET_KEY: raw_pending, **dict(zip(IDENTITY_KEYS, raws, strict=True))})
+    if not raw_pending:
+        pending, pending_state = None, PendingState.NONE
+    elif _valid(decoded[PENDING_SECRET_KEY]):
+        pending, pending_state = decoded[PENDING_SECRET_KEY], PendingState.PRESENT
+    else:
+        pending, pending_state = None, PendingState.UNREADABLE
     if not any(present):
         return IdentityResult(IdentityState.MISSING, None, pending, pending_state)
     if not all(present):
         return IdentityResult(IdentityState.PARTIAL, None, pending, pending_state)
-    values = [db.decode_secret(raw, key) for raw, key in zip(raws, IDENTITY_KEYS, strict=True)]
+    values = [decoded[key] for key in IDENTITY_KEYS]
     if not all(_valid(v) for v in values):
         return IdentityResult(IdentityState.UNREADABLE, None, pending, pending_state)
     return IdentityResult(IdentityState.OK, Identity(*values), pending, pending_state)
@@ -236,8 +237,7 @@ def _store(db: SettingsDb, values: dict[str, str]) -> None:
 
 
 def _require_crypto() -> None:
-    if not secrets_crypto.is_available():
-        raise secrets_crypto.SecretWriteRejected(CRYPTO_MESSAGE)
+    secrets_crypto.require_available("Culvert can store its address", hint=False)
 
 
 def ensure_identity(db: SettingsDb) -> IdentityResult:

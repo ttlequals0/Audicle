@@ -287,16 +287,6 @@ ALLOWED_KEYS: frozenset[str] = frozenset(
 # are also the keys stored encrypted at rest (services/secrets_crypto.py).
 MASKED_KEYS: frozenset[str] = secrets_crypto.RUNTIME_SECRET_KEYS
 
-CRYPTO_MESSAGE = (
-    "Secret encryption must be set up before API keys can be saved. "
-    "Set AUDICLE_MASTER_PASSPHRASE and restart."
-)
-
-# Sentinel returned by GET for a masked key that has a stored override, and
-# recognized by PUT as "leave unchanged" so re-saving the form doesn't clobber
-# the secret with the mask.
-MASK_SENTINEL = secrets_crypto.MASK_SENTINEL
-
 # Keys that live on the default feed's row, not in runtime_settings. get_all reads
 # them from there and every writer below routes them there, so code that overlays
 # Settings keeps seeing "the feed" through these names.
@@ -357,13 +347,12 @@ def _write_feed_values(conn: sqlite3.Connection, updates: dict[str, Any | None])
 
 
 def _stored_form(conn: sqlite3.Connection, key: str, value: Any) -> str:
-    """An envelope for a non-empty secret, else its serialization; raises SecretWriteRejected so plain text never reaches disk."""
+    """An envelope for a non-empty secret, else its serialization; plain text never reaches disk."""
 
     serialized = serialize(value)
     if key not in MASKED_KEYS or not serialized.strip():
         return serialized
-    if not secrets_crypto.is_available():
-        raise secrets_crypto.SecretWriteRejected(CRYPTO_MESSAGE)
+    secrets_crypto.require_available("API keys can be saved")
     return secrets_crypto.encrypt(conn, serialized)
 
 

@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 from app.config import get_settings
 from app.core import database
+from app.core.masking import MASK_SENTINEL
 from app.main import create_app
 from app.services import runtime_settings, secrets_crypto
 from fastapi.testclient import TestClient
@@ -47,7 +48,7 @@ def test_a_saved_key_is_stored_encrypted_and_reads_back(env: Path, encrypted: st
         body = client.get(API).json()
     stored = _raw(env, "OPENAI_API_KEY")
     assert stored.startswith("enc:v1:") and SECRET not in stored
-    assert body["values"]["OPENAI_API_KEY"] == runtime_settings.MASK_SENTINEL
+    assert body["values"]["OPENAI_API_KEY"] == MASK_SENTINEL
     assert SECRET not in str(body)
     with database.connection(env) as conn:
         assert runtime_settings.get_all(conn)["OPENAI_API_KEY"] == SECRET
@@ -64,7 +65,7 @@ def test_resaving_the_mask_leaves_the_secret_alone(env: Path, encrypted: str) ->
     with _client(env) as client:
         client.put(API, json={"OPENAI_API_KEY": SECRET})
         before = _raw(env, "OPENAI_API_KEY")
-        client.put(API, json={"OPENAI_API_KEY": runtime_settings.MASK_SENTINEL, "LLM_MODEL": "m3"})
+        client.put(API, json={"OPENAI_API_KEY": MASK_SENTINEL, "LLM_MODEL": "m3"})
     assert _raw(env, "OPENAI_API_KEY") == before
 
 
