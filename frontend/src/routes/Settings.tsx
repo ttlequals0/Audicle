@@ -16,6 +16,7 @@ import { useAuth } from "../lib/auth";
 import { useHealthLive } from "../lib/useHealthLive";
 import { useUnsavedChanges } from "../lib/useUnsavedChanges";
 import CollapsibleSection from "../components/CollapsibleSection";
+import FeedRulesWidget from "../components/FeedRulesSettings";
 import FeedsWidget from "../components/FeedsSettings";
 import { SettingsSearchContext } from "../components/SettingsSearchContext";
 
@@ -240,6 +241,7 @@ const STANDALONE_SECTIONS = [
   "Voices",
   "End chime",
   "Feeds",
+  "Feed rules",
   "Admin access",
   "System info",
   "Sidecar settings",
@@ -279,7 +281,7 @@ const CATEGORIES: { name: string; description: string; entries: string[] }[] = [
     // The podcast as subscribers receive it.
     name: "Publishing",
     description: "Podcast details, artwork and subscribers",
-    entries: ["Feeds", "Artwork", "Chapters", "RSS", "Retention"],
+    entries: ["Feeds", "Feed rules", "Artwork", "Chapters", "RSS", "Retention"],
   },
   {
     // The services this app talks to. Named "Services" rather than
@@ -317,6 +319,7 @@ const SECTION_SUMMARIES: Record<string, string> = {
   "End chime": "Upload or preview the sound at the end of each episode.",
   "TTS delivery": "Set retry budgets and wrapper restart behavior.",
   Feeds: "Create feeds and set each one's title, cover, access key and retention.",
+  "Feed rules": "Send articles from a website to a feed automatically.",
   Artwork: "Configure fallback artwork, image sizes and quality.",
   Chapters: "Control chapter detection and target chapter length.",
   RSS: "Set how long podcast apps can cache the feed.",
@@ -469,6 +472,7 @@ const WIDGET_SEARCH_TERMS: Record<string, string[]> = {
   Voices: ["reference voice slots", "audition sample text", "upload", "replace", "rename"],
   "End chime": ["CHIME_ENABLED", "upload clip", "preview"],
   Feeds: ["title", "description", "author", "email", "language", "category", "artwork", "explicit", "retention days", "FEED_TITLE", "FEED_AUTH_ENABLED", "FEED_AUTH_KEY", "RETENTION_DAYS", "authenticated feed", "access key", "feed URL", "regenerate key", "recreate", "delete feed", "default feed", "inherit"],
+  "Feed rules": ["host", "domain", "website", "assign", "route", "source"],
   "Pronunciation corrections": ["word", "spoken", "override", "spell", "case sensitive", "lexicon", "export"],
   "Admin access": ["current password", "new password", "change password", "remove password"],
 };
@@ -956,6 +960,7 @@ export default function SettingsRoute() {
     Voices: <VoicesWidget />,
     "End chime": <ChimeWidget />,
     Feeds: <FeedsWidget />,
+    "Feed rules": <FeedRulesWidget />,
     "Admin access": authStatus ? (
       <SecuritySection passwordSet={authStatus.password_set} onChanged={refreshAuth} />
     ) : null,

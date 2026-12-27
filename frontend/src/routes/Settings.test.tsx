@@ -278,7 +278,7 @@ describe("SettingsRoute publishing", () => {
   it("offers Feeds and Feed rules, and no longer the single-feed form or key widget", async () => {
     renderSettings(createClient(), "publishing");
     expect(await screen.findByRole("button", { name: /^Feeds/ })).toBeInTheDocument();
-    
+    expect(screen.getByRole("button", { name: /^Feed rules/ })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Authenticated feeds/ })).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Feed title")).not.toBeInTheDocument();
   });
