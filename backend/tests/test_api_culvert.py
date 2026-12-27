@@ -207,7 +207,9 @@ def test_server_url_change_rotates_the_identity(env: Path) -> None:
         same = client.put(CULVERT, json={"server_url": f"{DEFAULT_URL}/"}).json()
         assert _ident() == before and same["identity_exists"] is True
 
-        moved = client.put(CULVERT, json={"server_url": "https://relay.example.test"}).json()
+        moved = client.put(
+            CULVERT, json={"server_url": "https://relay.example.test", "confirm": True}
+        ).json()
         after = _ident()
     assert moved["server_url"] == "https://relay.example.test"
     assert after.route_token != before.route_token
@@ -221,7 +223,9 @@ def test_server_url_change_while_off_rotates_and_keeps_it_off(env: Path) -> None
         before = _ident()
         client.put(CULVERT, json={"enabled": False})
         assert _ident() == before  # turning off keeps the identity
-        body = client.put(CULVERT, json={"server_url": "https://relay.example.test"}).json()
+        body = client.put(
+            CULVERT, json={"server_url": "https://relay.example.test", "confirm": True}
+        ).json()
     assert body["enabled"] is False and body["remote_base"] is None
     assert _ident().route_token != before.route_token
 
@@ -344,3 +348,29 @@ def test_generic_settings_api_cannot_read_or_write_culvert_rows(env: Path) -> No
         ):
             assert client.put(f"{API}/settings", json=payload).status_code == 400
         assert client.get(CULVERT).json()["enabled"] is True
+
+
+def test_server_url_change_needs_confirm_when_an_identity_exists(env: Path) -> None:
+    with _client(env) as client:
+        _enable(client)
+        before = _ident()
+        refused = client.put(CULVERT, json={"server_url": "https://relay.example.test"})
+        assert refused.status_code == 409
+        assert "remote URL" in refused.json()["error"] and "confirm" in refused.json()["error"]
+        refused = client.put(
+            CULVERT, json={"server_url": "https://relay.example.test", "confirm": False}
+        )
+        assert refused.status_code == 409
+        assert _ident() == before
+        assert client.get(CULVERT).json()["server_url"] == DEFAULT_URL
+
+
+def test_server_url_change_needs_no_confirm_without_identity_or_for_same_url(env: Path) -> None:
+    with _client(env) as client:
+        moved = client.put(CULVERT, json={"server_url": "https://relay.example.test"})
+        assert moved.status_code == 200 and moved.json()["identity_exists"] is False
+        _enable(client)
+        before = _ident()
+        same = client.put(CULVERT, json={"server_url": "https://relay.example.test/"})
+        assert same.status_code == 200
+        assert _ident() == before

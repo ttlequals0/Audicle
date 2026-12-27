@@ -3014,6 +3014,11 @@ components:
           - type: string
           - type: 'null'
           title: Server Url
+        confirm:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Confirm
       additionalProperties: false
       type: object
       title: CulvertPut

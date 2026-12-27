@@ -53,6 +53,7 @@ class CulvertPut(BaseModel):
 
     enabled: bool | None = None
     server_url: str | None = None
+    confirm: bool | None = None
 
 
 def _view(settings: Settings, conn: sqlite3.Connection) -> CulvertOut:
@@ -103,6 +104,14 @@ async def put_culvert(
 
     # The identity lives in its own connection, so settle it before the write below.
     if moved and identity.identity_exists(db):
+        if body.confirm is not True:
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    "A different relay server needs a new address, so every remote URL "
+                    "changes and listeners must re-subscribe. Send confirm: true to continue."
+                ),
+            )
         identity.reset_identity(db)
     if enabled:
         result = identity.ensure_identity(db)
