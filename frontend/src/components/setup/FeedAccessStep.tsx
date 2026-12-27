@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../lib/api";
-import { CULVERT_KEY, CULVERT_PATH, Culvert, stateText, useCulvert } from "../../lib/culvert";
+import { CULVERT_KEY, useCulvert } from "../../lib/culvert";
 import { useInvalidateFeedData } from "../../lib/feeds";
 import { SETUP_STATE_KEY } from "../../lib/setup";
+import CulvertStatusText from "../CulvertStatusText";
 import StatusMessage, { useStatusMessage } from "../StatusMessage";
 
 type Choice = "culvert" | "own_address" | "local_only";
@@ -18,34 +19,16 @@ const CHOICES: { id: Choice; label: string; detail: string }[] = [
   { id: "local_only", label: "Local network only", detail: "Only devices on your own network can reach the feed." },
 ];
 
-function CulvertStatus({ data }: { data: Culvert }) {
-  const text = stateText(data.status.state);
-  if (!text) return null;
-  return (
-    <div className="space-y-1" role="status" aria-label="Culvert connection">
-      <p className="text-sm font-bold">{text.label}</p>
-      <p className="text-sm text-mute">{text.message}</p>
-    </div>
-  );
-}
-
 export default function FeedAccessStep() {
   const qc = useQueryClient();
   const [choice, setChoice] = useState<Choice | null>(null);
-  const [saved, setSaved] = useState<Choice | null>(null);
   const status = useStatusMessage();
   const invalidateFeeds = useInvalidateFeedData();
-  const culvert = useCulvert({ poll: true }).data;
 
   const saveM = useMutation({
-    mutationFn: async (c: Choice) => {
-      if (c === "culvert") await api<Culvert>(CULVERT_PATH, { method: "PUT", body: JSON.stringify({ enabled: true }) });
-      // The server turns Culvert off for the other choices.
-      await api("/api/v1/setup/feed-access", { method: "PUT", body: JSON.stringify({ choice: c }) });
-      return c;
-    },
-    onSuccess: (c) => {
-      setSaved(c);
+    mutationFn: (c: Choice) =>
+      api("/api/v1/setup/feed-access", { method: "PUT", body: JSON.stringify({ choice: c }) }),
+    onSuccess: () => {
       status.succeed("Saved");
       qc.invalidateQueries({ queryKey: SETUP_STATE_KEY });
     },
@@ -55,6 +38,9 @@ export default function FeedAccessStep() {
       invalidateFeeds();
     },
   });
+
+  const savedCulvert = saveM.isSuccess && saveM.variables === "culvert";
+  const culvert = useCulvert({ poll: savedCulvert }).data;
 
   return (
     <fieldset className="space-y-3">
@@ -77,7 +63,11 @@ export default function FeedAccessStep() {
           </span>
         </label>
       ))}
-      {saved === "culvert" && culvert?.enabled && <CulvertStatus data={culvert} />}
+      {savedCulvert && culvert?.enabled && (
+        <div className="space-y-1" role="status" aria-label="Culvert connection">
+          <CulvertStatusText data={culvert} />
+        </div>
+      )}
       <div className="flex items-center gap-3 flex-wrap">
         <button
           type="button"

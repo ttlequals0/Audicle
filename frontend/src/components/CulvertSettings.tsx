@@ -6,21 +6,13 @@ import {
   CULVERT_KEY,
   CULVERT_PATH,
   Culvert,
-  Tone,
   lastErrorText,
-  stateText,
   useCulvert,
 } from "../lib/culvert";
 import { useCopy } from "../lib/useCopy";
+import CulvertStatusText from "./CulvertStatusText";
 import StatusMessage, { useStatusMessage } from "./StatusMessage";
 import Toggle from "./Toggle";
-
-const TONE_CLASS: Record<Tone, string> = {
-  ok: "text-accent",
-  warn: "text-warning",
-  bad: "text-danger",
-  neutral: "text-mute",
-};
 
 interface PutBody {
   enabled?: boolean;
@@ -82,7 +74,6 @@ export default function CulvertSettings() {
   const url = urlDraft ?? data.server_url;
   const changed = urlDraft !== null && urlDraft.trim() !== data.server_url;
   const official = data.server_url === data.default_server_url;
-  const text = data.enabled ? stateText(data.status.state) : null;
   const showError = data.enabled && data.status.lastError && data.status.state !== "connected";
 
   const save = (body: PutBody) => {
@@ -137,12 +128,7 @@ export default function CulvertSettings() {
 
       {data.enabled && (
         <div className="space-y-2" role="status" aria-label="Culvert connection">
-          {text && (
-            <>
-              <p className={`text-sm font-bold ${TONE_CLASS[text.tone]}`}>{text.label}</p>
-              <p className="text-sm text-mute">{text.message}</p>
-            </>
-          )}
+          <CulvertStatusText data={data} />
           {showError && <p className="text-sm text-mute">Last error: {lastErrorText(data.status.lastError!)}.</p>}
           {data.remote_base && (
             <div className="space-y-1">
