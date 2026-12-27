@@ -107,7 +107,7 @@ The relay's own pages are the authority on these points: [privacy and retention]
   <img src="screenshots/settings-culvert-desktop.png" alt="Settings, Culvert section, desktop" width="600">
 </p>
 
-1. Open Settings > Services > Culvert. The first-run setup page can also turn it on, through the Culvert relay choice in its feed access step.
+1. Open Settings > Services > Culvert.
 2. Switch **Use Culvert** on.
 3. Read the prompt, **Turn on Culvert?** It says the feed address becomes public through the relay, and that feeds and audio pass through it. The official relay keeps no copy and no record of what you listen to, while another relay's operator decides what it keeps. It also says the server must stay on and, when feed keys are off, that they will be turned on and local feed URLs will change once. It links to the acceptable use policy and the privacy statement.
 4. Select **Turn on Culvert**. Audicle creates the address and connects. The worker notices the switch within 5 seconds.
@@ -115,6 +115,8 @@ The relay's own pages are the authority on these points: [privacy and retention]
 6. In Settings > Publishing > Feeds, or on the Feed page, each feed now has a Local and a Remote URL, each with Copy and QR.
 
 Give podcast apps the Remote URL when they live outside your network. Keep using the Local URL inside it.
+
+The first-run setup page can also turn Culvert on. Its Culvert relay choice shows the same notice and a **Turn on Culvert and continue** button, and nothing is switched on before you select it.
 
 ## The remote address
 

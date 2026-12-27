@@ -54,7 +54,9 @@ The setup page (`/setup`) walks a fresh install through the admin password, AI p
 
 - The setup token field appears on the password step only when the server requires one. The token is in the server log at first start, or in `AUDICLE_SETUP_TOKEN`.
 - Continue without a password keeps open mode and unlocks the other steps. It is hidden when a setup token is required.
-- The feed access step offers the Culvert relay, your own address or local network only. Choosing Culvert turns it on and turns feed keys on for every feed. Choosing another option turns Culvert off if it was on. Feed keys stay on after that; turn them off in Settings if you want keyless feeds. The server does both in the one save request. When the default feed has a remote address, the last screen shows Local and Remote rows, each with Copy and QR.
+- The feed access step offers the Culvert relay (marked Beta), your own address or local network only. Picking the Culvert relay shows the same notice as Settings, with the privacy and acceptable use links. Nothing changes until you select Turn on Culvert and continue, which turns Culvert on and turns feed keys on for every feed. The server does both in one save request.
+- The Culvert choice is greyed out, with the `AUDICLE_MASTER_PASSPHRASE` hint, when no encryption key is loaded.
+- Your own address and local network only need no confirmation. Saving either turns Culvert off if it was on. Feed keys stay on after that; turn them off in Settings if you want keyless feeds. When the default feed has a remote address, the last screen shows Local and Remote rows, each with Copy and QR.
 - Every other step has a Do this later in Settings button. Finished steps are marked, and any step can be revisited.
 - Progress is read from the server, so a reload resumes at the first open step.
 - Only a fresh install is sent here. Otherwise Settings shows a Finish setup link until setup is complete. Skip setup next to it marks setup complete.
