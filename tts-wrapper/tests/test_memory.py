@@ -108,3 +108,31 @@ def test_cleanup_skips_empty_cache_without_cuda() -> None:
 
     memory.cleanup(FakeTorch())
     assert calls == []
+
+
+def test_vram_stats_reports_device_wide_use(fake_torch) -> None:
+    assert memory.vram_stats(fake_torch(free_mb=100, total_mb=1000)) == {
+        "vram_allocated_mb": 300,
+        "vram_reserved_mb": 500,
+        "vram_used_mb": 900,
+        "vram_total_mb": 1000,
+    }
+
+
+def test_vram_stats_empty_without_torch_cuda_or_on_error(fake_torch) -> None:
+    assert memory.vram_stats(None) == {}
+    assert memory.vram_stats(fake_torch(available=False)) == {}
+    assert memory.vram_stats(fake_torch(raises=True)) == {}
+
+
+def test_over_vram_limit_requires_growth_past_baseline() -> None:
+    stats = {"vram_used_mb": 900, "vram_total_mb": 1000}
+    assert memory.over_vram_limit(stats, 90, 500)
+    assert not memory.over_vram_limit(stats, 91, 500)
+    # Full from the start: no growth, never restarts.
+    assert not memory.over_vram_limit(stats, 90, 900)
+    assert not memory.over_vram_limit(stats, 90, 860)
+    assert memory.over_vram_limit(stats, 90, 850)
+    assert not memory.over_vram_limit(stats, 90, None)
+    assert not memory.over_vram_limit(stats, 0, 500)
+    assert not memory.over_vram_limit({}, 90, 500)
