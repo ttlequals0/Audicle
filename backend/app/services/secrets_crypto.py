@@ -1,16 +1,12 @@
-"""Authenticated encryption for the secrets Audicle stores in its database.
+"""AES-256-GCM encryption for stored secrets as ``enc:v1:<b64 nonce>:<b64 ciphertext+tag>``.
 
-A stored secret is ``enc:v1:<b64 nonce>:<b64 ciphertext+tag>``. The key is derived once per
-process (PBKDF2-HMAC-SHA256) from a passphrase and a random 16-byte salt kept in the settings
-row ``provider_crypto_salt``. The passphrase is ``AUDICLE_MASTER_PASSPHRASE``, else a key file
-generated once on a fresh install. Without either, encryption is unavailable: check
-``is_available()`` or handle ``CryptoUnavailableError``. A value without the prefix is legacy
-plain text and reads through unchanged until the startup migration encrypts it.
+The key is PBKDF2-derived from ``AUDICLE_MASTER_PASSPHRASE`` or a generated key file plus a stored salt; plain text reads through until migrated.
 """
 
 from __future__ import annotations
 
 import base64
+import json
 import logging
 import os
 import secrets
@@ -18,6 +14,8 @@ import sqlite3
 import threading
 import time
 import uuid
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -41,8 +39,7 @@ SOURCE_ENV = "env"
 SOURCE_GENERATED = "generated"
 SOURCE_NONE = "none"
 
-PBKDF2_ITERATIONS = 600_000
-_PBKDF2_ITERATIONS = PBKDF2_ITERATIONS  # tests lower it to keep the KDF fast
+PBKDF2_ITERATIONS = 600_000  # tests lower it to keep the KDF fast
 _KEY_LEN = 32
 _SALT_LEN = 16
 _NONCE_LEN = 12
@@ -68,7 +65,10 @@ RUNTIME_SECRET_KEYS = frozenset(
         "WHISPER_API_KEY",
     }
 )
-SECRET_SETTING_KEYS = SETTINGS_SECRET_KEYS | RUNTIME_SECRET_KEYS
+# Per-host source-fallback cookie jars live inside the JSON blob in the settings row below; each is
+# addressed as the pseudo key ``source_fallbacks#<rule index>``.
+SOURCE_FALLBACKS_KEY = "source_fallbacks"
+_COOKIE_PREFIX = f"{SOURCE_FALLBACKS_KEY}#"
 
 _SECRET_TABLES = (("settings", SETTINGS_SECRET_KEYS), ("runtime_settings", RUNTIME_SECRET_KEYS))
 _NOW = "strftime('%Y-%m-%dT%H:%M:%SZ', 'now')"
@@ -85,7 +85,7 @@ class CryptoUnavailableError(RuntimeError):
 
 
 class SecretWriteRejected(Exception):
-    """A secret write was refused because encryption is unavailable; callers answer 409."""
+    """A secret write was refused because encryption is unavailable; the message is shown to the operator (HTTP 409)."""
 
 
 def key_file_path() -> Path:
@@ -117,10 +117,6 @@ def master_passphrase() -> tuple[str | None, str]:
     return None, SOURCE_NONE
 
 
-def passphrase_source() -> str:
-    return master_passphrase()[1]
-
-
 def is_available() -> bool:
     return master_passphrase()[0] is not None
 
@@ -150,14 +146,88 @@ def retire_generated_key() -> Path | None:
     return retired
 
 
+def _load_blob(conn: sqlite3.Connection) -> dict | None:
+    """The source-fallbacks blob as stored, or None when absent or not a JSON object with a rules list."""
+    raw = settings_store.get(conn, SOURCE_FALLBACKS_KEY)
+    try:
+        blob = json.loads(raw) if raw else None
+    except ValueError:
+        return None
+    return blob if isinstance(blob, dict) and isinstance(blob.get("rules"), list) else None
+
+
 def secret_rows(conn: sqlite3.Connection) -> list[tuple[str, str, str]]:
-    """(table, key, value) for every registered secret that holds a value."""
+    """(table, key, value) for every registered secret that holds a value, cookie jars included."""
     rows = []
     for table, keys in _SECRET_TABLES:
         marks = ",".join("?" * len(keys))
         found = conn.execute(f"SELECT key, value FROM {table} WHERE key IN ({marks})", sorted(keys)).fetchall()
         rows.extend((table, row[0], row[1]) for row in found if row[1])
+    blob = _load_blob(conn)
+    for index, rule in enumerate(blob["rules"] if blob else []):
+        cookies = rule.get("cookies") if isinstance(rule, dict) else None
+        if cookies and isinstance(cookies, str):
+            rows.append(("settings", f"{_COOKIE_PREFIX}{index}", cookies))
     return rows
+
+
+def _fetch(conn: sqlite3.Connection, table: str, key: str) -> str | None:
+    if key.startswith(_COOKIE_PREFIX):
+        blob = _load_blob(conn)
+        index = int(key[len(_COOKIE_PREFIX) :])
+        return blob["rules"][index].get("cookies") if blob and index < len(blob["rules"]) else None
+    row = conn.execute(f"SELECT value FROM {table} WHERE key = ?", (key,)).fetchone()
+    return row[0] if row else None
+
+
+def _put(conn: sqlite3.Connection, table: str, key: str, value: str, expected: str | None = None) -> bool:
+    """Write one secret; with ``expected`` only while it still holds that value. True when a row changed."""
+    if key.startswith(_COOKIE_PREFIX):
+        blob = _load_blob(conn)
+        index = int(key[len(_COOKIE_PREFIX) :])
+        if blob is None or index >= len(blob["rules"]) or (expected is not None and _fetch(conn, table, key) != expected):
+            return False
+        blob["rules"][index]["cookies"] = value
+        return bool(
+            conn.execute(
+                f"UPDATE settings SET value = ?, updated_at = {_NOW} WHERE key = ?",
+                (json.dumps(blob), SOURCE_FALLBACKS_KEY),
+            ).rowcount
+        )
+    if expected is None:
+        sql, args = f"UPDATE {table} SET value = ?, updated_at = {_NOW} WHERE key = ?", (value, key)
+    else:
+        sql = f"UPDATE {table} SET value = ?, updated_at = {_NOW} WHERE key = ? AND value = ?"
+        args = (value, key, expected)
+    return bool(conn.execute(sql, args).rowcount)
+
+
+@contextmanager
+def _transaction(conn: sqlite3.Connection) -> Iterator[None]:
+    """BEGIN IMMEDIATE, then COMMIT on success or ROLLBACK on any error."""
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        yield
+        conn.execute("COMMIT")
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
+
+
+def _store_verified(
+    conn: sqlite3.Connection,
+    table: str,
+    key: str,
+    envelope: str,
+    plain: str,
+    opener: Callable[[str], str],
+    expected: str | None = None,
+) -> bool:
+    """Write an envelope, re-read it and check it opens to ``plain``; call inside a transaction."""
+    changed = _put(conn, table, key, envelope, expected)
+    if changed and opener(_fetch(conn, table, key)) != plain:
+        raise ValueError("the encrypted row does not decrypt to the original")
+    return changed
 
 
 def count_stored_secrets(conn: sqlite3.Connection) -> int:
@@ -168,10 +238,6 @@ def count_stored_secrets(conn: sqlite3.Connection) -> int:
 def count_plaintext_secrets(conn: sqlite3.Connection) -> int:
     """Registered secrets still stored as plain text."""
     return sum(1 for _table, _key, value in secret_rows(conn) if not is_ciphertext(value))
-
-
-def _has_ciphertext_secrets(conn: sqlite3.Connection) -> bool:
-    return any(is_ciphertext(value) for _table, _key, value in secret_rows(conn))
 
 
 def _blocks_generation(conn: sqlite3.Connection) -> bool:
@@ -188,7 +254,7 @@ def ensure_generated_key(conn: sqlite3.Connection) -> bool:
         return False
     path = key_file_path()
     try:
-        with database._flock_exclusive(path.parent, KEY_LOCK_NAME):
+        with database.flock_exclusive(path.parent, KEY_LOCK_NAME):
             # Re-check under the lock, past any cached miss: another process may have won, or a secret was saved.
             _key_file_cache = None
             if is_available():
@@ -228,17 +294,18 @@ def _decode_salt(value: str | None) -> bytes | None:
 
 def _load_or_create_salt(conn: sqlite3.Connection) -> bytes:
     existing = _read_salt_row(conn)
+    has_ciphertext = any(is_ciphertext(row[2]) for row in secret_rows(conn))
     replace_corrupt = False
     if existing:
         salt = _decode_salt(existing)
         if salt is not None:
             return salt
         # A new salt would derive a different key and orphan existing ciphertext, so fail closed while any exists.
-        if _has_ciphertext_secrets(conn):
+        if has_ciphertext:
             raise CryptoUnavailableError("the stored encryption salt is corrupt while encrypted secrets exist")
         logger.warning("the stored encryption salt is corrupt and no secret is encrypted; creating a new one")
         replace_corrupt = True
-    elif _has_ciphertext_secrets(conn):
+    elif has_ciphertext:
         raise CryptoUnavailableError("encrypted secrets exist but the encryption salt is missing")
     if conn.in_transaction:
         # A salt written inside a transaction that later rolls back would leave a cached key nothing can reproduce.
@@ -279,8 +346,14 @@ def _derive_dek(conn: sqlite3.Connection) -> bytes:
 
 
 def _kdf(passphrase: str, salt: bytes) -> bytes:
-    kdf = PBKDF2HMAC(algorithm=hashes.SHA256(), length=_KEY_LEN, salt=salt, iterations=_PBKDF2_ITERATIONS)
+    kdf = PBKDF2HMAC(algorithm=hashes.SHA256(), length=_KEY_LEN, salt=salt, iterations=PBKDF2_ITERATIONS)
     return kdf.derive(passphrase.encode("utf-8"))
+
+
+def is_warm() -> bool:
+    """True when the key for the current passphrase is already derived, so a caller can skip a thread hop."""
+    cached = _dek_cache
+    return cached is not None and cached[0] == master_passphrase()[0]
 
 
 def warm(conn: sqlite3.Connection) -> None:
@@ -316,11 +389,7 @@ def decrypt(conn: sqlite3.Connection, envelope: str) -> str:
 
 
 def decode_secret(conn: sqlite3.Connection, raw: str | None, key: str = "") -> str | None:
-    """The plain text of a stored secret value already read; None when unset or unreadable.
-
-    Plain text passes through. Ciphertext that cannot be opened (no key, wrong key, damage)
-    reads as unset, with one warning per key that names the key but never the value.
-    """
+    """Plain text of a stored value; ciphertext that cannot be opened reads as None, with one warning per key and never the value."""
     if not raw:
         return None
     if not is_ciphertext(raw):
@@ -335,24 +404,19 @@ def decode_secret(conn: sqlite3.Connection, raw: str | None, key: str = "") -> s
 
 
 def migrate_plaintext_secrets(conn: sqlite3.Connection) -> dict:
-    """Encrypt every registered secret still stored as plain text.
-
-    Idempotent. With no key it logs one warning and does nothing. Otherwise a database snapshot
-    is written first and the run aborts, leaving every row untouched, if that fails. Each row is
-    verified to decrypt to its original before its transaction commits.
-    """
+    """Encrypt every plain-text secret after a snapshot, verifying each row before it commits; idempotent, and a no-op without a key."""
     result = {"migrated": 0, "skipped": 0, "backup_path": None}
     if not is_available():
         logger.warning(
             "plain-text secrets are not encrypted: set %s and restart to encrypt them at rest", PASSPHRASE_ENV
         )
         return result
-    if not _plain_rows(conn):
+    if count_plaintext_secrets(conn) == 0:
         return result
     data_dir = Path(conn.execute("PRAGMA database_list").fetchone()[2]).parent
     # The migration lock makes the web and worker processes take one snapshot, not two.
     with database.migration_lock(data_dir):
-        rows = _plain_rows(conn)
+        rows = [row for row in secret_rows(conn) if not is_ciphertext(row[2])]
         if not rows:
             return result
         try:
@@ -362,8 +426,12 @@ def migrate_plaintext_secrets(conn: sqlite3.Connection) -> dict:
             return result
         for table, key, value in rows:
             try:
-                if _encrypt_row(conn, table, key, value):
-                    result["migrated"] += 1
+                envelope = encrypt(conn, value)
+                with _transaction(conn):
+                    changed = _store_verified(
+                        conn, table, key, envelope, value, lambda stored: decrypt(conn, stored), expected=value
+                    )
+                result["migrated"] += int(changed)
             except Exception:
                 # Nothing identifying is logged; the Settings status shows how many rows remain plain.
                 logger.exception("failed to encrypt one stored secret")
@@ -377,36 +445,8 @@ def migrate_plaintext_secrets(conn: sqlite3.Connection) -> dict:
     return result
 
 
-def _plain_rows(conn: sqlite3.Connection) -> list[tuple[str, str, str]]:
-    return [row for row in secret_rows(conn) if not is_ciphertext(row[2])]
-
-
-def _encrypt_row(conn: sqlite3.Connection, table: str, key: str, value: str) -> bool:
-    """Replace one plain row with its envelope if it still holds ``value``; True when it did."""
-    envelope = encrypt(conn, value)
-    conn.execute("BEGIN IMMEDIATE")
-    try:
-        changed = conn.execute(
-            f"UPDATE {table} SET value = ?, updated_at = {_NOW} WHERE key = ? AND value = ?",
-            (envelope, key, value),
-        ).rowcount
-        if changed:
-            stored = conn.execute(f"SELECT value FROM {table} WHERE key = ?", (key,)).fetchone()[0]
-            if decrypt(conn, stored) != value:
-                raise ValueError("the encrypted row does not decrypt to the original")
-        conn.execute("COMMIT")
-    except BaseException:
-        conn.execute("ROLLBACK")
-        raise
-    return bool(changed)
-
-
 def rotate(conn: sqlite3.Connection, old_passphrase: str, new_passphrase: str) -> int:
-    """Re-encrypt every encrypted row under a new passphrase and a fresh salt, in one transaction.
-
-    Offline only: the caller sets the environment passphrase to the old value first, and to the
-    new one before the next start. A snapshot is written first and its failure aborts the rotation.
-    """
+    """Offline: re-encrypt every encrypted secret under a new passphrase and salt in one verified transaction, after a snapshot."""
     global _dek_cache
     current, source = master_passphrase()
     if not current:
@@ -429,37 +469,40 @@ def rotate(conn: sqlite3.Connection, old_passphrase: str, new_passphrase: str) -
     }
     new_salt = secrets.token_bytes(_SALT_LEN)
     new_dek = _kdf(new_passphrase, new_salt)
-    fresh = {row: _seal(new_dek, plain) for row, plain in plaintexts.items()}
 
-    conn.execute("BEGIN IMMEDIATE")
-    try:
-        for (table, key), envelope in fresh.items():
-            conn.execute(
-                f"UPDATE {table} SET value = ?, updated_at = {_NOW} WHERE key = ?",
-                (envelope, key),
-            )
+    with _transaction(conn):
+        for (table, key), plain in plaintexts.items():
+            _store_verified(conn, table, key, _seal(new_dek, plain), plain, lambda stored: _open(new_dek, stored))
         conn.execute(
             f"INSERT INTO settings (key, value, updated_at) VALUES (?, ?, {_NOW}) "
             "ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
             (SALT_KEY, base64.b64encode(new_salt).decode("ascii")),
         )
-        for (table, key), plain in plaintexts.items():
-            stored = conn.execute(f"SELECT value FROM {table} WHERE key = ?", (key,)).fetchone()[0]
-            if _open(new_dek, stored) != plain:
-                raise ValueError("a re-encrypted row does not decrypt to the original")
-        conn.execute("COMMIT")
-    except BaseException:
-        conn.execute("ROLLBACK")
-        raise
     with _lock:
         _dek_cache = (new_passphrase, new_dek)
-    return len(fresh)
+    return len(plaintexts)
 
 
 def encryption_status(conn: sqlite3.Connection) -> dict:
-    """Key source and the count of secrets still stored as plain text; never key material."""
+    """Key source, plain-text count and the count of encrypted secrets the current key cannot open; never key material."""
+    passphrase, source = master_passphrase()
+    rows = secret_rows(conn)
+    sealed = [value for _table, _key, value in rows if is_ciphertext(value)]
+    unreadable = 0
+    if passphrase and sealed:
+        try:
+            dek = _derive_dek(conn)
+        except CryptoUnavailableError:
+            unreadable = len(sealed)
+        else:
+            for value in sealed:
+                try:
+                    _open(dek, value)
+                except (InvalidTag, ValueError):
+                    unreadable += 1
     return {
-        "crypto_ready": is_available(),
-        "key_source": passphrase_source(),
-        "plaintext_secrets": count_plaintext_secrets(conn),
+        "crypto_ready": passphrase is not None,
+        "key_source": source,
+        "plaintext_secrets": len(rows) - len(sealed),
+        "unreadable_secrets": unreadable,
     }

@@ -1,7 +1,8 @@
 """Operator config for source-extraction paywall fallbacks.
 
 Stored as one JSON blob in the ``settings`` table (key ``source_fallbacks``):
-``{default_proxy, min_chars, rules: [{host, proxy, custom_template}]}``. A rule's
+``{default_proxy, min_chars, rules: [{host, proxy, custom_template, cookies}]}``, each non-empty
+``cookies`` held as an ``enc:v1:`` envelope (see ``secrets_crypto``). A rule's
 ``proxy`` may be "" -- meaning "use the global default" -- so the operator's default
 proxy can change without re-pinning every row. Built-in rules live in
 ``source_fallbacks.BUILTIN``; operator rules layer on top at extraction time via
@@ -17,10 +18,14 @@ from typing import Any
 
 from app.config import Settings
 from app.core import database
-from app.services import settings_store
+from app.services import secrets_crypto, settings_store
 from app.services.source_fallbacks import PROXY_KEYS, SourceFallback, build_registry
 
-_KEY = "source_fallbacks"
+_KEY = secrets_crypto.SOURCE_FALLBACKS_KEY
+CRYPTO_MESSAGE = (
+    "Secret encryption must be set up before cookie jars can be saved. "
+    "Set AUDICLE_MASTER_PASSPHRASE and restart."
+)
 _DEFAULT_PROXY = "googlebot"
 _DEFAULT_MIN_CHARS = 3000
 # A bare host after lowercasing: letters/digits/dots/hyphens only (no scheme, path,
@@ -121,12 +126,22 @@ def _validate(config: dict[str, Any]) -> dict[str, Any]:
     return {"default_proxy": default_proxy, "min_chars": min_chars, "rules": rules}
 
 
+def _rules(config: object) -> list[dict[str, Any]]:
+    rules = config.get("rules") if isinstance(config, dict) else None
+    return [rule for rule in rules if isinstance(rule, dict)] if isinstance(rules, list) else []
+
+
 def load(conn: sqlite3.Connection) -> dict[str, Any]:
     raw = settings_store.get(conn, _KEY)
     if not raw:
         return _defaults()
     try:
-        return _validate(json.loads(raw))
+        config = json.loads(raw)
+        for rule in _rules(config):
+            if isinstance(rule.get("cookies"), str):
+                # An unreadable jar reads as no cookies, with one warning and never the value.
+                rule["cookies"] = secrets_crypto.decode_secret(conn, rule["cookies"], _KEY) or ""
+        return _validate(config)
     except (ValueError, TypeError, json.JSONDecodeError):
         # A corrupt stored blob must never break extraction.
         return _defaults()
@@ -145,7 +160,35 @@ def load_registry(settings: Settings) -> tuple[SourceFallback, ...]:
     )
 
 
+def _seal_cookies(conn: sqlite3.Connection, validated: dict[str, Any]) -> dict[str, Any]:
+    """The config with each non-empty cookie jar encrypted; an unreadable stored jar is kept when its rule sends none."""
+    try:
+        stored = _rules(json.loads(settings_store.get(conn, _KEY) or "{}"))
+    except ValueError:
+        stored = []
+    unreadable = {
+        str(rule.get("host", "")): rule["cookies"]
+        for rule in stored
+        if secrets_crypto.is_ciphertext(rule.get("cookies"))
+        and secrets_crypto.decode_secret(conn, rule["cookies"], _KEY) is None
+    }
+    rules = []
+    for rule in validated["rules"]:
+        if rule["cookies"]:
+            if not secrets_crypto.is_available():
+                raise secrets_crypto.SecretWriteRejected(CRYPTO_MESSAGE)
+            try:
+                sealed = secrets_crypto.encrypt(conn, rule["cookies"])
+            except secrets_crypto.CryptoUnavailableError as exc:
+                raise secrets_crypto.SecretWriteRejected(CRYPTO_MESSAGE) from exc
+            rule = {**rule, "cookies": sealed}
+        elif rule["host"] in unreadable:
+            rule = {**rule, "cookies": unreadable[rule["host"]]}
+        rules.append(rule)
+    return {**validated, "rules": rules}
+
+
 def save(conn: sqlite3.Connection, config: dict[str, Any]) -> dict[str, Any]:
     validated = _validate(config)
-    settings_store.set_(conn, _KEY, json.dumps(validated))
+    settings_store.set_(conn, _KEY, json.dumps(_seal_cookies(conn, validated)))
     return validated

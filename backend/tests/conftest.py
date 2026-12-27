@@ -71,7 +71,7 @@ def _isolate_secrets_crypto(monkeypatch: pytest.MonkeyPatch):
     from app.services import secrets_crypto
 
     monkeypatch.delenv("AUDICLE_MASTER_PASSPHRASE", raising=False)
-    monkeypatch.setattr(secrets_crypto, "_PBKDF2_ITERATIONS", 1000)
+    monkeypatch.setattr(secrets_crypto, "PBKDF2_ITERATIONS", 1000)
     secrets_crypto.reset_cache()
     yield
     secrets_crypto.reset_cache()

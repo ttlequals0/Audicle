@@ -19,6 +19,8 @@ from app.culvert import identity as ident
 from app.services import runtime_settings, secrets_crypto
 from app.services import settings_store as store
 
+DEFAULT_ITERATIONS = secrets_crypto.PBKDF2_ITERATIONS  # read before the autouse fixture lowers it
+
 SECRET = "sk-test-0123456789"
 ROW = ("runtime_settings", "OPENAI_API_KEY")
 CULVERT_ROW = ("settings", "culvert_route_token")
@@ -79,9 +81,9 @@ def test_missing_passphrase_raises(env):
 
 
 def test_kdf_is_pbkdf2_sha256_with_600000_iterations(monkeypatch):
-    monkeypatch.setattr(secrets_crypto, "_PBKDF2_ITERATIONS", secrets_crypto.PBKDF2_ITERATIONS)
+    monkeypatch.setattr(secrets_crypto, "PBKDF2_ITERATIONS", DEFAULT_ITERATIONS)
     salt = bytes(range(16))
-    assert secrets_crypto.PBKDF2_ITERATIONS == 600_000
+    assert DEFAULT_ITERATIONS == 600_000
     assert secrets_crypto._kdf("pass", salt) == hashlib.pbkdf2_hmac("sha256", b"pass", salt, 600_000, 32)
 
 
@@ -173,7 +175,7 @@ def test_fresh_install_generates_a_private_key_file(env):
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
     text = path.read_text()
     assert len(text.strip()) >= 32 and text.endswith("\n")
-    assert secrets_crypto.passphrase_source() == "generated" and secrets_crypto.is_available()
+    assert secrets_crypto.master_passphrase()[1] == "generated" and secrets_crypto.is_available()
     assert list(env.glob(".encryption_key.*.tmp")) == []
 
 
@@ -446,7 +448,7 @@ def test_registry_matches_the_stored_secret_surface():
     assert secrets_crypto.RUNTIME_SECRET_KEYS == runtime_settings.MASKED_KEYS
     assert runtime_settings.MASKED_KEYS <= runtime_settings.ALLOWED_KEYS
     excluded = {"session_secret", "app_password", "FEED_AUTH_KEY", "feeds.auth_key"}
-    assert not excluded & secrets_crypto.SECRET_SETTING_KEYS
+    assert not excluded & (secrets_crypto.SETTINGS_SECRET_KEYS | secrets_crypto.RUNTIME_SECRET_KEYS)
     assert "AUDICLE_MASTER_PASSPHRASE" not in runtime_settings.ALLOWED_KEYS
 
 
@@ -554,3 +556,126 @@ def test_script_rejects_mismatched_passphrases(env, encrypted, monkeypatch):
     script = _load_script()
     _answers(monkeypatch, script, encrypted, "one", "two")
     assert script.main() == 2
+
+
+# --- review follow-ups -------------------------------------------------------
+
+
+def test_script_reports_the_rotation_when_only_the_key_file_cannot_be_retired(env, monkeypatch, capsys):
+    with _conn(env) as conn:
+        secrets_crypto.ensure_generated_key(conn)
+        _rotation_setup(conn)
+
+    def denied():
+        raise OSError("permission denied")
+
+    monkeypatch.setattr(secrets_crypto, "retire_generated_key", denied)
+    script = _load_script()
+    _answers(monkeypatch, script, "brand-new-pass", "brand-new-pass")
+    assert script.main() != 0
+    captured = capsys.readouterr()
+    assert "rotated 2 encrypted secrets" in captured.out and "AUDICLE_MASTER_PASSPHRASE" in captured.out
+    assert ".encryption_key" in captured.err and "by hand" in captured.err
+    assert "unchanged" not in captured.err and "rotation failed" not in captured.err
+    assert "brand-new-pass" not in captured.out + captured.err
+    _set_passphrase(monkeypatch, "brand-new-pass")
+    with _conn(env) as conn:
+        assert secrets_crypto.decrypt(conn, _get(conn, ROW)) == SECRET
+
+
+def test_script_failure_of_rotate_itself_says_unchanged_and_names_the_error(env, encrypted, monkeypatch, capsys):
+    with _conn(env) as conn:
+        _rotation_setup(conn)
+
+    def boom(conn, old, new):
+        raise ValueError("boom")
+
+    monkeypatch.setattr(secrets_crypto, "rotate", boom)
+    script = _load_script()
+    _answers(monkeypatch, script, encrypted, "brand-new-pass", "brand-new-pass")
+    assert script.main() == 1
+    err = capsys.readouterr().err
+    assert "rotation failed (ValueError: boom)" in err and "unchanged" in err
+    assert "brand-new-pass" not in err and encrypted not in err
+
+
+def test_bootstrap_takes_the_runtime_lock_before_migrations(env, monkeypatch):
+    real = database.run_migrations
+    seen = {}
+
+    def probe(data_dir):
+        try:
+            runtime_lock.release_lock(runtime_lock.acquire_offline_lock(data_dir))
+            seen["refused"] = False
+        except runtime_lock.ServiceRunningError:
+            seen["refused"] = True
+        return real(data_dir)
+
+    monkeypatch.setattr(database, "run_migrations", probe)
+    startup.bootstrap(get_settings(), process_label="test")
+    assert seen == {"refused": True}
+
+
+def test_startup_warns_with_a_count_only_when_the_key_cannot_open_a_secret(env, encrypted, monkeypatch, caplog):
+    with _conn(env) as conn:
+        _put(conn, ROW, secrets_crypto.encrypt(conn, SECRET))
+        before = _get(conn, ROW)
+    _set_passphrase(monkeypatch, "a-different-passphrase")
+    with caplog.at_level(logging.WARNING):
+        startup._prepare_secrets(get_settings(), logging.getLogger("test"))
+    assert "1 stored secrets cannot be decrypted" in caplog.text
+    assert SECRET not in caplog.text and before not in caplog.text and "a-different-passphrase" not in caplog.text
+    with _conn(env) as conn:
+        assert _get(conn, ROW) == before
+        status = secrets_crypto.encryption_status(conn)
+    assert status["unreadable_secrets"] == 1 and status["plaintext_secrets"] == 0
+
+
+def test_status_counts_nothing_unreadable_without_a_key_or_with_the_right_key(env, encrypted, monkeypatch):
+    with _conn(env) as conn:
+        _put(conn, ROW, secrets_crypto.encrypt(conn, SECRET))
+        assert secrets_crypto.encryption_status(conn)["unreadable_secrets"] == 0
+        _set_passphrase(monkeypatch, None)
+        status = secrets_crypto.encryption_status(conn)
+    assert status["unreadable_secrets"] == 0 and status["crypto_ready"] is False
+
+
+def test_the_migration_snapshot_is_private_whatever_the_database_mode(env, encrypted):
+    with _conn(env) as conn:
+        _put(conn, ROW, SECRET)
+        database.db_path(env).chmod(0o644)
+        result = secrets_crypto.migrate_plaintext_secrets(conn)
+    assert stat.S_IMODE(Path(result["backup_path"]).stat().st_mode) == 0o600
+
+
+def test_is_warm_follows_the_derived_key_and_the_passphrase(env, encrypted, monkeypatch):
+    assert secrets_crypto.is_warm()
+    _set_passphrase(monkeypatch, encrypted)
+    assert not secrets_crypto.is_warm()
+    with _conn(env) as conn:
+        secrets_crypto.warm(conn)
+    assert secrets_crypto.is_warm()
+    _set_passphrase(monkeypatch, "another-passphrase")
+    assert not secrets_crypto.is_warm()
+
+
+def test_both_encryption_errors_become_one_409_in_one_place():
+    from app.api import errors
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    app = FastAPI()
+    errors.register(app)
+
+    @app.get("/rejected")
+    def rejected():
+        raise secrets_crypto.SecretWriteRejected("set it up first")
+
+    @app.get("/unavailable")
+    def unavailable():
+        raise secrets_crypto.CryptoUnavailableError("the stored salt is corrupt")
+
+    with TestClient(app) as client:
+        first, second = client.get("/rejected"), client.get("/unavailable")
+    assert (first.status_code, first.json()["error"]) == (409, "set it up first")
+    assert (second.status_code, second.json()["error"]) == (409, "the stored salt is corrupt")
