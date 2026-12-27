@@ -8,6 +8,7 @@ type-coerced against the ``Settings`` field annotations so a stored string
 
 from __future__ import annotations
 
+import contextlib
 import json
 import operator
 import re
@@ -22,12 +23,14 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 
 from app.api.deps import get_conn
 from app.config import RUNTIME_SETTING_BOUNDS, Settings, get_settings, parse_extra_body
+from app.core.masking import MASK_SENTINEL
 from app.services import (
     chapters,
     feed,
     feed_revision,
     feeds,
     runtime_settings,
+    secrets_crypto,
     sidecar_settings,
     slug,
 )
@@ -45,6 +48,13 @@ _ENDPOINT_MANAGED_KEYS = frozenset({"FEED_AUTH_ENABLED", "FEED_AUTH_KEY"})
 _CULVERT_KEYS = frozenset({"CULVERT_ENABLED", "CULVERT_SERVER_URL"})
 
 
+class EncryptionStatus(BaseModel):
+    crypto_ready: bool
+    key_source: Literal["env", "generated", "none"]
+    plaintext_secrets: int  # stored secrets not yet encrypted
+    unreadable_secrets: int  # encrypted secrets the current key cannot open
+
+
 class SettingsResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -57,6 +67,7 @@ class SettingsResponse(BaseModel):
     # The public feed URL, slug-derived from the effective FEED_TITLE, so the UI
     # shows the real subscribe URL without reimplementing slugify client-side.
     feed_url: str
+    encryption: EncryptionStatus
 
 
 @router.get(
@@ -70,7 +81,11 @@ async def get_settings_overrides(
     stored = runtime_settings.get_all(conn)
     effective = runtime_settings.validated_overlay(settings, stored)
     return _masked_response(
-        stored, effective, _effective_feed_key(conn, effective), defaults_settings=settings
+        stored,
+        effective,
+        await _encryption_status(conn),
+        _effective_feed_key(conn, effective),
+        defaults_settings=settings,
     )
 
 
@@ -209,6 +224,10 @@ async def put_settings_overrides(
     # The current feed slug, before applying, so a FEED_TITLE rename can be
     # detected below. Derived live from the effective title (no stored copy
     # to drift from the live FEED_TITLE the feed is actually served at).
+    if runtime_settings.MASKED_KEYS & payload.keys():
+        # get_conn opens with check_same_thread=False and the handler awaits, so a thread has the connection alone.
+        with contextlib.suppress(secrets_crypto.CryptoUnavailableError):
+            await secrets_crypto.run_when_cold(secrets_crypto.warm, conn)
     conn.execute("BEGIN IMMEDIATE")
     try:
         stored_before = runtime_settings.get_all(conn)
@@ -216,7 +235,7 @@ async def put_settings_overrides(
         updates: dict[str, Any | None] = {}
         proposed = dict(stored_before)
         for key, value in payload.items():
-            if key in runtime_settings.MASKED_KEYS and value == runtime_settings.MASK_SENTINEL:
+            if key in runtime_settings.MASKED_KEYS and value == MASK_SENTINEL:
                 continue
             if value is None:
                 updates[key] = None
@@ -265,7 +284,11 @@ async def put_settings_overrides(
 
     effective = runtime_settings.validated_overlay(settings, stored)
     return _masked_response(
-        stored, effective, _effective_feed_key(conn, effective), defaults_settings=settings
+        stored,
+        effective,
+        await _encryption_status(conn),
+        _effective_feed_key(conn, effective),
+        defaults_settings=settings,
     )
 
 
@@ -284,9 +307,14 @@ def _effective_feed_key(conn: sqlite3.Connection, settings: Settings) -> str | N
     return key if enabled else None
 
 
+async def _encryption_status(conn: sqlite3.Connection) -> dict:
+    return await secrets_crypto.run_when_cold(secrets_crypto.encryption_status, conn)
+
+
 def _masked_response(
     stored: dict[str, str],
     settings: Settings,
+    encryption: dict,
     feed_key: str | None = None,
     *,
     defaults_settings: Settings | None = None,
@@ -303,7 +331,7 @@ def _masked_response(
         if runtime_settings.is_env_default(key, value, env_defaults):
             continue
         if key in runtime_settings.MASKED_KEYS:
-            values[key] = runtime_settings.MASK_SENTINEL if value else ""
+            values[key] = MASK_SENTINEL if value else ""
         else:
             values[key] = _coerce(key, value, settings)
     return SettingsResponse(
@@ -311,6 +339,7 @@ def _masked_response(
         values=values,
         defaults=_defaults_map(defaults_settings or settings),
         feed_url=feed.feed_url_with_key(settings.BASE_URL, _effective_title(stored, settings), feed_key),
+        encryption=EncryptionStatus(**encryption),
     )
 
 
@@ -330,7 +359,7 @@ def _defaults_map(settings: Settings) -> dict[str, Any]:
     for key in runtime_settings.ALLOWED_KEYS:
         value = getattr(settings, key, None)
         if key in runtime_settings.MASKED_KEYS:
-            defaults[key] = runtime_settings.MASK_SENTINEL if value else ""
+            defaults[key] = MASK_SENTINEL if value else ""
         else:
             defaults[key] = value
     return defaults

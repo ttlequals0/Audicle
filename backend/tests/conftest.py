@@ -65,6 +65,19 @@ def _stub_ssrf_resolver(request: pytest.FixtureRequest, monkeypatch: pytest.Monk
 
 
 @pytest.fixture(autouse=True)
+def _isolate_secrets_crypto(monkeypatch: pytest.MonkeyPatch):
+    """No test inherits a cached key, a passphrase from the environment or a key file; the KDF runs cheap."""
+
+    from app.services import secrets_crypto
+
+    monkeypatch.delenv("AUDICLE_MASTER_PASSPHRASE", raising=False)
+    monkeypatch.setattr(secrets_crypto, "PBKDF2_ITERATIONS", 1000)
+    secrets_crypto.reset_cache()
+    yield
+    secrets_crypto.reset_cache()
+
+
+@pytest.fixture(autouse=True)
 def _reset_login_rate_limiter():
     """The slowapi limiter on the login route is a module-level singleton;
     its in-memory store accumulates hits across tests and eventually 429s.
@@ -276,8 +289,27 @@ def pdf_book(texts: list[str], outline: list[tuple[str, int]]) -> bytes:
     return buf.getvalue()
 
 
+TEST_PASSPHRASE = "test-master-passphrase"
+
+
 @pytest.fixture
-def culvert_db(env):
+def encrypted(env, monkeypatch: pytest.MonkeyPatch) -> str:
+    """Secret encryption set up on a migrated database in the test data dir; returns the passphrase."""
+
+    from app.core import database
+    from app.services import secrets_crypto
+
+    database.run_migrations(env)
+    monkeypatch.setenv("AUDICLE_MASTER_PASSPHRASE", TEST_PASSPHRASE)
+    get_settings.cache_clear()
+    secrets_crypto.reset_cache()
+    with database.connection(env) as conn:
+        secrets_crypto.warm(conn)
+    return TEST_PASSPHRASE
+
+
+@pytest.fixture
+def culvert_db(env, encrypted):
     """A Culvert SettingsDb on a migrated database in the test data dir."""
 
     from app.core import database

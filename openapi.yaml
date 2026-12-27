@@ -752,9 +752,7 @@ paths:
           content:
             application/json:
               schema:
-                additionalProperties: true
-                type: object
-                title: Response Read Source Fallbacks Api V1 Source Fallbacks Get
+                $ref: '#/components/schemas/SourceFallbacksOut'
       security:
       - {}
       - AdminSession: []
@@ -777,9 +775,7 @@ paths:
           content:
             application/json:
               schema:
-                additionalProperties: true
-                type: object
-                title: Response Write Source Fallbacks Api V1 Source Fallbacks Put
+                $ref: '#/components/schemas/SourceFallbacksOut'
         '400':
           description: Invalid request
           content:
@@ -3144,6 +3140,19 @@ components:
       - can_resume
       - chapters
       title: BookResponse
+    BuiltinOut:
+      properties:
+        host:
+          type: string
+          title: Host
+        proxy:
+          type: string
+          title: Proxy
+      type: object
+      required:
+      - host
+      - proxy
+      title: BuiltinOut
     ChaptersRegenResponse:
       properties:
         episode_id:
@@ -3235,6 +3244,9 @@ components:
         identity_exists:
           type: boolean
           title: Identity Exists
+        crypto_ready:
+          type: boolean
+          title: Crypto Ready
         feed_auth_enabled:
           type: boolean
           title: Feed Auth Enabled
@@ -3251,6 +3263,7 @@ components:
       - status
       - rotation
       - identity_exists
+      - crypto_ready
       - feed_auth_enabled
       - remote_base
       title: CulvertOut
@@ -3289,6 +3302,31 @@ components:
       - id
       - files_removed
       title: DeleteEpisodeResponse
+    EncryptionStatus:
+      properties:
+        crypto_ready:
+          type: boolean
+          title: Crypto Ready
+        key_source:
+          type: string
+          enum:
+          - env
+          - generated
+          - none
+          title: Key Source
+        plaintext_secrets:
+          type: integer
+          title: Plaintext Secrets
+        unreadable_secrets:
+          type: integer
+          title: Unreadable Secrets
+      type: object
+      required:
+      - crypto_ready
+      - key_source
+      - plaintext_secrets
+      - unreadable_secrets
+      title: EncryptionStatus
     EpisodeListItem:
       properties:
         id:
@@ -4037,6 +4075,19 @@ components:
       - prompt
       - is_default
       title: PromptResponse
+    ProxyOut:
+      properties:
+        key:
+          type: string
+          title: Key
+        label:
+          type: string
+          title: Label
+      type: object
+      required:
+      - key
+      - label
+      title: ProxyOut
     PurgeResponse:
       properties:
         older_than_days:
@@ -4092,6 +4143,43 @@ components:
       required:
       - chapters
       title: QueueChaptersRequest
+    RuleOut:
+      properties:
+        id:
+          type: string
+          title: Id
+        host:
+          type: string
+          title: Host
+        proxy:
+          type: string
+          title: Proxy
+        custom_template:
+          type: string
+          title: Custom Template
+        cookies:
+          type: string
+          title: Cookies
+        cookies_unreadable:
+          type: boolean
+          title: Cookies Unreadable
+        invalid:
+          type: boolean
+          title: Invalid
+          default: false
+        invalid_reason:
+          type: string
+          title: Invalid Reason
+          default: ''
+      type: object
+      required:
+      - id
+      - host
+      - proxy
+      - custom_template
+      - cookies
+      - cookies_unreadable
+      title: RuleOut
     SettingsResponse:
       properties:
         allowlist:
@@ -4110,6 +4198,8 @@ components:
         feed_url:
           type: string
           title: Feed Url
+        encryption:
+          $ref: '#/components/schemas/EncryptionStatus'
       additionalProperties: false
       type: object
       required:
@@ -4117,6 +4207,7 @@ components:
       - values
       - defaults
       - feed_url
+      - encryption
       title: SettingsResponse
     SlotInfo:
       properties:
@@ -4141,6 +4232,37 @@ components:
       - slot
       - filled
       title: SlotInfo
+    SourceFallbacksOut:
+      properties:
+        default_proxy:
+          type: string
+          title: Default Proxy
+        min_chars:
+          type: integer
+          title: Min Chars
+        rules:
+          items:
+            $ref: '#/components/schemas/RuleOut'
+          type: array
+          title: Rules
+        available_proxies:
+          items:
+            $ref: '#/components/schemas/ProxyOut'
+          type: array
+          title: Available Proxies
+        builtin:
+          items:
+            $ref: '#/components/schemas/BuiltinOut'
+          type: array
+          title: Builtin
+      type: object
+      required:
+      - default_proxy
+      - min_chars
+      - rules
+      - available_proxies
+      - builtin
+      title: SourceFallbacksOut
     SubmitRequest:
       properties:
         url:

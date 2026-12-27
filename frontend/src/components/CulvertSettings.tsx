@@ -6,6 +6,7 @@ import {
   CULVERT_DOCS_URL,
   CULVERT_KEY,
   CULVERT_PATH,
+  RELAY_ADDRESS_EXISTS,
   Culvert,
   Tone,
   lastErrorText,
@@ -14,6 +15,7 @@ import {
 } from "../lib/culvert";
 import { useCopy } from "../lib/useCopy";
 import CulvertDisclosure from "./CulvertDisclosure";
+import EncryptionHint from "./EncryptionHint";
 import StatusMessage, { useStatusMessage } from "./StatusMessage";
 import Toggle from "./Toggle";
 
@@ -52,7 +54,8 @@ export default function CulvertSettings() {
     onError: (e, body) => {
       setConfirmOn(false);
       // The server knows about an address this page does not: warn, then resend with confirm.
-      if (e instanceof ApiError && e.status === 409 && body.server_url && !body.confirm) {
+      // Other 409s, such as missing encryption, show their own message.
+      if (e instanceof ApiError && e.code === RELAY_ADDRESS_EXISTS && body.server_url && !body.confirm) {
         setConfirmMove(true);
         return;
       }
@@ -68,6 +71,7 @@ export default function CulvertSettings() {
   const changed = urlDraft !== null && urlDraft.trim() !== data.server_url;
   const official = data.server_url === data.default_server_url;
   const text = data.enabled ? stateText(data.status.state) : null;
+  const blockedByCrypto = !data.crypto_ready && !data.enabled;
   const showError = data.enabled && data.status.lastError && data.status.state !== "connected";
 
   const save = (body: PutBody) => {
@@ -100,6 +104,12 @@ export default function CulvertSettings() {
         </a>
       </div>
 
+      {!data.crypto_ready && (
+        <p className="text-sm text-warning" role="alert">
+          Culvert needs secret encryption to store its address. <EncryptionHint />
+        </p>
+      )}
+
       <div className="flex items-center justify-between gap-3 py-1">
         <label className="label mb-0" htmlFor="culvert-enabled">
           Use Culvert
@@ -108,7 +118,7 @@ export default function CulvertSettings() {
           id="culvert-enabled"
           label="Use Culvert"
           checked={data.enabled}
-          disabled={putM.isPending}
+          disabled={putM.isPending || blockedByCrypto}
           onChange={(on) => {
             status.clear();
             if (on) setConfirmOn(true);
@@ -122,7 +132,7 @@ export default function CulvertSettings() {
           <h4 className="text-sm font-bold">Turn on Culvert?</h4>
           <CulvertDisclosure official={official} feedKeysOn={data.feed_auth_enabled} />
           <div className="flex flex-wrap gap-2">
-            <button type="button" className="btn-primary" disabled={putM.isPending} onClick={() => save({ enabled: true })}>
+            <button type="button" className="btn-primary" disabled={putM.isPending || !data.crypto_ready} onClick={() => save({ enabled: true })}>
               {putM.isPending ? "Turning on..." : "Turn on Culvert"}
             </button>
             <button type="button" className="btn-ghost" onClick={() => setConfirmOn(false)}>

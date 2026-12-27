@@ -14,6 +14,7 @@ import {
   type Culvert,
   type CulvertState,
 } from "../lib/culvert";
+import { SECRET_ENCRYPTION_DOCS_URL } from "../lib/docs";
 import { renderWithClient } from "../test/feedFixtures";
 
 const { apiMock } = vi.hoisted(() => ({ apiMock: vi.fn() }));
@@ -30,6 +31,7 @@ const culvert = (over: Partial<Culvert> = {}, state: CulvertState = "disabled"):
   server_url: DEFAULT_URL,
   default_server_url: DEFAULT_URL,
   identity_exists: false,
+  crypto_ready: true,
   feed_auth_enabled: false,
   remote_base: null,
   status: { state, lastError: null, lastConnectedAt: null, addPage: false },
@@ -211,7 +213,9 @@ describe("Culvert settings", () => {
       if (init?.method === "PUT") {
         const body = JSON.parse(init.body!);
         if (!body.confirm) {
-          return Promise.reject(new ApiError(409, { detail: "A different relay server needs a new address.", status: 409 }));
+          return Promise.reject(
+            new ApiError(409, { error: "Move your address?", status: 409, details: { code: "relay_address_exists" } })
+          );
         }
         current = { ...current, server_url: body.server_url };
         return Promise.resolve(current);
@@ -229,6 +233,20 @@ describe("Culvert settings", () => {
     );
   });
 
+  it("does not read the message text: a 409 without the code is an ordinary failure", async () => {
+    const user = userEvent.setup();
+    apiMock.mockImplementation((_path: string, init?: { method?: string }) =>
+      init?.method === "PUT"
+        ? Promise.reject(new ApiError(409, { error: "A different relay server needs a new address.", status: 409 }))
+        : Promise.resolve(current)
+    );
+    renderWithClient(<CulvertSettings />);
+    fireEvent.change(await screen.findByLabelText("Relay server"), { target: { value: "https://other.example.com" } });
+    await user.click(screen.getByRole("button", { name: "Save server" }));
+    expect(await screen.findByText("A different relay server needs a new address.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Change server" })).not.toBeInTheDocument();
+  });
+
   it("still shows a non-confirm failure message", async () => {
     const user = userEvent.setup();
     apiMock.mockImplementation((_path: string, init?: { method?: string }) =>
@@ -240,5 +258,53 @@ describe("Culvert settings", () => {
     fireEvent.change(await screen.findByLabelText("Relay server"), { target: { value: "http://x.example.com" } });
     await user.click(screen.getByRole("button", { name: "Save server" }));
     expect(await screen.findByText("server_url must be an https URL with a host and no path")).toBeInTheDocument();
+  });
+  it("shows no encryption notice when encryption is ready", async () => {
+    renderWithClient(<CulvertSettings />);
+    expect(await screen.findByRole("switch", { name: "Use Culvert" })).toBeEnabled();
+    expect(screen.queryByText(/needs secret encryption/i)).not.toBeInTheDocument();
+  });
+
+  it("explains the missing key, links the docs and blocks turning on", async () => {
+    current = culvert({ crypto_ready: false });
+    renderWithClient(<CulvertSettings />);
+    const toggle = await screen.findByRole("switch", { name: "Use Culvert" });
+    expect(toggle).toBeDisabled();
+    expect(screen.getByRole("alert")).toHaveTextContent(/needs secret encryption.*AUDICLE_MASTER_PASSPHRASE.*restart/i);
+    expect(screen.getByRole("link", { name: "How to set it up" })).toHaveAttribute("href", SECRET_ENCRYPTION_DOCS_URL);
+    fireEvent.click(toggle);
+    expect(screen.queryByRole("button", { name: "Turn on Culvert" })).not.toBeInTheDocument();
+    expect(puts()).toHaveLength(0);
+  });
+
+  it("disables the Turn on button if the key goes away while the disclosure is open", async () => {
+    const user = userEvent.setup();
+    renderWithClient(<CulvertSettings />);
+    await user.click(await screen.findByRole("switch", { name: "Use Culvert" }));
+    expect(await screen.findByRole("button", { name: "Turn on Culvert" })).toBeEnabled();
+  });
+
+  it("still turns Culvert off when the key is lost", async () => {
+    current = culvert({ enabled: true, crypto_ready: false }, "address_lost");
+    const user = userEvent.setup();
+    renderWithClient(<CulvertSettings />);
+    const toggle = await screen.findByRole("switch", { name: "Use Culvert" });
+    expect(screen.getByText(/needs secret encryption/i)).toBeInTheDocument();
+    expect(toggle).toBeEnabled();
+    await user.click(toggle);
+    await waitFor(() => expect(puts()).toEqual([{ path: "/api/v1/culvert", body: { enabled: false } }]));
+  });
+
+  it("shows the server message for an encryption 409 on a server change, not the move warning", async () => {
+    const user = userEvent.setup();
+    const message = "Secret encryption must be set up before Culvert can store its address.";
+    apiMock.mockImplementation((_path: string, init?: { method?: string }) =>
+      init?.method === "PUT" ? Promise.reject(new ApiError(409, { error: message })) : Promise.resolve(current)
+    );
+    renderWithClient(<CulvertSettings />);
+    fireEvent.change(await screen.findByLabelText("Relay server"), { target: { value: "https://other.example.com" } });
+    await user.click(screen.getByRole("button", { name: "Save server" }));
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Change server" })).not.toBeInTheDocument();
   });
 });

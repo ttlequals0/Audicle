@@ -19,6 +19,7 @@ export interface Culvert {
   server_url: string;
   default_server_url: string;
   identity_exists: boolean;
+  crypto_ready: boolean;
   feed_auth_enabled: boolean;
   remote_base: string | null;
   status: {
@@ -29,6 +30,8 @@ export interface Culvert {
   };
 }
 
+// The server's error code for a server change that would replace an existing address.
+export const RELAY_ADDRESS_EXISTS = "relay_address_exists";
 export const CULVERT_KEY = ["culvert"] as const;
 export const CULVERT_PATH = "/api/v1/culvert";
 export const CULVERT_DOCS_URL = "https://github.com/ttlequals0/Audicle/blob/main/docs/culvert.md";

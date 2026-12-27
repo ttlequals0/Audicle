@@ -8,6 +8,7 @@ the address); the instance secret and slug key are never returned. Admin session
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import sqlite3
 from typing import Annotated, Any
@@ -22,12 +23,13 @@ from app.config import Settings, get_settings
 from app.culvert import identity, status
 from app.culvert.state import culvert_state, settings_db
 from app.culvert.urls import valid_setting_url
-from app.services import feeds, runtime_settings
+from app.services import feeds, runtime_settings, secrets_crypto
 
 logger = logging.getLogger("app.api.culvert")
 
 router = APIRouter(tags=["culvert"])
 
+RELAY_ADDRESS_EXISTS = "relay_address_exists"
 _DEFAULT_PORTS = {"https": 443, "http": 80}
 _BAD_SERVER_URL = "server_url must be an https URL with a host and no path"
 
@@ -48,6 +50,7 @@ class CulvertOut(BaseModel):
     status: dict[str, Any]
     rotation: dict[str, Any] | None
     identity_exists: bool
+    crypto_ready: bool
     feed_auth_enabled: bool
     remote_base: str | None
 
@@ -73,9 +76,15 @@ def _view(settings: Settings, conn: sqlite3.Connection) -> CulvertOut:
         status=status.status_view(db, state.enabled, exists),
         rotation=status.rotation_view(db),
         identity_exists=exists,
+        crypto_ready=secrets_crypto.is_available(),
         feed_auth_enabled=bool(feeds.effective(default, default).auth_enabled),
         remote_base=None if address is None else address.base,
     )
+
+
+async def _warm_crypto(db: identity.SettingsDb) -> None:
+    with contextlib.suppress(secrets_crypto.CryptoUnavailableError):
+        await secrets_crypto.run_when_cold(db.warm_crypto)
 
 
 def _server_key(url: str) -> tuple[str, str, int | None]:
@@ -127,16 +136,20 @@ async def put_culvert(
     moved = supplied and (not current_valid or not _same_server(server_url, current.server_url))
     store_url = supplied and (body.server_url != current.server_url or not current_valid)
 
+    await _warm_crypto(db)
     # One transaction: a failed settings write must not leave the address rotated.
     with db.settings_transaction() as txn:
         if moved and identity.identity_exists(db):
             if body.confirm is not True:
                 raise HTTPException(
                     status_code=409,
-                    detail=(
-                        "A different relay server needs a new address, so every remote URL "
-                        "changes and listeners must re-subscribe. Send confirm: true to continue."
-                    ),
+                    detail={
+                        "error": (
+                            "A different relay server needs a new address, so every remote URL "
+                            "changes and listeners must re-subscribe. Send confirm: true to continue."
+                        ),
+                        "details": {"code": RELAY_ADDRESS_EXISTS},
+                    },
                 )
             identity.reset_identity(db)
         if enabled:
@@ -189,6 +202,7 @@ async def reset_culvert(
 ) -> CulvertOut:
     require_confirm(confirm)
     db = settings_db(settings)
+    await _warm_crypto(db)
     identity.reset_identity(db)
     status.request_reconnect(db)
     logger.info("culvert address reset")

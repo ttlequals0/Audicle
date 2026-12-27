@@ -22,6 +22,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.config import Settings, get_settings
+from app.core.masking import MASK_SENTINEL
 from app.services import llm, runtime_settings
 
 logger = logging.getLogger("app.api.v1.llm")
@@ -244,7 +245,7 @@ def _provider_url(url: str) -> httpx.URL:
 def _draft_key(request: ConnectionTestRequest, saved: str | None, same_origin: bool) -> str | None:
     if (
         "api_key" not in request.model_fields_set
-        or request.api_key == runtime_settings.MASK_SENTINEL
+        or request.api_key == MASK_SENTINEL
     ):
         return saved if same_origin else None
     return request.api_key or None

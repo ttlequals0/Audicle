@@ -97,6 +97,7 @@ The relay's own pages are the authority on these points: [privacy and retention]
 
 ## Requirements
 
+- **Secret encryption.** Culvert stores its address values encrypted. Set `AUDICLE_MASTER_PASSPHRASE` and restart before turning Culvert on, unless a fresh install already generated a key file. Without a key the Use Culvert switch stays off and Settings says how to fix it. See [Secret encryption](secret-encryption.md).
 - **Feed keys.** Every request through Culvert needs a feed key, so Culvert needs feed keys. If keys are off on the default feed when you turn Culvert on, Audicle turns them on for every feed. Local feed URLs then gain a key, which changes them once. Re-add them in your apps. Feed keys cannot be turned off while Culvert is on. See [Feed keys are required](#feed-keys-are-required).
 - **A server that stays on.** While your server is off, remote feeds do not load.
 

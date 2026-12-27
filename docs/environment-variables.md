@@ -2,7 +2,7 @@
 
 Only `BUILD_VERSION` is required in the stock Compose `.env` file. Set it to an existing release tag. Configure the app through Settings or the authenticated API after startup.
 
-Saved settings override legacy environment values, which override code defaults. Existing deployments can keep their environment files. Sending `null` to `PUT /api/v1/settings` removes an override; an empty string is an explicit empty value for text settings. Secrets (the LLM, Firecrawl, reader, TTS and Whisper API keys) are masked in API responses.
+Saved settings override legacy environment values, which override code defaults. Existing deployments can keep their environment files. Sending `null` to `PUT /api/v1/settings` removes an override; an empty string is an explicit empty value for text settings. Secrets (the LLM, Firecrawl, reader, TTS and Whisper API keys, and the cookie jars of host rules) are masked in API responses and stored encrypted; see [Secret encryption](secret-encryption.md).
 
 Before removing legacy `BASE_URL` or `UI_BASE_URL` values from an environment file, save and verify the desired values in Settings. After the environment values are removed, resetting either setting returns to its code default.
 
@@ -43,7 +43,7 @@ The public base URL determines feed and media links. Changing it updates generat
 
 ## LLM provider
 
-See [LLM providers](llm-providers.md). Keys are masked in API responses; protect the database and its backups.
+See [LLM providers](llm-providers.md). Keys are masked in API responses and stored encrypted when a key is set up, as described in [Secret encryption](secret-encryption.md). Protect the database and its backups either way.
 
 | Variable | Default | Runtime |
 |---|---|---|
@@ -233,11 +233,12 @@ The quality gates. WHISPER_BACKEND selects where ASR runs.
 
 ## Security
 
-Login protection and cookie policy are runtime settings. Only the signing key stays outside the API; when omitted, Audicle generates and persists it. Keep proxy trust off unless a trusted reverse proxy supplies the client address.
+Login protection and cookie policy are runtime settings. Only the signing key and the encryption passphrase stay outside the API. When the signing key is omitted, Audicle generates and persists it. Keep proxy trust off unless a trusted reverse proxy supplies the client address.
 
 | Variable | Default | Runtime |
 |---|---|---|
 | `SESSION_SECRET_KEY` | `` | env-only |
+| `AUDICLE_MASTER_PASSPHRASE` | `` | env-only |
 | `SESSION_COOKIE_SECURE` | `True` | yes |
 | `SESSION_COOKIE_MAX_AGE_SECONDS` | `1209600` | yes |
 | `LOGIN_RATE_LIMIT` | `10/minute` | yes |
@@ -245,6 +246,8 @@ Login protection and cookie policy are runtime settings. Only the signing key st
 | `LOCKOUT_WINDOW_SECONDS` | `900` | yes |
 | `TRUST_PROXY_HEADERS` | `False` | yes |
 | `TRUSTED_PROXY_HOPS` | `1` | yes |
+
+`AUDICLE_MASTER_PASSPHRASE` unlocks the encrypted store for API keys, cookie jars and the Culvert address. It is optional. A fresh install with no admin password and no stored secrets generates a key file named `.encryption_key` in the data directory instead. When the variable is set, it always wins over that file. Setting it on an install that ran without one encrypts the existing plain-text secrets at the next start, after a database snapshot. Without any key, saving an API key or a cookie jar returns `409`. Setting it on an install that already encrypted with the generated key file makes those secrets unreadable. To fix that, run `scripts/rotate_master_passphrase.py` with the variable unset. `GET /api/v1/settings` counts the affected secrets as `encryption.unreadable_secrets`. Losing the passphrase or the key file makes the stored secrets unrecoverable, and values given through environment variables still work. See [Secret encryption](secret-encryption.md).
 
 ## TTS wrapper settings
 
