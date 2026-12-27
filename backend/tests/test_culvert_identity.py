@@ -271,7 +271,7 @@ def test_without_encryption_every_write_step_refuses_and_writes_nothing(unkeyed)
     db = unkeyed
     for step in (ident.ensure_identity, ident.reset_identity, ident.begin_rotation, lambda d: ident.commit_rotation(d, 'a' * 64),
                  ident.abort_rotation):
-        with pytest.raises(ident.CryptoUnavailableError):
+        with pytest.raises(secrets_crypto.SecretWriteRejected):
             step(db)
     assert _rows(db) == {}
 
@@ -283,7 +283,7 @@ def test_rotation_steps_refuse_once_the_key_is_gone_and_change_nothing(db, monke
     _drop_key(monkeypatch)
     for step in (ident.begin_rotation, lambda d: ident.commit_rotation(d, candidate), ident.abort_rotation,
                  ident.reset_identity, ident.ensure_identity):
-        with pytest.raises(ident.CryptoUnavailableError):
+        with pytest.raises(secrets_crypto.SecretWriteRejected):
             step(db)
     assert _rows(db) == before
 

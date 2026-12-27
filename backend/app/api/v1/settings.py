@@ -48,16 +48,11 @@ _ENDPOINT_MANAGED_KEYS = frozenset({"FEED_AUTH_ENABLED", "FEED_AUTH_KEY"})
 _CULVERT_KEYS = frozenset({"CULVERT_ENABLED", "CULVERT_SERVER_URL"})
 
 
-_CRYPTO_MESSAGE = (
-    "Secret encryption must be set up before API keys can be saved. "
-    "Set AUDICLE_MASTER_PASSPHRASE and restart."
-)
-
-
 class EncryptionStatus(BaseModel):
     crypto_ready: bool
     key_source: Literal["env", "generated", "none"]
     plaintext_secrets: int  # stored secrets not yet encrypted
+    unreadable_secrets: int  # encrypted secrets the current key cannot open
 
 
 class SettingsResponse(BaseModel):
@@ -225,8 +220,9 @@ async def put_settings_overrides(
     # The current feed slug, before applying, so a FEED_TITLE rename can be
     # detected below. Derived live from the effective title (no stored copy
     # to drift from the live FEED_TITLE the feed is actually served at).
-    if runtime_settings.MASKED_KEYS & payload.keys():
-        # Derive the encryption key off the event loop; a damaged key surfaces as the write's own error.
+    if runtime_settings.MASKED_KEYS & payload.keys() and not secrets_crypto.is_warm():
+        # The key first appears after startup only when it was added later; derive it off the event loop.
+        # get_conn opens with check_same_thread=False and the handler awaits, so the thread has the connection alone.
         with contextlib.suppress(secrets_crypto.CryptoUnavailableError):
             await asyncio.to_thread(secrets_crypto.warm, conn)
     conn.execute("BEGIN IMMEDIATE")
@@ -259,8 +255,6 @@ async def put_settings_overrides(
             runtime_settings.apply(conn, updates, manage_transaction=False)
         except feeds.InvalidFeedValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
-        except secrets_crypto.SecretWriteRejected as exc:
-            raise HTTPException(status_code=409, detail=_CRYPTO_MESSAGE) from exc
         stored = runtime_settings.get_all(conn)
         if (
             "FEED_TITLE" in payload

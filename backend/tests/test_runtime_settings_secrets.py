@@ -77,7 +77,7 @@ def test_saving_a_secret_without_encryption_is_refused_with_409(env: Path, monke
         body = client.get(API).json()
     assert _raw(env, "OPENAI_API_KEY") is None and _raw(env, "LLM_MODEL") is None
     assert _raw(env, "ANTHROPIC_API_KEY") == "existing-plain"
-    assert body["encryption"] == {"crypto_ready": False, "key_source": "none", "plaintext_secrets": 1}
+    assert body["encryption"] == {"crypto_ready": False, "key_source": "none", "plaintext_secrets": 1, "unreadable_secrets": 0}
 
 
 def test_clearing_a_secret_works_without_encryption(env: Path, monkeypatch) -> None:
@@ -137,7 +137,7 @@ def test_startup_encrypts_a_plain_key_once_a_passphrase_is_set(env: Path, encryp
     with _client(env) as client:
         body = client.get(API).json()
     assert _raw(env, "OPENAI_API_KEY").startswith("enc:v1:")
-    assert body["encryption"] == {"crypto_ready": True, "key_source": "env", "plaintext_secrets": 0}
+    assert body["encryption"] == {"crypto_ready": True, "key_source": "env", "plaintext_secrets": 0, "unreadable_secrets": 0}
     assert len(list(env.glob("podcast.db.backup-pre-secret-migration-*"))) == 1
     with database.connection(env) as conn:
         assert runtime_settings.get_all(conn)["OPENAI_API_KEY"] == SECRET
@@ -146,7 +146,7 @@ def test_startup_encrypts_a_plain_key_once_a_passphrase_is_set(env: Path, encryp
 def test_a_fresh_install_reports_a_generated_key(env: Path) -> None:
     with _client(env) as client:
         body = client.get(API).json()
-    assert body["encryption"] == {"crypto_ready": True, "key_source": "generated", "plaintext_secrets": 0}
+    assert body["encryption"] == {"crypto_ready": True, "key_source": "generated", "plaintext_secrets": 0, "unreadable_secrets": 0}
     assert (env / ".encryption_key").exists()
 
 
@@ -154,3 +154,36 @@ def test_the_status_never_carries_key_material(env: Path, encrypted: str) -> Non
     with _client(env) as client:
         text = client.get(API).text
     assert encrypted not in text
+
+
+def test_set_if_absent_encrypts_a_masked_key_and_returns_the_plain_value(env: Path, encrypted: str) -> None:
+    database.run_migrations(env)
+    with database.connection(env) as conn:
+        assert runtime_settings.set_if_absent(conn, "OPENAI_API_KEY", SECRET) == SECRET
+        assert runtime_settings.set_if_absent(conn, "OPENAI_API_KEY", "second") == SECRET
+    assert _raw(env, "OPENAI_API_KEY").startswith("enc:v1:") and SECRET not in _raw(env, "OPENAI_API_KEY")
+
+
+def test_set_if_absent_never_writes_a_masked_key_in_plain_text(env: Path) -> None:
+    database.run_migrations(env)
+    with database.connection(env) as conn, pytest.raises(secrets_crypto.SecretWriteRejected):
+        runtime_settings.set_if_absent(conn, "OPENAI_API_KEY", SECRET)
+    assert _raw(env, "OPENAI_API_KEY") is None
+
+
+def test_the_settings_status_counts_secrets_the_key_cannot_open(env: Path, encrypted: str, monkeypatch) -> None:
+    with _client(env) as client:
+        client.put(API, json={"OPENAI_API_KEY": SECRET})
+        assert client.get(API).json()["encryption"]["unreadable_secrets"] == 0
+        before = _raw(env, "OPENAI_API_KEY")
+        monkeypatch.setenv("AUDICLE_MASTER_PASSPHRASE", "a-different-passphrase")
+        get_settings.cache_clear()
+        secrets_crypto.reset_cache()
+        status = client.get(API).json()["encryption"]
+    assert status == {
+        "crypto_ready": True,
+        "key_source": "env",
+        "plaintext_secrets": 0,
+        "unreadable_secrets": 1,
+    }
+    assert _raw(env, "OPENAI_API_KEY") == before

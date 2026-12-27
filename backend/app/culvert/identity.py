@@ -21,6 +21,8 @@ IDENTITY_KEYS = (ROUTE_TOKEN_KEY, INSTANCE_SECRET_KEY, SLUG_KEY_KEY)
 KEY_PREFIX = "culvert_"
 HEX64 = re.compile(r"[0-9a-f]{64}")
 
+CRYPTO_MESSAGE = "Secret encryption must be set up before Culvert can store its address."
+
 _UPSERT = (
     "INSERT INTO settings(key,value,updated_at) VALUES(?,?,strftime('%Y-%m-%dT%H:%M:%SZ','now')) "
     "ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at"
@@ -89,9 +91,9 @@ class SettingsDb:
             return settings_store.get(conn, key)
 
     def set_secret(self, key: str, plaintext: str) -> None:
-        """Store a secret encrypted; raises CryptoUnavailableError when encryption is not set up."""
-        with self._write() as conn:
-            conn.execute(_UPSERT, (key, secrets_crypto.encrypt(conn, plaintext)))
+        """Store a secret encrypted through the ordinary write path."""
+        with self._conn() as conn:
+            self.set_setting(key, secrets_crypto.encrypt(conn, plaintext))
 
     def decode_secret(self, raw: str | None, key: str = "") -> str | None:
         """The plain text of a stored value already read; None when unset or it cannot be decrypted."""
@@ -171,10 +173,6 @@ class IdentityError(Exception):
     """Base class for identity operations that cannot proceed."""
 
 
-class CryptoUnavailableError(IdentityError):
-    """Secret encryption is not set up, so the identity cannot be stored."""
-
-
 class IdentityStateError(IdentityError):
     """The stored identity is not usable for this operation."""
 
@@ -232,21 +230,14 @@ def load_identity(db: SettingsDb) -> IdentityResult:
     return IdentityResult(IdentityState.OK, Identity(*values), pending, pending_state)
 
 
-def _set_secret(db: SettingsDb, key: str, value: str) -> None:
-    try:
-        db.set_secret(key, value)
-    except secrets_crypto.CryptoUnavailableError as exc:
-        raise CryptoUnavailableError(str(exc)) from exc
-
-
 def _store(db: SettingsDb, values: dict[str, str]) -> None:
     for key, value in values.items():
-        _set_secret(db, key, value)
+        db.set_secret(key, value)
 
 
 def _require_crypto() -> None:
     if not secrets_crypto.is_available():
-        raise CryptoUnavailableError("secret encryption is not set up")
+        raise secrets_crypto.SecretWriteRejected(CRYPTO_MESSAGE)
 
 
 def ensure_identity(db: SettingsDb) -> IdentityResult:
@@ -285,7 +276,7 @@ def begin_rotation(db: SettingsDb) -> str:
         if result.pending_state is not PendingState.NONE:
             raise RotationPendingError(result.pending_state)
         candidate = _new_value()
-        _set_secret(db, PENDING_SECRET_KEY, candidate)
+        db.set_secret(PENDING_SECRET_KEY, candidate)
     return candidate
 
 
@@ -297,7 +288,7 @@ def commit_rotation(db: SettingsDb, secret: str) -> None:
             return
         if result.pending != secret:
             raise RotationMismatchError("the stored pending secret differs")
-        _set_secret(db, INSTANCE_SECRET_KEY, secret)
+        db.set_secret(INSTANCE_SECRET_KEY, secret)
         db.clear_setting(PENDING_SECRET_KEY)
 
 

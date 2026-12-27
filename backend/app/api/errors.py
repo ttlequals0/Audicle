@@ -18,6 +18,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.services.feeds import CulvertAuthRequiredError, UnknownFeedError
 from app.services.jobs import FeedConflictError
+from app.services.secrets_crypto import CryptoUnavailableError, SecretWriteRejected
 
 logger = logging.getLogger("app.api.errors")
 
@@ -46,6 +47,12 @@ def register(app: FastAPI) -> None:
         else:
             error = str(exc.detail) if exc.detail else "HTTP error"
         return envelope(status=exc.status_code, error=error, details=details)
+
+    @app.exception_handler(SecretWriteRejected)
+    @app.exception_handler(CryptoUnavailableError)
+    async def _secret_encryption_handler(request: Request, exc: Exception) -> JSONResponse:
+        # The one place a secret write that cannot be encrypted becomes a 409; the message names no secret.
+        return envelope(status=409, error=str(exc))
 
     @app.exception_handler(RequestValidationError)
     async def _validation_handler(request: Request, exc: RequestValidationError) -> JSONResponse:

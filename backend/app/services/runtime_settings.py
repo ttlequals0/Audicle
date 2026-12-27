@@ -287,6 +287,11 @@ ALLOWED_KEYS: frozenset[str] = frozenset(
 # are also the keys stored encrypted at rest (services/secrets_crypto.py).
 MASKED_KEYS: frozenset[str] = secrets_crypto.RUNTIME_SECRET_KEYS
 
+CRYPTO_MESSAGE = (
+    "Secret encryption must be set up before API keys can be saved. "
+    "Set AUDICLE_MASTER_PASSPHRASE and restart."
+)
+
 # Sentinel returned by GET for a masked key that has a stored override, and
 # recognized by PUT as "leave unchanged" so re-saving the form doesn't clobber
 # the secret with the mask.
@@ -352,20 +357,17 @@ def _write_feed_values(conn: sqlite3.Connection, updates: dict[str, Any | None])
 
 
 def _stored_form(conn: sqlite3.Connection, key: str, value: Any) -> str:
-    """The text to store for ``value``: an envelope for a non-empty secret, else its serialization.
-
-    Raises ``SecretWriteRejected`` when a secret cannot be encrypted, so plain text never reaches disk.
-    """
+    """An envelope for a non-empty secret, else its serialization; raises SecretWriteRejected so plain text never reaches disk."""
 
     serialized = serialize(value)
     if key not in MASKED_KEYS or not serialized.strip():
         return serialized
     if not secrets_crypto.is_available():
-        raise secrets_crypto.SecretWriteRejected(key)
+        raise secrets_crypto.SecretWriteRejected(CRYPTO_MESSAGE)
     try:
         return secrets_crypto.encrypt(conn, serialized)
     except secrets_crypto.CryptoUnavailableError as exc:
-        raise secrets_crypto.SecretWriteRejected(key) from exc
+        raise secrets_crypto.SecretWriteRejected(CRYPTO_MESSAGE) from exc
 
 
 def set_value(conn: sqlite3.Connection, key: str, value: Any) -> None:
@@ -448,11 +450,15 @@ def set_if_absent(conn: sqlite3.Connection, key: str, value: Any) -> str:
         INSERT OR IGNORE INTO runtime_settings (key, value, updated_at)
         VALUES (?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
         """,
-        (key, serialize(value)),
+        (key, _stored_form(conn, key, value)),
     )
     conn.commit()
     row = conn.execute("SELECT value FROM runtime_settings WHERE key = ?", (key,)).fetchone()
-    return row["value"] if row else serialize(value)
+    if row is None:
+        return serialize(value)
+    if key in MASKED_KEYS:
+        return secrets_crypto.decode_secret(conn, row["value"], key) or ""
+    return row["value"]
 
 
 def delete(conn: sqlite3.Connection, key: str) -> None:

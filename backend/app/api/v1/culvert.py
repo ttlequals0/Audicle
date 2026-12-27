@@ -33,8 +33,6 @@ router = APIRouter(tags=["culvert"])
 _DEFAULT_PORTS = {"https": 443, "http": 80}
 _BAD_SERVER_URL = "server_url must be an https URL with a host and no path"
 
-_CRYPTO_MESSAGE = "Secret encryption must be set up before Culvert can store its address."
-
 _IDENTITY_MESSAGES = {
     identity.IdentityState.PARTIAL: (
         "the stored Culvert address is incomplete; reset the address to create a new one"
@@ -85,13 +83,10 @@ def _view(settings: Settings, conn: sqlite3.Connection) -> CulvertOut:
 
 
 async def _warm_crypto(db: identity.SettingsDb) -> None:
-    """Derive the encryption key in a thread; a missing or damaged key surfaces where it is used."""
-    with contextlib.suppress(secrets_crypto.CryptoUnavailableError):
-        await asyncio.to_thread(db.warm_crypto)
-
-
-def _crypto_unavailable() -> HTTPException:
-    return HTTPException(status_code=409, detail=_CRYPTO_MESSAGE)
+    """Derive the key off the event loop when it first appears after startup; db opens its own connection in the thread."""
+    if not secrets_crypto.is_warm():
+        with contextlib.suppress(secrets_crypto.CryptoUnavailableError):
+            await asyncio.to_thread(db.warm_crypto)
 
 
 def _server_key(url: str) -> tuple[str, str, int | None]:
@@ -145,36 +140,33 @@ async def put_culvert(
 
     await _warm_crypto(db)
     # One transaction: a failed settings write must not leave the address rotated.
-    try:
-        with db.settings_transaction() as txn:
-            if moved and identity.identity_exists(db):
-                if body.confirm is not True:
-                    raise HTTPException(
-                        status_code=409,
-                        detail=(
-                            "A different relay server needs a new address, so every remote URL "
-                            "changes and listeners must re-subscribe. Send confirm: true to continue."
-                        ),
-                    )
-                identity.reset_identity(db)
-            if enabled:
-                result = identity.ensure_identity(db)
-                if result.state is not identity.IdentityState.OK:
-                    raise HTTPException(status_code=409, detail=_IDENTITY_MESSAGES[result.state])
-            runtime_settings.apply(
-                txn,
-                {"CULVERT_ENABLED": enabled, **({"CULVERT_SERVER_URL": server_url} if store_url else {})},
-                manage_transaction=False,
-            )
-            if enabled:
-                feeds.apply_culvert_auth_rule(txn)
-            # Never commit a state the app cannot load.
-            try:
-                runtime_settings.validated_overlay(settings, runtime_settings.get_all(txn))
-            except ValidationError as exc:
-                raise HTTPException(status_code=400, detail=_backstop_message(exc)) from exc
-    except identity.CryptoUnavailableError as exc:
-        raise _crypto_unavailable() from exc
+    with db.settings_transaction() as txn:
+        if moved and identity.identity_exists(db):
+            if body.confirm is not True:
+                raise HTTPException(
+                    status_code=409,
+                    detail=(
+                        "A different relay server needs a new address, so every remote URL "
+                        "changes and listeners must re-subscribe. Send confirm: true to continue."
+                    ),
+                )
+            identity.reset_identity(db)
+        if enabled:
+            result = identity.ensure_identity(db)
+            if result.state is not identity.IdentityState.OK:
+                raise HTTPException(status_code=409, detail=_IDENTITY_MESSAGES[result.state])
+        runtime_settings.apply(
+            txn,
+            {"CULVERT_ENABLED": enabled, **({"CULVERT_SERVER_URL": server_url} if store_url else {})},
+            manage_transaction=False,
+        )
+        if enabled:
+            feeds.apply_culvert_auth_rule(txn)
+        # Never commit a state the app cannot load.
+        try:
+            runtime_settings.validated_overlay(settings, runtime_settings.get_all(txn))
+        except ValidationError as exc:
+            raise HTTPException(status_code=400, detail=_backstop_message(exc)) from exc
     if enabled or moved or current.enabled:
         status.request_reconnect(db)
     logger.info("culvert updated", extra={"enabled": enabled, "relay_moved": moved})
@@ -210,10 +202,7 @@ async def reset_culvert(
     require_confirm(confirm)
     db = settings_db(settings)
     await _warm_crypto(db)
-    try:
-        identity.reset_identity(db)
-    except identity.CryptoUnavailableError as exc:
-        raise _crypto_unavailable() from exc
+    identity.reset_identity(db)
     status.request_reconnect(db)
     logger.info("culvert address reset")
     return _view(settings, conn)
