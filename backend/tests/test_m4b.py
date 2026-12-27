@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import io
+import itertools
 import json
 import os
 import shutil
@@ -37,11 +38,11 @@ def _no_cover_download(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(artwork, "fetch_cover_jpeg", none)
 
 
-def _mp3(path: Path, secs: float, freq: int = 440) -> Path:
+def _mp3(path: Path, secs: float, freq: int = 440, rate: int = 24000, xing: int = 1) -> Path:
     subprocess.run(
         ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i",
-         f"sine=frequency={freq}:duration={secs}:sample_rate=24000", "-ac", "1",
-         "-b:a", "48k", str(path)],
+         f"sine=frequency={freq}:duration={secs}:sample_rate={rate}", "-ac", "1",
+         "-b:a", "48k", "-write_xing", str(xing), str(path)],
         check=True,
     )  # fmt: skip
     return path
@@ -59,12 +60,12 @@ def _db(env: Path) -> sqlite3.Connection:
     return database.connect(database.db_path(env))
 
 
-def _make_book(env: Path, *, cover: bool = False) -> str:
+def _make_book(env: Path, *, cover: bool = False, chapters: int = 3) -> str:
     database.run_migrations(env)
     with TestClient(create_app()) as client:
         resp = client.post(
             "/api/v1/upload",
-            files={"file": ("book.epub", simple_epub(), "application/epub+zip")},
+            files={"file": ("book.epub", simple_epub(chapters), "application/epub+zip")},
             data={"split_chapters": "true"},
         )
     book_id = resp.json()["book_id"]
@@ -82,11 +83,13 @@ def _jpeg() -> bytes:
     return buf.getvalue()
 
 
-def _publish(env: Path, book_id: str, idx: int, secs: float, token: str = "t1") -> Path:
+def _publish(
+    env: Path, book_id: str, idx: int, secs: float, token: str = "t1", rate: int = 24000, xing: int = 1
+) -> Path:
     conn = _db(env)
     try:
         episode_id = books.get_chapters(conn, book_id)[idx - 1].episode_id
-        path = _mp3(env / f"{episode_id}.mp3", secs, 300 + idx * 100)
+        path = _mp3(env / f"{episode_id}.mp3", secs, 300 + idx * 100, rate, xing)
         conn.execute("DELETE FROM episodes WHERE id = ?", (episode_id,))
         conn.execute(
             "INSERT INTO episodes (id, original_url, audio_path, audio_generation_token) "
@@ -132,6 +135,39 @@ def test_build_orders_chapters_and_marks_times(env: Path) -> None:
     for ch, start in zip(chapters, starts, strict=True):
         assert abs(float(ch["start_time"]) - start) < 0.05
     assert abs(float(chapters[-1]["end_time"]) - sum(real)) < 0.05
+
+
+def _many_chapter_book(env: Path, n: int = 12) -> tuple[list[dict], list[float], dict]:
+    book_id = _make_book(env, chapters=n)
+    rates = (24000, 22050, 44100)
+    paths = [
+        _publish(env, book_id, i, 0.4 + 0.37 * (i % 5), rate=rates[i % 3], xing=i % 2)
+        for i in range(1, n + 1)
+    ]
+    assert _build(env, book_id)["state"] == "ready"
+    out = m4b.m4b_path(get_settings(), book_id)
+    real = [float(_probe(p, "-show_format")["format"]["duration"]) for p in paths]
+    return _probe(out, "-show_chapters")["chapters"], real, _probe(out, "-show_format")["format"]
+
+
+def test_chapter_markers_track_cumulative_input_durations(env: Path) -> None:
+    chapters, real, fmt = _many_chapter_book(env)
+    assert len(chapters) == 12
+    start = 0.0
+    for ch, dur in zip(chapters, real, strict=True):
+        assert abs(float(ch["start_time"]) - start) < 0.05
+        start += dur
+    assert abs(float(chapters[-1]["end_time"]) - sum(real)) < 0.05
+    assert abs(float(chapters[-1]["end_time"]) - float(fmt["duration"])) < 0.05
+
+
+def test_chapter_markers_are_increasing_and_contiguous(env: Path) -> None:
+    chapters, _real, _fmt = _many_chapter_book(env)
+    starts = [int(c["start"]) for c in chapters]
+    assert starts == sorted(set(starts))
+    for cur, nxt in itertools.pairwise(chapters):
+        assert cur["end"] == nxt["start"]
+        assert int(cur["end"]) > int(cur["start"])
 
 
 def test_tags_and_cover(env: Path) -> None:

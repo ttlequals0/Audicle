@@ -655,6 +655,26 @@ def read_mp3_duration(path: Path) -> float:
     return float(info.length)
 
 
+def probe_duration(path: Path) -> float:
+    """Duration as ffmpeg sees the file (what the concat demuxer advances by).
+    Raises :class:`AudioError` when ffprobe fails or reports no positive duration."""
+
+    try:
+        done = subprocess.run(
+            ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", str(path)],
+            capture_output=True, text=True, check=False, timeout=30,
+        )  # fmt: skip
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise AudioError(f"ffprobe could not run: {exc}") from exc
+    try:
+        secs = float(done.stdout.strip())
+    except ValueError:
+        secs = 0.0
+    if done.returncode != 0 or not math.isfinite(secs) or secs <= 0:
+        raise AudioError(f"ffprobe found no duration: {done.stderr[-200:]}")
+    return secs
+
+
 # --- Cleanup helper ---------------------------------------------------------
 
 

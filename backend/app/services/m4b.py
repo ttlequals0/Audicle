@@ -26,7 +26,7 @@ from app.config import Settings
 from app.core import database
 from app.core.paths import book_dir, default_artwork_path, feed_artwork_path
 from app.services import artwork, books, feeds
-from app.services.audio import FfmpegError, read_mp3_duration, run_ffmpeg
+from app.services.audio import FfmpegError, probe_duration, run_ffmpeg
 
 logger = logging.getLogger("app.services.m4b")
 
@@ -96,7 +96,7 @@ class M4bStatus(BaseModel):
 
 @lru_cache(maxsize=4096)
 def _duration(path: str, mtime_ns: int, size: int) -> float:
-    return read_mp3_duration(Path(path))
+    return probe_duration(Path(path))
 
 
 def _probe(src: _Source) -> tuple[float, str | None]:
