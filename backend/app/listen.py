@@ -24,6 +24,7 @@ from uvicorn.supervisors import Multiprocess
 BIND_HOST_VAR = "APP_BIND_HOST"
 
 
+# Keep the bind-host handling in step with tts-wrapper/listen.py and render/listen.py (separate Docker build contexts).
 def bind_host() -> str | None:
     """The single address to bind from $APP_BIND_HOST, or None to bind every interface."""
 

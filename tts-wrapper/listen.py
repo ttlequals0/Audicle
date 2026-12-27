@@ -24,6 +24,7 @@ from uvicorn.supervisors import Multiprocess
 BIND_HOST_VAR = "TTS_BIND_HOST"
 
 
+# Keep the bind-host handling in step with backend/app/listen.py and render/listen.py (separate Docker build contexts).
 def bind_host() -> str | None:
     """The single address to bind from $TTS_BIND_HOST, or None to bind every interface."""
 

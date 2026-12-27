@@ -12,6 +12,7 @@ from fastapi import HTTPException
 
 from app.config import get_settings
 from app.services import sidecar_auth
+from app.services.sidecar_auth import Sidecar
 
 RENDER_KEYS = frozenset(
     {
@@ -169,14 +170,12 @@ def validate_memory_limits(
         )
 
 
-def _auth_headers(sidecar: str, endpoint: str) -> dict[str, str]:
+def _auth_headers(sidecar: Sidecar, endpoint: str) -> dict[str, str]:
     # The secrets are env-only, so the process-wide settings are the effective ones.
-    return sidecar_auth.headers(
-        "render" if sidecar == "render" else "tts_wrapper", get_settings(), endpoint
-    )
+    return sidecar_auth.headers(sidecar, get_settings(), endpoint)
 
 
-async def fetch_config(base_url: str, sidecar: str) -> dict[str, Any] | None:
+async def fetch_config(base_url: str, sidecar: Sidecar) -> dict[str, Any] | None:
     if not base_url:
         return None
     base_url = base_url.rstrip("/").removesuffix("/render").removesuffix("/generate")
@@ -193,11 +192,11 @@ async def fetch_config(base_url: str, sidecar: str) -> dict[str, Any] | None:
     return None
 
 
-async def apply_config(base_url: str, sidecar: str, values: dict[str, Any]) -> dict[str, Any] | None:
+async def apply_config(
+    base_url: str, sidecar: Sidecar, values: dict[str, Any]
+) -> dict[str, Any] | None:
     if sidecar == "render":
         values = {key: value for key, value in values.items() if key in _LOG_KEYS}
-    elif sidecar != "tts_wrapper":
-        return None
     if not base_url:
         return None
     base_url = base_url.rstrip("/").removesuffix("/render").removesuffix("/generate")
@@ -215,7 +214,7 @@ async def apply_config(base_url: str, sidecar: str, values: dict[str, Any]) -> d
 
 
 async def ensure_config(
-    base_url: str, sidecar: str, desired: dict[str, Any]
+    base_url: str, sidecar: Sidecar, desired: dict[str, Any]
 ) -> dict[str, Any] | None:
     current = await fetch_config(base_url, sidecar)
     if current is None:

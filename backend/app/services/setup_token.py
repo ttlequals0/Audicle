@@ -21,6 +21,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 
 from app.config import Settings
+from app.core.net import parse_ip
 from app.services import auth, settings_store
 
 logger = logging.getLogger("app.services.setup_token")
@@ -46,7 +47,8 @@ PROXY_MARKER_HEADERS = (
     "via",
 )
 
-# Loopback, RFC 1918 and link-local only; CGNAT (Tailscale) is deliberately absent.
+# Loopback, RFC 1918 and link-local only; CGNAT (Tailscale) is deliberately absent. Not the
+# ssrf.py list: that one includes CGNAT and excludes loopback and link-local.
 _TOKENLESS_NETWORKS = tuple(
     ipaddress.ip_network(n)
     for n in (
@@ -78,20 +80,8 @@ class SetupDecision:
     source: str | None
 
 
-def parse_peer(value: str | None) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
-    """Peer string to an address with IPv4-mapped IPv6 unwrapped; None when unparseable."""
-
-    try:
-        peer = ipaddress.ip_address(value or "")
-    except ValueError:
-        return None
-    if peer.version == 6 and peer.ipv4_mapped:
-        return peer.ipv4_mapped
-    return peer
-
-
 def is_tokenless_peer(value: str | None) -> bool:
-    peer = parse_peer(value)
+    peer = parse_ip(value or "")
     return peer is not None and any(
         peer in network for network in _TOKENLESS_NETWORKS if network.version == peer.version
     )
@@ -127,7 +117,7 @@ def secrets_match(supplied: str | None, expected: str | None) -> bool:
 def launcher_secret_valid(peer: str | None, supplied: str | None, settings: Settings) -> bool:
     """The Mac launcher's per-launch secret, accepted from a loopback peer only."""
 
-    parsed = parse_peer(peer)
+    parsed = parse_ip(peer or "")
     return (
         parsed is not None
         and parsed.is_loopback
@@ -151,7 +141,7 @@ def decide(
         return SetupDecision(SETUP_NONE, token, source)
     names = {h.lower() for h in header_names}
     direct = not any(h in names for h in PROXY_MARKER_HEADERS) and host_is_local(host)
-    parsed = parse_peer(peer)
+    parsed = parse_ip(peer or "")
     if direct and parsed is not None and not required:
         if parsed.is_loopback:
             return SetupDecision(SETUP_NONE, token, source)

@@ -103,6 +103,7 @@ SECRET_HEADER = "X-Audicle-Service-Secret"
 _LIVENESS_PATH = "/health/live"
 
 
+# Keep identical to the copy in tts-wrapper/main.py (separate Docker build contexts).
 class ServiceSecretMiddleware:
     """Reject HTTP requests that lack the shared secret. Liveness stays open for the
     container healthcheck, which cannot send the header."""

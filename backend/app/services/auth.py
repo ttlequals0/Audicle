@@ -213,7 +213,7 @@ async def set_password_async(
 async def verify_login_async(
     conn: sqlite3.Connection, *, password: str, identifier: str, settings: Settings
 ) -> int:
-    state = _get_lockout(conn, identifier)
+    state = get_lockout(conn, identifier)
     now = datetime.now(UTC)
     if state and state.locked_until and state.locked_until > now:
         raise LockedOutError(state.locked_until)
@@ -232,14 +232,14 @@ async def verify_login_async(
         _BCRYPT_EXECUTOR, _verify_password, password, stored or _DUMMY_HASH
     )
     if not stored or not matched:
-        _register_failed_attempt(conn, identifier, settings)
+        record_failed_attempt(conn, identifier, settings)
         raise InvalidCredentialsError("invalid password")
     if (
         settings_store.get(conn, settings_store.APP_PASSWORD_KEY) != stored
         or auth_generation(conn) != generation
     ):
         raise InvalidCredentialsError("credentials changed during login")
-    _clear_lockout(conn, identifier)
+    clear_failed_attempts(conn, identifier)
     return generation
 
 
@@ -256,7 +256,7 @@ def verify_login(
     :class:`InvalidCredentialsError` on a mismatch (which bumps the counter).
     """
 
-    state = _get_lockout(conn, identifier)
+    state = get_lockout(conn, identifier)
     now = datetime.now(UTC)
     if state and state.locked_until and state.locked_until > now:
         raise LockedOutError(state.locked_until)
@@ -265,29 +265,21 @@ def verify_login(
     # Always run bcrypt (dummy hash when unset) so timing doesn't reveal whether
     # a password is configured; an unset password never authenticates.
     if not stored or not _verify_password(password, stored or _DUMMY_HASH):
-        _register_failed_attempt(conn, identifier, settings)
+        record_failed_attempt(conn, identifier, settings)
         raise InvalidCredentialsError("invalid password")
 
-    _clear_lockout(conn, identifier)
+    clear_failed_attempts(conn, identifier)
 
 
 def check_lockout(conn: sqlite3.Connection, identifier: str) -> None:
     """Raise :class:`LockedOutError` when ``identifier`` is in a lockout window."""
 
-    state = _get_lockout(conn, identifier)
+    state = get_lockout(conn, identifier)
     if state and state.locked_until and state.locked_until > datetime.now(UTC):
         raise LockedOutError(state.locked_until)
 
 
-def record_failed_attempt(conn: sqlite3.Connection, identifier: str, settings: Settings) -> None:
-    _register_failed_attempt(conn, identifier, settings)
-
-
-def clear_failed_attempts(conn: sqlite3.Connection, identifier: str) -> None:
-    _clear_lockout(conn, identifier)
-
-
-def _get_lockout(conn: sqlite3.Connection, identifier: str) -> LockoutState | None:
+def get_lockout(conn: sqlite3.Connection, identifier: str) -> LockoutState | None:
     row = conn.execute(
         """
         SELECT failed_attempts, last_attempt_at, lockout_until
@@ -304,7 +296,7 @@ def _get_lockout(conn: sqlite3.Connection, identifier: str) -> LockoutState | No
     )
 
 
-def _register_failed_attempt(conn: sqlite3.Connection, identifier: str, settings: Settings) -> None:
+def record_failed_attempt(conn: sqlite3.Connection, identifier: str, settings: Settings) -> None:
     """Atomically bump the failed-attempt counter and arm the lockout window.
 
     The previous implementation read the row in Python and wrote the new
@@ -355,7 +347,7 @@ def _register_failed_attempt(conn: sqlite3.Connection, identifier: str, settings
         )
 
 
-def _clear_lockout(conn: sqlite3.Connection, identifier: str) -> None:
+def clear_failed_attempts(conn: sqlite3.Connection, identifier: str) -> None:
     conn.execute("DELETE FROM auth_lockout WHERE identifier = ?", (identifier,))
     conn.commit()
 

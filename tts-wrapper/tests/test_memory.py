@@ -181,7 +181,11 @@ def test_rss_mb_uses_libproc_on_macos(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(memory, "open", _raise_oserror, raising=False)
     monkeypatch.setattr(memory.sys, "platform", "darwin")
     monkeypatch.setattr(memory.ctypes, "CDLL", lambda _path: _FakeLibproc(512 * _MB))
-    assert memory.rss_mb() == 512
+    memory._libproc.cache_clear()
+    try:
+        assert memory.rss_mb() == 512
+    finally:
+        memory._libproc.cache_clear()
 
 
 def test_rss_mb_is_zero_without_proc_off_macos(monkeypatch: pytest.MonkeyPatch) -> None:

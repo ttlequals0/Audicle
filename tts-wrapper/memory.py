@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import ctypes
 import ctypes.util
+import functools
 import gc
 import logging
 import os
@@ -112,17 +113,26 @@ class _ProcTaskInfo(ctypes.Structure):
     )
 
 
+@functools.cache
+def _libproc() -> ctypes.CDLL | None:
+    try:
+        lib = ctypes.CDLL("/usr/lib/libproc.dylib")
+        lib.proc_pidinfo.argtypes = [
+            ctypes.c_int,
+            ctypes.c_int,
+            ctypes.c_uint64,
+            ctypes.c_void_p,
+            ctypes.c_int,
+        ]
+        lib.proc_pidinfo.restype = ctypes.c_int
+    except (OSError, AttributeError):
+        return None
+    return lib
+
+
 def _darwin_rss_bytes(libproc: ctypes.CDLL) -> int:
     """Current resident bytes of this process via libproc ``proc_pidinfo``; 0 on failure."""
 
-    libproc.proc_pidinfo.argtypes = [
-        ctypes.c_int,
-        ctypes.c_int,
-        ctypes.c_uint64,
-        ctypes.c_void_p,
-        ctypes.c_int,
-    ]
-    libproc.proc_pidinfo.restype = ctypes.c_int
     info = _ProcTaskInfo()
     size = ctypes.sizeof(info)
     got = libproc.proc_pidinfo(os.getpid(), _PROC_PIDTASKINFO, 0, ctypes.byref(info), size)
@@ -139,16 +149,14 @@ def rss_mb() -> int:
     current value, so it cannot drive the cleanup ladder.
     """
 
+    if sys.platform == "darwin":
+        lib = _libproc()
+        return _darwin_rss_bytes(lib) // _BYTES_PER_MB if lib else 0
     try:
         with open("/proc/self/statm", encoding="ascii") as handle:
             resident_pages = int(handle.read().split()[1])
     except (OSError, IndexError, ValueError):
-        if sys.platform != "darwin":
-            return 0
-        try:
-            return _darwin_rss_bytes(ctypes.CDLL("/usr/lib/libproc.dylib")) // _BYTES_PER_MB
-        except (OSError, AttributeError):
-            return 0
+        return 0
     return resident_pages * _PAGE_SIZE // _BYTES_PER_MB
 
 
