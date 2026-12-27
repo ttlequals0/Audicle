@@ -1,0 +1,26 @@
+name: Monitor Camoufox upstream
+
+# Weekly check: opens a GitHub issue when daijro/camoufox has a newer stable browser build
+# than the CAMOUFOX_BROWSER pin in render/Dockerfile, limited to builds the locked camoufox
+# Python package can launch. The browser is baked in by `camoufox fetch`, so no package
+# manager or trivy scan reports a newer build.
+# Schedules only run from the default branch, so this takes effect once merged to main.
+# Also runnable on demand via the Actions tab.
+on:
+  schedule:
+    - cron: "0 13 * * 1" # Mondays 13:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check Camoufox for a newer launchable browser build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/check_camoufox.py

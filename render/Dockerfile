@@ -99,9 +99,10 @@ ENV HOME=/home/render
 # The check asks the package itself where it expects the executable, so it follows the package
 # instead of a hard-coded file name.
 # The browser build is pinned: camoufox 0.5.6 launches `camoufox-bin`, and builds from
-# 159.0-beta.48 on ship `camoucat-bin` instead (upstream renamed to camoucat), so an unpinned
+# 159.0-beta.45 on ship `camoucat-bin` instead (upstream renamed to camoucat), so an unpinned
 # fetch installs a browser the locked package cannot start. Move the pin together with the
 # camoufox package in render/uv.lock; list builds with `python -m camoufox list all`.
+# .github/workflows/camoufox-monitor.yml opens an issue when a newer launchable build exists.
 # An optional BuildKit secret (id github_token) authenticates the GitHub API calls so shared CI
 # runners do not hit the unauthenticated rate limit; camoufox reads GITHUB_TOKEN. Absent = anonymous.
 ARG CAMOUFOX_BROWSER=official/159.0-beta.43
