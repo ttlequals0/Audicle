@@ -281,7 +281,7 @@ async def test_subprocess_timeout_kills_group_and_allows_next_run() -> None:
     started = time.monotonic()
     try:
         with pytest.raises(TimeoutError):
-            await audio._run_ffmpeg(
+            await audio.run_ffmpeg(
                 [
                     sys.executable,
                     "-c",
@@ -295,7 +295,7 @@ async def test_subprocess_timeout_kills_group_and_allows_next_run() -> None:
             await ticker
     assert time.monotonic() - started < 3.0
     assert ticks > 0
-    code, stderr = await audio._run_ffmpeg(
+    code, stderr = await audio.run_ffmpeg(
         [sys.executable, "-c", "import sys; sys.stderr.write('next')"], 1.0
     )
     assert (code, stderr) == (0, "next")
@@ -303,7 +303,7 @@ async def test_subprocess_timeout_kills_group_and_allows_next_run() -> None:
 
 async def test_subprocess_cancellation_kills_group() -> None:
     task = asyncio.create_task(
-        audio._run_ffmpeg(
+        audio.run_ffmpeg(
             [
                 sys.executable,
                 "-c",
@@ -326,7 +326,7 @@ async def test_subprocess_timeout_kills_descendant_after_leader_exits() -> None:
     )
     started = time.monotonic()
     with pytest.raises(TimeoutError):
-        await audio._run_ffmpeg([sys.executable, "-c", command], 0.05)
+        await audio.run_ffmpeg([sys.executable, "-c", command], 0.05)
     assert time.monotonic() - started < 3.0
 
 

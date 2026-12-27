@@ -712,8 +712,8 @@ async def test_pipeline_transcript_stage_rejects_length_mismatch(
 
     real_stage = pipeline._stage_tts
 
-    async def _truncate_tts(job, chunks, settings):
-        results = await real_stage(job, chunks, settings)
+    async def _truncate_tts(job, chunks, settings, **kwargs):
+        results = await real_stage(job, chunks, settings, **kwargs)
         return results[:-1]  # drop one to force a length mismatch
 
     monkeypatch.setattr(pipeline, "_stage_tts", _truncate_tts)
@@ -2942,6 +2942,7 @@ async def test_stage_tts_carries_the_job_voice_on_every_chunk(
         pitch_tracker=None,
         model_confirmed=True,
         base_max_chars=None,
+        **_kw,
     ):
         per_chunk_slots.append(slot)
         return (
@@ -3336,6 +3337,7 @@ async def test_stage_tts_applies_configured_model(
         pitch_tracker=None,
         model_confirmed=True,
         base_max_chars=None,
+        **_kw,
     ):
         return (
             tts_mod.GenerateResult(
@@ -3783,3 +3785,34 @@ async def test_unsplit_upload_ignores_book_only_metadata_keys(
     assert ep is not None
     assert ep.season_number is None and ep.episode_number is None
     assert ep.artwork_path is None
+
+
+async def test_stage_tts_logs_metrics_on_accepted_chunk(
+    env: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    database.run_migrations(env)
+    from app.services import tts
+
+    wav = tmp_path / "ep_chunk_0.wav"
+
+    async def _fake_tts(text, episode_id, chunk_index, settings, seed=None, verify=False, **_kw):
+        _write_speechlike_wav(wav)
+        return tts.GenerateResult(wav_path=str(wav), duration_secs=2.0, sample_rate=24000)
+
+    async def _noop(*_a, **_k):
+        return None
+
+    monkeypatch.setattr(tts, "generate_chunk_with_retry", _fake_tts)
+    monkeypatch.setattr(tts, "select_model_with_retry", _noop)
+    monkeypatch.setattr(tts, "select_voice_with_retry", _noop)
+    monkeypatch.setattr(pipeline, "_set_progress", lambda *a, **k: None)
+    job = _seed_job(env)
+    with caplog.at_level(logging.INFO, logger="app.services.pipeline"):
+        await pipeline._stage_tts(
+            job, ["two words here now."], get_settings(), source_chunks=["original chunk text"]
+        )
+    rec = next(r for r in caplog.records if getattr(r, "event", None) == "tts_chunk_done")
+    assert rec.clipped_fraction == 0.0
+    assert rec.secs_per_input_char == pytest.approx(2.0 / len("original chunk text"))
+    assert rec.duration_ratio_punct > 0
+    assert hasattr(rec, "rms_cv") and hasattr(rec, "repeat_max_similarity")
