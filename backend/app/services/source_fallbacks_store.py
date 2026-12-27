@@ -31,6 +31,17 @@ _HOST_RE = re.compile(r"^[a-z0-9.-]+$")
 _MAX_COOKIE_CHARS = 16384
 
 
+def validate_host(raw: object) -> str:
+    """Lowercase and check a bare host; raises ValueError otherwise."""
+
+    host = str(raw or "").strip().lower()
+    if not host:
+        raise ValueError("each rule needs a non-empty host")
+    if not _HOST_RE.match(host):
+        raise ValueError("host must be a bare domain, e.g. example.com (no scheme, path, or port)")
+    return host
+
+
 def _defaults() -> dict[str, Any]:
     return {"default_proxy": _DEFAULT_PROXY, "min_chars": _DEFAULT_MIN_CHARS, "rules": []}
 
@@ -99,10 +110,7 @@ def _validate(config: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(raw, dict):
             raise ValueError("each rule must be an object")
         rule = _normalize_rule(raw)
-        if not rule["host"]:
-            raise ValueError("each rule needs a non-empty host")
-        if not _HOST_RE.match(rule["host"]):
-            raise ValueError("host must be a bare domain, e.g. example.com (no scheme, path, or port)")
+        rule["host"] = validate_host(rule["host"])
         if rule["proxy"] and rule["proxy"] not in PROXY_KEYS:
             raise ValueError(f"rule proxy must be one of {list(PROXY_KEYS)} (or empty for default)")
         if rule["proxy"] == "custom":

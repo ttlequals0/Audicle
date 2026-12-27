@@ -21,6 +21,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, Upl
 
 from app.api.deps import get_conn, require_voice_loaded
 from app.api.v1.books import BookResponse, book_response, queue_selection
+from app.api.v1.feed_ref import feed_for_submit, ref_by_id, to_ref
 from app.api.v1.submit import SubmitResponse
 from app.config import Settings, get_settings
 from app.core import database
@@ -84,6 +85,10 @@ async def upload(
         str | None,
         Form(description="With split_chapters: all, default, or a list such as 1,3,5-9."),
     ] = None,
+    feed: Annotated[
+        str | None,
+        Form(max_length=64, description="Feed id or slug. Default: the default feed."),
+    ] = None,
 ) -> SubmitResponse | BookResponse:
     if chapters is not None and not split_chapters:
         raise HTTPException(status_code=400, detail="chapters requires split_chapters")
@@ -111,6 +116,8 @@ async def upload(
     content_hash = hashlib.sha256(data).hexdigest()
     source_uri = file_extraction.build_source_uri(content_hash, filename)
     episode_id = jobs.compute_episode_id(source_uri)
+    # Uploads have no host, so no rule applies: an explicit feed, else the existing one, else default.
+    target = feed_for_submit(conn, feed, source_uri)
 
     if split_chapters:
         try:
@@ -123,6 +130,7 @@ async def upload(
                 source_uri=source_uri,
                 chapters=chapters,
                 min_chars=effective.MIN_EXTRACTION_CHARS,
+                feed_id=target.id,
             )
         except ValueError as exc:  # BookFormatError or a bad `chapters` selection
             raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -132,6 +140,11 @@ async def upload(
             ) from exc
         if found is not None:
             book, created = found
+            if feed is not None and book.feed_id != target.id:
+                owner = ref_by_id(conn, book.feed_id)
+                raise jobs.FeedConflictError(
+                    book.id, book.feed_id or "", owner.slug if owner else "", owner.title if owner else ""
+                )
             response.status_code = 201 if created else 200
             if chapters is None:
                 return book_response(conn, book)
@@ -142,7 +155,12 @@ async def upload(
         voice_id = voices.resolve(conn, voice)
         try:
             result = jobs.create_job(
-                conn, source_uri, reprocess=reprocess, voice_id=voice_id, staging=True
+                conn,
+                source_uri,
+                reprocess=reprocess,
+                voice_id=voice_id,
+                staging=True,
+                feed_id=target.id,
             )
         except jobs.DuplicateSubmissionError as exc:
             raise HTTPException(
@@ -168,6 +186,7 @@ async def upload(
         status=job.status,
         replaced_previous=result.replaced_previous,
         chapters_detected=False if split_chapters else None,
+        feed=to_ref(target),
     )
 
 
@@ -220,4 +239,5 @@ async def reprocess_upload(
         episode_id=result.job.episode_id,
         status=result.job.status,
         replaced_previous=result.replaced_previous,
+        feed=ref_by_id(conn, result.job.feed_id),
     )

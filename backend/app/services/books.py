@@ -154,6 +154,7 @@ def create_book(
     filename: str,
     detected: DetectedBook,
     has_cover: bool,
+    feed_id: str | None = None,
 ) -> Book:
     book_id = book_id_for(source_uri)
     title = (detected.title or "").strip() or Path(filename).stem
@@ -164,10 +165,25 @@ def create_book(
         live = conn.execute("SELECT COALESCE(MAX(season_number), 0) FROM books").fetchone()[0]
         season = max(live, int(mark) if mark else 0) + 1
         settings_store.set_without_commit(conn, SEASON_HIGH_WATER_KEY, str(season))
+        chapter_episode_ids = [
+            jobs.compute_episode_id(chapter_uri(source_uri, ch.idx)) for ch in detected.chapters
+        ]
+        placeholders = ",".join("?" for _ in chapter_episode_ids)
+        # Feeds that already hold chapter episodes of this book (it was deleted and is re-uploaded).
+        adopted_feeds = [
+            row["feed_id"]
+            for row in conn.execute(
+                "SELECT DISTINCT feed_id FROM episodes WHERE feed_id IS NOT NULL "
+                f"AND id IN ({placeholders})",
+                chapter_episode_ids,
+            )
+        ]
+        if feed_id is None and adopted_feeds:
+            feed_id = adopted_feeds[0]
         conn.execute(
             "INSERT INTO books (id, source_uri, filename, format, title, author, "
             "season_number, has_cover, feed_id) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, (SELECT id FROM feeds WHERE is_default = 1))",
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, (SELECT id FROM feeds WHERE is_default = 1)))",
             (
                 book_id,
                 source_uri,
@@ -177,6 +193,7 @@ def create_book(
                 detected.author,
                 season,
                 int(has_cover),
+                feed_id,
             ),
         )
         conn.executemany(
@@ -192,17 +209,18 @@ def create_book(
                     ch.char_count,
                     int(ch.selectable),
                     int(ch.default_selected),
-                    jobs.compute_episode_id(chapter_uri(source_uri, ch.idx)),
+                    episode_id,
                 )
-                for ch in detected.chapters
+                for ch, episode_id in zip(detected.chapters, chapter_episode_ids, strict=True)
             ],
         )
         # Chapter episodes outlive a deleted book; a re-upload takes them over.
         adopted = conn.execute(
             "UPDATE episodes SET season_number = ?, "
+            "feed_id = (SELECT feed_id FROM books WHERE id = ?), "
             "episode_number = (SELECT idx FROM book_chapters WHERE episode_id = episodes.id) "
             "WHERE id IN (SELECT episode_id FROM book_chapters WHERE book_id = ?)",
-            (season, book_id),
+            (season, book_id, book_id),
         ).rowcount
         if adopted:
             conn.execute(
@@ -211,14 +229,12 @@ def create_book(
                 "WHERE book_id = ? AND episode_id IN (SELECT id FROM episodes)",
                 (book_id,),
             )
-            # The book's feed plus whichever feeds the adopted episodes already sit in.
-            for feed_row in conn.execute(
-                "SELECT feed_id FROM books WHERE id = ? AND feed_id IS NOT NULL "
-                "UNION SELECT feed_id FROM episodes WHERE feed_id IS NOT NULL AND id IN "
-                "(SELECT episode_id FROM book_chapters WHERE book_id = ?)",
-                (book_id, book_id),
-            ).fetchall():
-                feed_revision.bump(conn, feed_row["feed_id"])
+            # The book's feed plus whichever feeds the adopted episodes sat in before.
+            book_feed = conn.execute(
+                "SELECT feed_id FROM books WHERE id = ?", (book_id,)
+            ).fetchone()["feed_id"]
+            for bumped in {*adopted_feeds, book_feed}:
+                feed_revision.bump(conn, bumped)
         conn.execute("COMMIT")
     except Exception:
         with suppress(sqlite3.OperationalError):
@@ -427,7 +443,9 @@ def queue_chapters(
             (book.id, idx),
         )
         try:
-            result = jobs.create_job(conn, chapter_uri(book.source_uri, idx), voice_id=voice_id)
+            result = jobs.create_job(
+                conn, chapter_uri(book.source_uri, idx), voice_id=voice_id, feed_id=book.feed_id
+            )
         except jobs.DuplicateSubmissionError:
             skipped.append(idx)
             continue
