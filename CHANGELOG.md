@@ -18,6 +18,8 @@ work lives under `[Unreleased]`.
 - Culvert settings (Settings > Services > Culvert). An optional relay gives each feed a public address with no open port. It has a switch, a relay server field and a live status, and shows the public address once connected. Changing the server while you have an address warns first, because every remote URL changes. Turning Culvert on turns feed keys on for every feed, and the key switch stays on and disabled while it is on. See `docs/culvert.md`.
 - With Culvert connected, each feed lists a Local and a Remote URL with Copy and QR, in Settings > Publishing > Feeds and on the Feed page. `GET /feeds` returns `remote_feed_url`, null while Culvert is off or not connected.
 - A weekly workflow, `.github/workflows/camoufox-monitor.yml`, compares the `CAMOUFOX_BROWSER` pin in `render/Dockerfile` with the stable Camoufox browser builds. When a newer build that the locked Camoufox package can launch exists, it opens one issue for the pin. When only newer `camoucat-` named builds exist (159.0-beta.45 on), that package cannot launch them. It then opens one issue per pin saying a newer Camoufox package is needed.
+- Secret encryption. Audicle now stores its secrets encrypted with AES-256-GCM: the OpenAI, Anthropic, OpenRouter, Firecrawl, reader, TTS and Whisper API keys, and the Culvert address (route token, instance secret, slug key and the pending rotation secret). The key comes from `AUDICLE_MASTER_PASSPHRASE`, or from a key file `.encryption_key` that a fresh install generates in the data directory. The passphrase always wins over the file. `GET /settings` reports `encryption.key_source`, `encryption.crypto_ready` and `encryption.plaintext_secrets`, and `GET /culvert` reports `crypto_ready`. The admin password hash, the session signing key and the feed keys are not encrypted. See `docs/secret-encryption.md`.
+- `scripts/rotate_master_passphrase.py` rotates the passphrase offline, after a database snapshot, and refuses to run while the app or worker is running.
 
 ### Changed
 
@@ -32,6 +34,9 @@ work lives under `[Unreleased]`.
 - Dependencies: fastapi 0.167.0 and ruff 0.17.7 in the backend, `tts-wrapper` and `render`; python-multipart 0.0.34, rapidocr 3.10.1 and huggingface-hub 2.7.0 in the backend. No behaviour change for operators.
 - The uv build image and CI uv move to 0.13.15 in the app, `tts-wrapper` (GPU and CPU) and `render` images.
 - Errors from the wrapper are kept to 1000 characters in the job error, up from 200, so a GPU out-of-memory message is no longer cut off.
+- Saving an API key in Settings now returns 409, naming `AUDICLE_MASTER_PASSPHRASE`, when no encryption key exists, so a secret is never written as plain text. Clearing a key still works. Turning Culvert on, changing its server and resetting its address return 409 in the same case.
+- Upgrading an install that already runs without a passphrase changes nothing at first, and no key is generated. Set `AUDICLE_MASTER_PASSPHRASE` and restart to encrypt the stored keys. Audicle writes a snapshot named `podcast.db.backup-pre-secret-migration-<timestamp>` first. If that snapshot fails, no row changes. Keep a copy of the passphrase apart from the database, because a lost key cannot be recovered.
+- A stored secret that cannot be decrypted counts as not set, so the environment value applies. A Culvert address that cannot be decrypted is reported as unreadable and is never regenerated.
 
 ### Fixed
 

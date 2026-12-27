@@ -3235,6 +3235,9 @@ components:
         identity_exists:
           type: boolean
           title: Identity Exists
+        crypto_ready:
+          type: boolean
+          title: Crypto Ready
         feed_auth_enabled:
           type: boolean
           title: Feed Auth Enabled
@@ -3251,6 +3254,7 @@ components:
       - status
       - rotation
       - identity_exists
+      - crypto_ready
       - feed_auth_enabled
       - remote_base
       title: CulvertOut
@@ -3289,6 +3293,27 @@ components:
       - id
       - files_removed
       title: DeleteEpisodeResponse
+    EncryptionStatus:
+      properties:
+        crypto_ready:
+          type: boolean
+          title: Crypto Ready
+        key_source:
+          type: string
+          enum:
+          - env
+          - generated
+          - none
+          title: Key Source
+        plaintext_secrets:
+          type: integer
+          title: Plaintext Secrets
+      type: object
+      required:
+      - crypto_ready
+      - key_source
+      - plaintext_secrets
+      title: EncryptionStatus
     EpisodeListItem:
       properties:
         id:
@@ -4110,6 +4135,8 @@ components:
         feed_url:
           type: string
           title: Feed Url
+        encryption:
+          $ref: '#/components/schemas/EncryptionStatus'
       additionalProperties: false
       type: object
       required:
@@ -4117,6 +4144,7 @@ components:
       - values
       - defaults
       - feed_url
+      - encryption
       title: SettingsResponse
     SlotInfo:
       properties:

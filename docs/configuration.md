@@ -4,7 +4,7 @@ Configure the app in Settings or through the authenticated API. Saved settings o
 
 An empty text field saves an explicit empty value, so it can disable an optional service even when the environment supplies a URL. Resetting a field removes its override and restores its environment or code default. The API uses `null` for reset.
 
-Only deployment settings stay outside the UI: storage paths, worker count, session signing key, device assignment, and container networking. The [configuration reference](environment-variables.md) lists every variable with its default and whether it is runtime-editable, and covers moving legacy `BASE_URL` and `UI_BASE_URL` values out of an environment file.
+Only deployment settings stay outside the UI: storage paths, worker count, session signing key, the encryption passphrase, device assignment, and container networking. The [configuration reference](environment-variables.md) lists every variable with its default and whether it is runtime-editable, and covers moving legacy `BASE_URL` and `UI_BASE_URL` values out of an environment file.
 
 ## The Settings page
 
@@ -56,7 +56,7 @@ The podcast as subscribers receive it: [artwork](feeds-and-podcasting.md#episode
 
 ## Services
 
-- **LLM**: the [provider](llm-providers.md), model, keys, and tuning.
+- **LLM**: the [provider](llm-providers.md), model, keys, and tuning. Saved API keys are stored encrypted and masked when read back; see [Secret encryption](secret-encryption.md).
 - **Connections**: the URLs of everything the app talks to: Firecrawl, the TTS wrapper, FlareSolverr, the render sidecar, the reader proxy, the wallhop proxy, plus the public base URLs (`BASE_URL`, `UI_BASE_URL`). All live-tunable, so you can point at an external service without an env edit and restart.
 - **Timeouts**: per-request budgets for Firecrawl, the render sidecar, FlareSolverr, the web archive and the webhook. Raise one when an upstream is slow instead of losing the article.
 - **Webhooks**: the notification URL and a test button; see [API and webhooks](api-and-webhooks.md#webhooks).

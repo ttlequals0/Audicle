@@ -15,6 +15,8 @@ services:
     env_file: .env
     environment:
       RENDER_URL: ${RENDER_URL-http://render:8000}
+      # Encrypts stored secrets. Recommended for any deployment that keeps API keys.
+      AUDICLE_MASTER_PASSPHRASE: ${AUDICLE_MASTER_PASSPHRASE:-}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
