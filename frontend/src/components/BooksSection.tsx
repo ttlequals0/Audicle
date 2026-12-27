@@ -1,8 +1,9 @@
 import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError, Book } from "../lib/api";
-import { isBookBusy, useBookPollMs } from "../lib/polling";
+import { isBookBusy, isM4bBusy, useBookPollMs } from "../lib/polling";
 import ChapterPicker from "./ChapterPicker";
+import M4bExport from "./M4bExport";
 import SectionToggle from "./SectionToggle";
 import { usePersistentOpen } from "./CollapsibleSection";
 
@@ -25,7 +26,7 @@ export default function BooksSection({ voice, openBookId, onOpenBook }: Props) {
   const booksQ = useQuery({
     queryKey: ["books"],
     queryFn: () => api<Book[]>("/api/v1/books"),
-    refetchInterval: (q) => (q.state.data?.some(isBookBusy) ? pollMs : false),
+    refetchInterval: (q) => (q.state.data?.some((b) => isBookBusy(b) || isM4bBusy(b.m4b_state)) ? pollMs : false),
   });
   const [msg, setMsg] = useState<string | null>(null);
   const [open, setOpen] = usePersistentOpen("home.books.open", false);
@@ -142,6 +143,7 @@ export default function BooksSection({ voice, openBookId, onOpenBook }: Props) {
                   Delete
                 </button>
               </div>
+              <M4bExport book={b} />
               {openBookId === b.book_id && (
                 <ChapterPicker bookId={b.book_id} voice={voice} onClose={() => closePicker(b.book_id)} />
               )}

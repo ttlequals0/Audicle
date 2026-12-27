@@ -57,6 +57,17 @@ With "Split into chapters" on, an EPUB or PDF becomes a book with one episode pe
 
 The feed tags chapter episodes with season and episode numbers; see [Feeds > Books and seasons](feeds-and-podcasting.md#books-and-seasons). The queue claims jobs created in the same second in insertion order, so chapters queued together run in chapter order.
 
+### Audiobook export
+
+A book can be exported as one `.m4b` file. The build joins each chapter's published mp3 in chapter order, re-encodes it as mono AAC at `M4B_BITRATE_KBPS` (default 64), and writes one chapter marker per chapter with its title. The file carries the book title, author, and the book's cover. A book with no cover gets the artwork its feed uses (an uploaded image is read from disk, with no network request). A remote artwork URL is fetched with the same size limit and address checks as episode artwork, with a short timeout; if the fetch fails, the file has no cover and the build still succeeds. A feed that uses the local default artwork uses that file.
+
+- **Missing chapters.** A chapter with no published audio, or whose file is missing or unreadable, is left out and listed under `skipped`. A book with no audio at all fails with an error.
+- **Worker.** The worker starts the build between jobs and runs it beside the queue, so it does not hold up narration. On shutdown the worker stops the encode. A build interrupted by a restart is queued again.
+- **Stale file.** The file is marked stale when a chapter is regenerated, gains audio, or the bitrate setting changes. It stays downloadable until a new build succeeds.
+- **Failed rebuild.** A rebuild writes to a temporary file and replaces the old one only when it finishes. If it fails, the last good file, its chapters and its size and duration stay as they were, and the status reports the error with `download_available` still true.
+- **Storage and access.** The file lives at `{DATA_DIR}/books/{book_id}/{book_id}.m4b` and is removed with the book. It is never part of a feed and needs the admin session.
+- **End chime.** With the end chime on, each chapter's audio already ends with the chime, so it plays between chapters in the audiobook.
+
 ## Cleanup, summary, chunking, and pronunciation
 
 Cleanup strips the page down to the article. The pipeline then prepends a "Title. By Author." line (`INTRO_READ_ENABLED`), has the LLM write the episode summary, and splits the cleaned text into TTS chunks. A chunk that contains a term from the base lexicon or your [pronunciation corrections](configuration.md#pronunciation-corrections) goes through the LLM pronunciation pass with only the matching terms in the prompt; a chunk with no match skips the LLM. The deterministic corrections then run over every chunk before synthesis. The stored cleaned transcript stays separate from the pronunciation-adjusted speech text.
@@ -86,6 +97,15 @@ Every chunk passes a gate before the audio stage. A chunk that still fails after
 The wrapper trims each generated piece's edge silence at the source. Chatterbox sometimes fails to stop after the text completes and pads to its 40 s generation cap with dead air. Trimming there means the gate, the ASR check, and the published audio all see speech rather than padding.
 
 **Audio analysis** works at the signal level: it catches a take that came back as a flat drone, steady noise, dead air, or a pitch that drifted away from the episode's running median. A bad take is regenerated, and each retry differs from the last by more than a fresh seed. It also shortens the text sent per model call and raises the repetition penalty, because re-rolling the seed alone tends to land in the same failure. The thresholds and how hard each retry escalates are tunable live from the Audio analysis group in Settings.
+
+**Informational metrics.** The audio analysis also logs six values. The `chunk_quality_bad` record carries them for failed takes and the `tts_chunk_done` record for every finished chunk, along with the existing signal metrics. They never fail a chunk, add a reason, or trigger a regeneration. They exist so thresholds can be tuned from real logs.
+
+- `clipped_fraction`: the share of samples at or near full scale.
+- `repeat_max_similarity`: the strongest repeating pattern in the loudness envelope across 3 second windows, from 0 to 1. A value near 1 suggests a short loop.
+- `repeat_window_count`: how many windows scored 0.9 or higher on that repeat check.
+- `expected_secs_punct`: the expected chunk duration with a pause added for each comma, sentence end, colon, semicolon, and ellipsis in the narration text.
+- `duration_ratio_punct`: the actual duration divided by `expected_secs_punct`.
+- `secs_per_input_char`: generated seconds per character of the chunk text before normalization.
 
 **ASR verification** is an optional second check. With it on, the wrapper transcribes each chunk with faster-whisper and the backend compares that transcript to the text it asked for. Two signals come out of one comparison: overall word-level divergence (dropped content, a hallucinated run, a leaked preamble) and the longest contiguous stretch of diverging words. The second catches a few seconds of garbled audio inside an otherwise fine chunk. Either one over its limit regenerates the chunk. The transcription is blind (the expected text is never fed to Whisper as a prompt). A remote ASR backend that is down normally degrades to shipping the chunk unverified; `WHISPER_API_STRICT` flips that to failing the chunk instead, for operators who want "verified or not shipped". Setup and tuning are in [Voices and TTS](voices-and-tts.md#asr-verification).
 

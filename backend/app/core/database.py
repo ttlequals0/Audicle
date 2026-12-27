@@ -993,6 +993,22 @@ def _m034_feeds(conn: sqlite3.Connection) -> None:
     conn.execute("DROP TABLE feed_state")
 
 
+def _m035_book_m4b(conn: sqlite3.Connection) -> None:
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS book_m4b ("
+        "book_id TEXT PRIMARY KEY REFERENCES books(id) ON DELETE CASCADE, "
+        "state TEXT NOT NULL, "
+        "requested_at TEXT, "
+        "built_at TEXT, "
+        "error TEXT, "
+        "bitrate_kbps INTEGER, "
+        "size_bytes INTEGER, "
+        "duration_secs REAL, "
+        "chapters_json TEXT, "
+        "skipped_json TEXT)"
+    )
+
+
 MIGRATIONS: list[tuple[str, Migration]] = [
     ("001_initial_schema", _m001_initial_schema),
     ("002_settings_kv", _m002_settings_kv),
@@ -1028,6 +1044,7 @@ MIGRATIONS: list[tuple[str, Migration]] = [
     ("032_job_recovery_count", _m032_job_recovery_count),
     ("033_short_chapters_selectable", _m033_short_chapters_selectable),
     ("034_feeds", _m034_feeds),
+    ("035_book_m4b", _m035_book_m4b),
 ]
 
 

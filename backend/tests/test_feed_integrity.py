@@ -131,7 +131,7 @@ def test_migration_survives_a_missing_feed_state_row(env: Path) -> None:
     conn = database.connect(database.db_path(env))
     conn.execute("DELETE FROM feed_state")
     conn.close()
-    assert database.run_migrations(env) == ["034_feeds"]
+    assert database.run_migrations(env) == ["034_feeds", "035_book_m4b"]
     conn = database.connect(database.db_path(env))
     try:
         default = feeds.get_default(conn)

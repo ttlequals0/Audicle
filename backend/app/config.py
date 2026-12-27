@@ -438,6 +438,8 @@ class Settings(BaseSettings):
     # Append an operator-uploaded chime clip to the end of every episode (so back-to-back
     # episodes are distinguishable). Off unless enabled AND a clip has been uploaded.
     CHIME_ENABLED: bool = False
+    # AAC bitrate of an audiobook (M4B) export; mono, so 64 is plenty for speech.
+    M4B_BITRATE_KBPS: int = 64
     AUDIO_SILENCE_THRESHOLD: float = 0.003
     AUDIO_SILENCE_BUFFER_MS: int = 5
     # Mid-chunk dead air: Chatterbox sometimes generates multi-second silence
@@ -687,6 +689,7 @@ RUNTIME_SETTING_BOUNDS: dict[str, dict[str, float]] = {
     # An octave of drift is not drift, it is a different voice.
     "AUDIO_ANALYSIS_MAX_F0_SEMITONES": {"gt": 0, "le": 12.0},
     "TTS_CACHE_RETENTION_DAYS": {"ge": 1, "le": 90},
+    "M4B_BITRATE_KBPS": {"ge": 16, "le": 320},
     "CLEANUP_MIN_RETENTION_RATIO": {"gt": 0, "le": 1.0},
     "QUEUE_POLL_INTERVAL_SECONDS": {"gt": 0, "le": 60},
     "MIGRATION_BACKUP_RETENTION_DAYS": {"ge": 0, "le": 100_000},

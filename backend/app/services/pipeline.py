@@ -520,7 +520,7 @@ async def _run_stages(
         )
         chunk_results = await _run_stage(
             "tts",
-            lambda: _stage_tts(job, narrations, settings),
+            lambda: _stage_tts(job, narrations, settings, source_chunks=chunks),
             job.id,
             settings,
         )
@@ -1408,6 +1408,28 @@ def _cache_store_best_effort(
         )
 
 
+def _metrics_log_fields(
+    metrics: audio_analysis.ChunkMetrics, duration_secs: float, source_text: str | None
+) -> dict[str, Any]:
+    return {
+        "rms_cv": metrics.rms_cv,
+        "crest_factor": metrics.crest_factor,
+        "zero_crossing_rate": metrics.zero_crossing_rate,
+        "silent_fraction": metrics.silent_fraction,
+        "duration_ratio": metrics.duration_ratio,
+        "worst_window_rms_cv": metrics.worst_window_rms_cv,
+        "worst_window_crest": metrics.worst_window_crest,
+        "worst_window_zcr": metrics.worst_window_zcr,
+        "median_f0_hz": metrics.median_f0_hz,
+        "clipped_fraction": metrics.clipped_fraction,
+        "repeat_max_similarity": metrics.repeat_max_similarity,
+        "repeat_window_count": metrics.repeat_window_count,
+        "expected_secs_punct": metrics.expected_secs_punct,
+        "duration_ratio_punct": metrics.duration_ratio_punct,
+        "secs_per_input_char": duration_secs / len(source_text) if source_text else None,
+    }
+
+
 async def _generate_chunk_quality_checked(
     job: jobs.Job,
     text: str,
@@ -1417,6 +1439,8 @@ async def _generate_chunk_quality_checked(
     pitch_tracker: audio_analysis.PitchTracker | None = None,
     model_confirmed: bool = True,
     base_max_chars: int | None = None,
+    source_text: str | None = None,
+    metrics_out: dict[str, Any] | None = None,
 ) -> tuple[tts.GenerateResult, int]:
     """Synthesize one chunk, then (if enabled) check the audio and regenerate it
     when it came back degraded. Returns ``(result, attempts_used)`` so the
@@ -1567,7 +1591,9 @@ async def _generate_chunk_quality_checked(
         verdict = None
         if audio_enabled:
             try:
-                verdict = audio_analysis.analyze_wav_path(result.wav_path, word_count, settings)
+                verdict = audio_analysis.analyze_wav_path(
+                    result.wav_path, word_count, settings, text=text
+                )
             except audio.AudioError as exc:
                 logger.warning(
                     "Chunk audio analysis failed; passing chunk through",
@@ -1578,6 +1604,10 @@ async def _generate_chunk_quality_checked(
                     },
                 )
                 return result, attempt + 1
+            if metrics_out is not None:
+                metrics_out.update(
+                    _metrics_log_fields(verdict.metrics, result.duration_secs, source_text)
+                )
             if not verdict.ok:
                 reasons.extend(verdict.reasons)
 
@@ -1673,15 +1703,7 @@ async def _generate_chunk_quality_checked(
         }
         if verdict is not None:
             log_extra.update(
-                rms_cv=verdict.metrics.rms_cv,
-                crest_factor=verdict.metrics.crest_factor,
-                zero_crossing_rate=verdict.metrics.zero_crossing_rate,
-                silent_fraction=verdict.metrics.silent_fraction,
-                duration_ratio=verdict.metrics.duration_ratio,
-                worst_window_rms_cv=verdict.metrics.worst_window_rms_cv,
-                worst_window_crest=verdict.metrics.worst_window_crest,
-                worst_window_zcr=verdict.metrics.worst_window_zcr,
-                median_f0_hz=verdict.metrics.median_f0_hz,
+                _metrics_log_fields(verdict.metrics, result.duration_secs, source_text),
                 pitch_deviation_semitones=pitch_dev,
             )
         logger.warning("Bad chunk audio detected", extra=log_extra)
@@ -1723,7 +1745,11 @@ async def _generate_chunk_quality_checked(
 
 
 async def _stage_tts(
-    job: jobs.Job, chunks: list[str], settings: Settings
+    job: jobs.Job,
+    chunks: list[str],
+    settings: Settings,
+    *,
+    source_chunks: list[str] | None = None,
 ) -> list[tts.GenerateResult]:
     """For each chunk, POST to the wrapper with client-side retry on
     transient failures. Returns the list of GenerateResult so the audio
@@ -1796,8 +1822,18 @@ async def _stage_tts(
     for index, text in enumerate(chunks):
         _raise_if_cancelled(job.id, settings)
         chunk_started = time.monotonic()
+        metrics_fields: dict[str, Any] = {}
         result, attempts = await _generate_chunk_quality_checked(
-            job, text, index, settings, target_slot, pitch_tracker, model_confirmed, base_max_chars
+            job,
+            text,
+            index,
+            settings,
+            target_slot,
+            pitch_tracker,
+            model_confirmed,
+            base_max_chars,
+            source_text=source_chunks[index] if source_chunks else None,
+            metrics_out=metrics_fields,
         )
         synth_ms = int((time.monotonic() - chunk_started) * 1000)
         results.append(result)
@@ -1839,6 +1875,7 @@ async def _stage_tts(
                 "inference_ms": result.inference_ms,
                 "verify_ms": result.verify_ms,
                 "rss_mb": result.rss_mb,
+                **metrics_fields,
             },
         )
     logger.info(

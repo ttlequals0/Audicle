@@ -117,6 +117,7 @@ ALLOWED_KEYS: frozenset[str] = frozenset(
         "TTS_CHUNK_CACHE_ENABLED",
         "TTS_CACHE_RETENTION_DAYS",
         "CHIME_ENABLED",
+        "M4B_BITRATE_KBPS",
         # Audio-QA thresholds: tunable live since they need empirical tuning
         # against real failures. (The frame/hop/window sizes joined them in
         # 0.55.0; they are read per job like the rest, so the old split did not

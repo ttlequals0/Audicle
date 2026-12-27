@@ -179,3 +179,139 @@ def test_pitch_tracker_warms_up_then_flags_semitone_drift(env: Path) -> None:
     assert dev is not None and 2.5 < dev < 3.5
     # An unmeasured chunk (f0=0) is never judged.
     assert tracker.deviation_semitones(0.0) is None
+
+
+def _looped(duration_secs: float = 6.0, period_secs: float = 0.5) -> torch.Tensor:
+    rng = np.random.default_rng(1)
+    n_period = round(period_secs * _SR)
+    env = np.repeat(rng.uniform(0.05, 1.0, 50), n_period // 50)
+    burst = (env * rng.standard_normal(n_period)).astype(np.float32) * 0.3
+    reps = round(duration_secs / period_secs)
+    return torch.from_numpy(np.tile(burst, reps)).unsqueeze(0)
+
+
+def _random_envelope(duration_secs: float = 6.0, seed: int = 7) -> torch.Tensor:
+    rng = np.random.default_rng(seed)
+    n = round(duration_secs * _SR)
+    seg = _SR // 20
+    env = np.repeat(rng.uniform(0.05, 1.0, n // seg + 1), seg)[:n]
+    return torch.from_numpy((0.3 * env * rng.standard_normal(n)).astype(np.float32)).unsqueeze(0)
+
+
+def test_clipped_fraction_zero_for_unclipped_sine(env: Path) -> None:
+    v = audio_analysis.analyze_chunk(_drone(amp=0.5), _SR, 5, get_settings())
+    assert v.metrics.clipped_fraction == 0.0
+
+
+def test_clipped_fraction_matches_analytic_value(env: Path) -> None:
+    wave = torch.clamp(_drone(duration_secs=2.0, amp=3.0), -1.0, 1.0)
+    v = audio_analysis.analyze_chunk(wave, _SR, 5, get_settings())
+    # |3 sin| >= 0.999 when |sin| >= 0.333: fraction 1 - (2/pi) * asin(1/3)
+    expected = 1 - (2 / np.pi) * np.arcsin(0.999 / 3.0)
+    assert abs(v.metrics.clipped_fraction - expected) < 0.01
+    assert v.metrics.clipped_fraction > 0.5
+
+
+def test_repeat_detects_loop(env: Path) -> None:
+    m = audio_analysis.analyze_chunk(_looped(), _SR, 15, get_settings()).metrics
+    assert m.repeat_max_similarity >= 0.9
+    assert m.repeat_window_count >= 1
+
+
+def test_repeat_low_for_random_envelope(env: Path) -> None:
+    m = audio_analysis.analyze_chunk(_random_envelope(), _SR, 15, get_settings()).metrics
+    assert m.repeat_max_similarity < 0.6
+    assert m.repeat_window_count == 0
+
+
+def test_repeat_zero_for_short_audio(env: Path) -> None:
+    m = audio_analysis.analyze_chunk(_looped(duration_secs=1.0), _SR, 3, get_settings()).metrics
+    assert m.repeat_max_similarity == 0.0
+    assert m.repeat_window_count == 0
+
+
+def _repeat_scores_loop(frame_rms: np.ndarray, hop_ms: int, floor: float) -> tuple[float, int]:
+    fps = 1000.0 / hop_ms
+    win = round(audio_analysis._REPEAT_WINDOW_SECS * fps)
+    step = max(1, round(audio_analysis._REPEAT_HOP_SECS * fps))
+    lag_lo = max(1, round(audio_analysis._REPEAT_MIN_LAG_SECS * fps))
+    lag_hi = round(audio_analysis._REPEAT_MAX_LAG_SECS * fps)
+    best, flagged = 0.0, 0
+    for start in range(0, frame_rms.shape[0] - win + 1, step):
+        seg = frame_rms[start : start + win].astype(np.float64)
+        if seg.mean() < floor:
+            continue
+        seg = seg - seg.mean()
+        score = 0.0
+        if float(seg @ seg) > audio_analysis._EPS:
+            for lag in range(lag_lo, min(lag_hi, win - 2) + 1):
+                a, b = seg[:-lag], seg[lag:]
+                denom = float(np.sqrt((a @ a) * (b @ b)))
+                if denom > audio_analysis._EPS:
+                    score = max(score, float(a @ b) / denom)
+        score = min(1.0, max(0.0, score))
+        best = max(best, score)
+        if score >= audio_analysis._REPEAT_FLAG_SIMILARITY:
+            flagged += 1
+    return best, flagged
+
+
+def test_repeat_scores_match_the_per_lag_reference() -> None:
+    rng = np.random.default_rng(7)
+    cases = [
+        rng.uniform(0.05, 1.0, 3000),
+        np.tile(rng.uniform(0.05, 1.0, 50), 60),
+        np.concatenate([np.zeros(400), rng.uniform(0.0, 0.5, 800), np.full(500, 0.2)]),
+        np.zeros(1000),
+        rng.uniform(0.0, 1.0, 100),
+    ]
+    for hop_ms in (10, 20):
+        for rms in cases:
+            got = audio_analysis._repeat_scores(rms, hop_ms, 0.01)
+            want = _repeat_scores_loop(rms, hop_ms, 0.01)
+            assert got[1] == want[1]
+            assert abs(got[0] - want[0]) < 1e-6
+
+
+def test_punctuation_lengthens_expected_duration(env: Path) -> None:
+    wave = _speechlike(duration_secs=3.0)
+    s = get_settings()
+    plain = audio_analysis.analyze_chunk(wave, _SR, 6, s, text="one two three four five six").metrics
+    punct = audio_analysis.analyze_chunk(wave, _SR, 6, s, text="one, two. three, four. five, six!").metrics
+    assert punct.expected_secs_punct > plain.expected_secs_punct
+    assert punct.duration_ratio_punct < plain.duration_ratio_punct
+
+
+def test_ellipsis_counts_once(env: Path) -> None:
+    wave = _speechlike(duration_secs=3.0)
+    s = get_settings()
+    base = audio_analysis.analyze_chunk(wave, _SR, 2, s, text="wait now").metrics
+    for text in ("wait... now", "wait\u2026 now"):
+        m = audio_analysis.analyze_chunk(wave, _SR, 2, s, text=text).metrics
+        assert abs(m.expected_secs_punct - base.expected_secs_punct - 0.40) < 1e-9
+
+
+def test_punct_metrics_zero_without_text(env: Path) -> None:
+    m = audio_analysis.analyze_chunk(_speechlike(), _SR, 5, get_settings()).metrics
+    assert m.expected_secs_punct == 0.0
+    assert m.duration_ratio_punct == 0.0
+
+
+def test_new_metrics_never_change_verdict(env: Path) -> None:
+    s = get_settings()
+    txt = "a, b. c! d? e: f; g... h"
+    clipped = torch.clamp(_drone(duration_secs=2.0, amp=3.0), -1.0, 1.0)
+    cases = [
+        (_drone(), 5, ["flat_envelope"]),
+        (_white_noise(), 5, ["broadband_noise"]),
+        (_speechlike(), 5, []),
+        (_speechlike(duration_secs=3.0), 1, ["overlong"]),
+        (_mostly_silent(), 5, ["mostly_silent"]),
+        (clipped, 5, ["flat_envelope"]),
+        (_looped(), 15, ["broadband_noise"]),
+    ]
+    for wave, words, reasons in cases:
+        for text in (None, txt):
+            v = audio_analysis.analyze_chunk(wave, _SR, words, s, text=text)
+            assert list(v.reasons) == reasons
+            assert v.ok is (not reasons)

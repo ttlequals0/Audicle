@@ -168,6 +168,7 @@ const GROUPS: Record<string, string[]> = {
     "MP3_BITRATE",
     "MP3_SAMPLE_RATE",
     "MP3_CHANNELS",
+    "M4B_BITRATE_KBPS",
     "LOUDNORM_TARGET_LUFS",
     "LOUDNORM_TRUE_PEAK_DB",
     "LOUDNORM_LRA",
@@ -356,6 +357,7 @@ const SETTING_LABELS: Record<string, string> = {
   EXTRACTION_DIRECT_TIMEOUT_SECONDS: "Direct fetch timeout (seconds)",
   EXTRACTION_ARC_TIMEOUT_SECONDS: "Archive fetch timeout (seconds)",
   EXTRACTION_RENDER_TIMEOUT_SECONDS: "Browser render timeout (seconds)",
+  M4B_BITRATE_KBPS: "Audiobook bitrate (kbps, 16 to 320)",
   UPLOAD_MAX_MB: "Maximum upload size (MB)",
   QUEUE_POLL_INTERVAL_SECONDS: "Queue polling interval (seconds)",
   RETENTION_SWEEP_HOUR_UTC: "Retention cleanup hour (UTC)",
@@ -517,6 +519,8 @@ const PASSWORD_MANAGER_IGNORE = {
 
 // One terse help line per group, rendered above the group's fields.
 const GROUP_NOTES: Record<string, string> = {
+  "Audio output":
+    "Audiobook bitrate is the mono AAC bitrate for audiobook export. Changing it marks existing audiobooks out of date.",
   Retention: "How long episodes are kept is set per feed, under Feeds.",
   "TTS backend":
     "The wrapper runs locally. The openai-api backend uses another speech server and its voices. " +
