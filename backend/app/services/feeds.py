@@ -95,6 +95,16 @@ class FeedBusyError(Exception):
     """A feed with queued or processing jobs cannot be deleted."""
 
 
+class CulvertAuthRequiredError(Exception):
+    """Authenticated feeds cannot be turned off while Culvert is enabled."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "authenticated feeds cannot be turned off while Culvert is enabled; "
+            "turn Culvert off first"
+        )
+
+
 @dataclass(frozen=True)
 class Feed:
     """One feeds row, raw: ``None`` in an inheritable field means "inherit"."""
@@ -186,6 +196,53 @@ def list_feeds(conn: sqlite3.Connection) -> list[Feed]:
     return [_row_to_feed(row) for row in rows]
 
 
+def culvert_enabled(conn: sqlite3.Connection) -> bool:
+    """CULVERT_ENABLED: the stored runtime override, else the environment value."""
+
+    row = conn.execute("SELECT value FROM runtime_settings WHERE key = 'CULVERT_ENABLED'").fetchone()
+    if row is None:
+        return get_settings().CULVERT_ENABLED
+    return str(row["value"]).strip().lower() in {"true", "1", "yes"}
+
+
+def ensure_auth_change_allowed(conn: sqlite3.Connection, value: object, *, is_default: bool) -> None:
+    """Refuse an ``auth_enabled`` value that would leave a feed unauthenticated
+    while Culvert is on. ``None`` means inherit: always fine for a non-default
+    feed (the default stays on), and for the default feed only when the
+    environment turns auth on. Every path that writes ``auth_enabled`` calls this."""
+
+    if not culvert_enabled(conn):
+        return
+    if value is None:
+        if not is_default or get_settings().FEED_AUTH_ENABLED:
+            return
+    elif value:
+        return
+    raise CulvertAuthRequiredError
+
+
+def apply_culvert_auth_rule(conn: sqlite3.Connection) -> bool:
+    """Make the feeds satisfy the Culvert auth rule: the default feed has auth on
+    with a key, and no other feed overrides auth off. Does not commit. Returns
+    whether anything changed (feed revisions are bumped when it did)."""
+
+    default = get_default(conn)
+    changed = False
+    if default.auth_enabled is not True:
+        conn.execute("UPDATE feeds SET auth_enabled = 1 WHERE id = ?", (default.id,))
+        changed = True
+    if not _with_env_auth(default).auth_key:
+        set_auth_key(conn, default.id, feed_auth.generate_key())
+        changed = True
+    cleared = conn.execute(
+        "UPDATE feeds SET auth_enabled = NULL WHERE is_default = 0 AND auth_enabled = 0"
+    )
+    changed = changed or bool(cleared.rowcount)
+    if changed:
+        feed_revision.bump_all(conn)
+    return changed
+
+
 def _with_env_auth(default: Feed) -> Feed:
     """The default feed with its unset auth fields taken from the environment.
 
@@ -268,6 +325,8 @@ def create(conn: sqlite3.Connection, settings: Settings, *, title: str, **fields
     unknown = set(fields) - set(INHERITABLE)
     if unknown:
         raise InvalidFeedValueError(f"unknown feed fields: {sorted(unknown)}")
+    if "auth_enabled" in fields:
+        ensure_auth_change_allowed(conn, fields["auth_enabled"], is_default=False)
     clean_title = _clean_title(title)
     feed_slug = slug.feed_slug(clean_title)
     _validate_slug_free(conn, feed_slug, None)
@@ -308,6 +367,8 @@ def update(conn: sqlite3.Connection, feed_id: str, changes: dict[str, Any]) -> F
     unknown = set(changes) - {"title", *INHERITABLE}
     if unknown:
         raise InvalidFeedValueError(f"unknown feed fields: {sorted(unknown)}")
+    if "auth_enabled" in changes:
+        ensure_auth_change_allowed(conn, changes["auth_enabled"], is_default=feed.is_default)
     assignments: dict[str, object] = {}
     for field, value in changes.items():
         if field == "title":
