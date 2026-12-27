@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 import uvicorn
 from app import listen
-from app.listen import listen_socket
+from app.listen import bind_host, listen_socket
 
 
 def _has_ipv6_loopback() -> bool:
@@ -152,3 +152,39 @@ def test_serve_multiworker_answers_and_stops_cleanly() -> None:
         if proc.poll() is None:
             proc.kill()
             proc.wait()
+
+
+def test_bind_host_unset_means_all_interfaces(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("APP_BIND_HOST", raising=False)
+    assert bind_host() is None
+    monkeypatch.setenv("APP_BIND_HOST", "  ")
+    assert bind_host() is None
+
+
+def test_bind_host_ipv4_binds_only_that_address(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("APP_BIND_HOST", "127.0.0.1")
+    sock, host = listen_socket(0, bind_host())
+    with sock:
+        sock.listen()
+        assert host == "127.0.0.1"
+        assert sock.family == socket.AF_INET
+        assert sock.getsockname()[0] == "127.0.0.1"
+        assert _connects("127.0.0.1", sock.getsockname()[1])
+
+
+@pytest.mark.skipif(not _has_ipv6_loopback(), reason="host cannot bind ::1")
+def test_bind_host_ipv6_binds_only_that_address(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("APP_BIND_HOST", "::1")
+    sock, host = listen_socket(0, bind_host())
+    with sock:
+        sock.listen()
+        assert host == "::1"
+        assert sock.family == socket.AF_INET6
+        assert _connects("::1", sock.getsockname()[1])
+
+
+@pytest.mark.parametrize("value", ["localhost", "300.1.1.1", "0.0.0.0/0", "abc"])
+def test_bind_host_rejects_non_ip(monkeypatch: pytest.MonkeyPatch, value: str) -> None:
+    monkeypatch.setenv("APP_BIND_HOST", value)
+    with pytest.raises(SystemExit, match="APP_BIND_HOST must be an IPv4 or IPv6 address"):
+        bind_host()

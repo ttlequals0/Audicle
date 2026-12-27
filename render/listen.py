@@ -12,6 +12,8 @@ backend/ and tts-wrapper/ (separate Docker build contexts).
 from __future__ import annotations
 
 import errno
+import ipaddress
+import os
 import socket
 import sys
 
@@ -19,10 +21,35 @@ import uvicorn
 from uvicorn.config import STARTUP_FAILURE
 from uvicorn.supervisors import Multiprocess
 
+BIND_HOST_VAR = "RENDER_BIND_HOST"
 
-def listen_socket(port: int) -> tuple[socket.socket, str]:
-    """Return a bound socket and its address: dual-stack "::" if possible, else "0.0.0.0"."""
 
+def bind_host() -> str | None:
+    """The single address to bind from $RENDER_BIND_HOST, or None to bind every interface."""
+
+    raw = (os.environ.get(BIND_HOST_VAR) or "").strip()
+    if not raw:
+        return None
+    try:
+        return str(ipaddress.ip_address(raw))
+    except ValueError:
+        raise SystemExit(f"{BIND_HOST_VAR} must be an IPv4 or IPv6 address, got {raw!r}") from None
+
+
+def listen_socket(port: int, host: str | None = None) -> tuple[socket.socket, str]:
+    """Return a bound socket and its address: ``host`` when given, else dual-stack "::"
+    if possible, else "0.0.0.0"."""
+
+    if host is not None:
+        family = socket.AF_INET6 if ":" in host else socket.AF_INET
+        sock = socket.socket(family, socket.SOCK_STREAM)
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            sock.bind((host, port))
+        except OSError:
+            sock.close()
+            raise
+        return sock, host
     sock = None
     try:
         sock = socket.socket(socket.AF_INET6, socket.SOCK_STREAM)
@@ -59,7 +86,7 @@ def serve(config: uvicorn.Config, sock: socket.socket) -> None:
 
 def main() -> None:
     config = uvicorn.Config("main:create_app", factory=True, workers=1)
-    sock, host = listen_socket(8000)
+    sock, host = listen_socket(8000, bind_host())
     print(f"render: listening on {host}", file=sys.stderr, flush=True)
     serve(config, sock)
 

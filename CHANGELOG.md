@@ -14,6 +14,7 @@ work lives under `[Unreleased]`.
 - `TTS_VRAM_LIMIT_PERCENT` (default 90, 0 turns it off). When GPU memory use is at or above this share of the card after a chunk, the wrapper restarts before the next chunk, but only when use has also grown by at least 5 percent of the card since the wrapper started. The job waits for it and carries on. It is editable with the other wrapper memory limits in Settings.
 - The wrapper's chunk log and `/health` now report GPU memory: allocated, reserved, used and total, in MB.
 - `REFERENCE_DIR`, `PROMPTS_DIR` and `CORRECTIONS_DIR` set where Audicle keeps voice clips, cleanup prompts and the pronunciation file. They are for installs where the app folder is read-only, such as the Mac app. Empty keeps today's folders, so Docker installs need no change.
+- `APP_BIND_HOST`, `TTS_BIND_HOST` and `RENDER_BIND_HOST` make the app, the TTS wrapper and the render sidecar listen on one IPv4 or IPv6 address, such as `127.0.0.1`. A value that is not an IP address stops startup with an error. Empty keeps listening on every interface, so Docker installs need no change.
 
 ### Changed
 

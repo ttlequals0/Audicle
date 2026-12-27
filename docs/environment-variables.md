@@ -215,6 +215,7 @@ The quality gates. WHISPER_BACKEND selects where ASR runs.
 | `JOB_TIMEOUT_CEILING_MULTIPLIER` | `3.0` | yes |
 | `QUEUE_POLL_INTERVAL_SECONDS` | `2.0` | yes |
 | `WEB_WORKERS` | `2` | env-only |
+| `APP_BIND_HOST` | `` | env-only |
 | `WEBHOOK_URL` | `` | yes |
 | `WEBHOOK_TIMEOUT_SECONDS` | `10.0` | yes |
 | `LOG_LEVEL` | `INFO` | yes |
@@ -226,6 +227,8 @@ The quality gates. WHISPER_BACKEND selects where ASR runs.
 | `CORRECTIONS_DIR` | `` | env-only |
 
 `REFERENCE_DIR`, `PROMPTS_DIR` and `CORRECTIONS_DIR` move the voice clips (`voices/slot1.wav` to `slot5.wav`), the cleanup prompts and the pronunciation file. Empty keeps the folders inside the app, which is what Docker uses. Set them when the app folder is read-only.
+
+`APP_BIND_HOST` makes the app listen on one IPv4 or IPv6 address (for example `127.0.0.1`) instead of every interface. Empty keeps the current dual-stack bind. A value that is not an IP address stops startup with an error.
 
 ## Security
 
@@ -267,6 +270,7 @@ Use the TTS wrapper controls in Settings or `PUT /api/v1/settings/sidecars`. The
 | `TTS_MEMORY_SOFT_LIMIT_MB` | `8000` | RSS above this runs cleanup after a chunk; 0 disables |
 | `TTS_MEMORY_HARD_LIMIT_MB` | `14000` | Still above this after cleanup restarts the wrapper between chunks; 0 disables |
 | `TTS_VRAM_LIMIT_PERCENT` | `90` | Device VRAM use at or above this percent after cleanup restarts the wrapper between chunks, but only when use has also grown by at least 5 percent of the card since the wrapper started; 0 disables |
+| `TTS_BIND_HOST` | `` | Bind only this IPv4 or IPv6 address instead of every interface; empty keeps today's dual-stack bind. Anything that is not an IP address stops startup |
 | `MALLOC_ARENA_MAX` | `2` (compose) | Caps glibc arenas, bounding allocator growth |
 
 The memory limits are the [memory ladder](how-it-works.md#the-wrappers-memory-ladder). The VRAM limit reads device-wide use, so it counts other processes on the GPU. On a GPU out-of-memory error the wrapper returns 503 and restarts itself.
@@ -296,6 +300,7 @@ The renderer network and firewall settings remain deployment configuration:
 | `RENDER_PROXY_PORT` | `3128` | Port the renderer's firewall allows to the proxy; the bundled proxy always listens on 3128 and Compose does not pass this variable, so leave it unset |
 | `RENDER_NETWORK_SUBNET` | `172.30.0.0/24` | Dedicated internal renderer-control subnet |
 | `RENDER_CLIENT_IP` | `172.30.0.2` | Fixed renderer IPv4 address allowed by the proxy |
+| `RENDER_BIND_HOST` | `` | Bind only this IPv4 or IPv6 address instead of every interface; empty keeps today's dual-stack bind. Anything that is not an IP address stops startup |
 
 Choose an unused private subnet if the default overlaps another Docker network. Keep all four values consistent; startup fails closed when an address or port is invalid.
 
