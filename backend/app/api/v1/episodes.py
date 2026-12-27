@@ -23,12 +23,12 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.api.deps import get_conn
-from app.api.v1.feed_ref import FeedRef, refs_by_id, require_feed
+from app.api.v1.feed_ref import FeedRef, refs_by_id, require_feed, to_ref
 from app.config import Settings, get_settings
 from app.core import database
 from app.core.paths import file_size_or_zero, media_dir
+from app.services import books, feed_revision, feeds, pipeline, runtime_settings, transcript
 from app.services import episodes as episodes_service
-from app.services import feed_revision, feeds, pipeline, runtime_settings, transcript
 from app.services.retention import _remove_path
 
 logger = logging.getLogger("app.api.episodes")
@@ -68,6 +68,7 @@ class EpisodeListItem(BaseModel):
     # Book-chapter episodes only; NULL for everything else.
     season_number: int | None = None
     episode_number: int | None = None
+    book_id: str | None = None
     feed: FeedRef | None = None
 
 
@@ -91,7 +92,9 @@ async def list_episodes(
         conn, limit=per_page, offset=(page - 1) * per_page, q=q, feed_id=feed_id
     )
     feed_refs = refs_by_id(conn)
-    with_text = episodes_service.ids_with_cleaned_text(conn, [ep.id for ep in page_rows])
+    page_ids = [ep.id for ep in page_rows]
+    with_text = episodes_service.ids_with_cleaned_text(conn, page_ids)
+    book_ids = episodes_service.book_ids_for(conn, page_ids)
     response.headers["X-Total-Count"] = str(total)
     return [
         EpisodeListItem(
@@ -112,6 +115,7 @@ async def list_episodes(
             voice_label=ep.voice_label,
             season_number=ep.season_number,
             episode_number=ep.episode_number,
+            book_id=book_ids.get(ep.id),
             feed=feed_refs.get(ep.feed_id or ""),
         )
         for ep in page_rows
@@ -145,13 +149,18 @@ async def move_episode(
     if not _EPISODE_ID_RE.fullmatch(episode_id):
         raise HTTPException(status_code=404, detail="episode not found")
     target = require_feed(conn, body.feed)
-    with database.upload_staging_lock(settings.DATA_DIR, episode_id):
+    if episodes_service.get_by_id(conn, episode_id) is None:
+        raise HTTPException(status_code=404, detail="episode not found")
+    # A chapter move mutates the whole book, and book operations lock on the book id.
+    chapter = books.chapter_for_episode(conn, episode_id)
+    lock_key = episode_id if chapter is None else chapter[0].id
+    with database.upload_staging_lock(settings.DATA_DIR, lock_key):
         if episodes_service.get_by_id(conn, episode_id) is None:
             raise HTTPException(status_code=404, detail="episode not found")
         moved = feeds.move_episode(conn, episode_id, target.id)
     return MoveEpisodeResponse(
         id=episode_id,
-        feed=FeedRef(id=target.id, slug=target.slug, title=target.title),
+        feed=to_ref(target),
         moved_episode_ids=moved,
     )
 

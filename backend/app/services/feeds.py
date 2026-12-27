@@ -179,14 +179,14 @@ def get_by_ref(conn: sqlite3.Connection, ref: str) -> Feed | None:
     return get(conn, ref) or get_by_slug(conn, ref)
 
 
-def for_episode(conn: sqlite3.Connection, episode_id: str) -> Feed:
-    """The feed an episode belongs to; the default feed for an unknown id."""
+def of_episode(conn: sqlite3.Connection, episode_id: str) -> Feed | None:
+    """The feed an episode belongs to; ``None`` for an unknown episode or a dangling ``feed_id``."""
 
     row = conn.execute(
         f"SELECT {_COLUMNS} FROM feeds WHERE id = (SELECT feed_id FROM episodes WHERE id = ?)",
         (episode_id,),
     ).fetchone()
-    return get_default(conn) if row is None else _row_to_feed(row)
+    return None if row is None else _row_to_feed(row)
 
 
 def list_feeds(conn: sqlite3.Connection) -> list[Feed]:
@@ -231,7 +231,7 @@ def apply_culvert_auth_rule(conn: sqlite3.Connection) -> bool:
     if default.auth_enabled is not True:
         conn.execute("UPDATE feeds SET auth_enabled = 1 WHERE id = ?", (default.id,))
         changed = True
-    if not _with_env_auth(default).auth_key:
+    if not with_env_auth(default).auth_key:
         set_auth_key(conn, default.id, feed_auth.generate_key())
         changed = True
     cleared = conn.execute(
@@ -243,7 +243,7 @@ def apply_culvert_auth_rule(conn: sqlite3.Connection) -> bool:
     return changed
 
 
-def _with_env_auth(default: Feed) -> Feed:
+def with_env_auth(default: Feed) -> Feed:
     """The default feed with its unset auth fields taken from the environment.
 
     ``auth_enabled`` NULL and ``auth_key`` '' mean "no operator override", so
@@ -262,7 +262,7 @@ def _with_env_auth(default: Feed) -> Feed:
 def effective(feed: Feed, default: Feed) -> Feed:
     """``feed`` with every inherited (NULL) field filled from the default feed."""
 
-    resolved_default = _with_env_auth(default)
+    resolved_default = with_env_auth(default)
     if feed.is_default:
         return resolved_default
     return replace(
@@ -273,6 +273,24 @@ def effective(feed: Feed, default: Feed) -> Feed:
             if getattr(feed, field) is None
         },
     )
+
+
+def effective_auth(feed: Feed, default: Feed) -> tuple[bool, str | None]:
+    """Effective ``(enabled, key)`` of ``feed`` for the route guard.
+
+    The key is the feed's own (the default feed's falls back to the environment);
+    only the on/off toggle inherits from the default feed.
+    """
+
+    resolved = effective(feed, default)
+    return bool(resolved.auth_enabled), (resolved.auth_key or None)
+
+
+def cache_control(feed: Feed, default: Feed, public_max_age: int) -> str:
+    """``Cache-Control`` for a public response: private while the feed has auth on."""
+
+    enabled, _ = effective_auth(feed, default)
+    return "private, no-store" if enabled else f"public, max-age={public_max_age}"
 
 
 def as_settings(base: Settings, feed: Feed, default: Feed) -> Settings:
@@ -356,6 +374,15 @@ def create(conn: sqlite3.Connection, settings: Settings, *, title: str, **fields
     return created
 
 
+def _env_default(field: str) -> object:
+    """What a reset stores on the default feed, which has nothing to inherit from."""
+
+    if field == "auth_enabled":
+        return None  # stays NULL and is resolved against the environment on read
+    value = getattr(get_settings(), _FIELD_SETTINGS[field])
+    return (value or slug.DEFAULT_FEED_TITLE) if field == "title" else value
+
+
 def update(conn: sqlite3.Connection, feed_id: str, changes: dict[str, Any]) -> Feed:
     """Apply ``changes``; ``None`` returns a field to inherit (on the default feed,
     to the environment default, since that feed has nothing to inherit from;
@@ -363,7 +390,7 @@ def update(conn: sqlite3.Connection, feed_id: str, changes: dict[str, Any]) -> F
 
     feed = get(conn, feed_id)
     if feed is None:
-        raise LookupError(f"unknown feed {feed_id}")
+        raise UnknownFeedError(feed_id)
     unknown = set(changes) - {"title", *INHERITABLE}
     if unknown:
         raise InvalidFeedValueError(f"unknown feed fields: {sorted(unknown)}")
@@ -371,15 +398,13 @@ def update(conn: sqlite3.Connection, feed_id: str, changes: dict[str, Any]) -> F
         ensure_auth_change_allowed(conn, changes["auth_enabled"], is_default=feed.is_default)
     assignments: dict[str, object] = {}
     for field, value in changes.items():
+        if value is None and feed.is_default:
+            value = _env_default(field)
         if field == "title":
-            if value is None and feed.is_default:
-                value = get_settings().FEED_TITLE or slug.DEFAULT_FEED_TITLE
             assignments["title"] = _clean_title(value)
             assignments["slug"] = slug.feed_slug(assignments["title"])
-            continue
-        if value is None and feed.is_default and field != "auth_enabled":
-            value = getattr(get_settings(), _FIELD_SETTINGS[field])
-        assignments[field] = _clean_field(field, value)
+        else:
+            assignments[field] = _clean_field(field, value)
     if "slug" in assignments:
         _validate_slug_free(conn, str(assignments["slug"]), feed_id)
     if assignments:
@@ -393,7 +418,7 @@ def update(conn: sqlite3.Connection, feed_id: str, changes: dict[str, Any]) -> F
             raise SlugConflictError(str(assignments.get("slug"))) from exc
     updated = get(conn, feed_id)
     if updated is None:
-        raise RuntimeError(f"feed {feed_id} missing after update")
+        raise UnknownFeedError(feed_id)
     return updated
 
 
@@ -433,7 +458,7 @@ def delete(conn: sqlite3.Connection, settings: Settings, feed_id: str) -> None:
 
     feed = get(conn, feed_id)
     if feed is None:
-        raise LookupError(f"unknown feed {feed_id}")
+        raise UnknownFeedError(feed_id)
     if feed.is_default:
         raise DefaultFeedError("the default feed cannot be deleted")
     placeholders = ",".join("?" for _ in _IN_FLIGHT)

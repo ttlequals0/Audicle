@@ -180,10 +180,7 @@ def create_book(
         ]
         # Moving episodes between feeds is the explicit PATCH /episodes action, never a re-upload.
         if adopted_feeds and (len(adopted_feeds) > 1 or feed_id not in (None, adopted_feeds[0])):
-            owner = conn.execute(
-                "SELECT id, slug, title FROM feeds WHERE id = ?", (adopted_feeds[0],)
-            ).fetchone()
-            raise jobs.FeedConflictError(book_id, owner["id"], owner["slug"], owner["title"])
+            raise jobs.FeedConflictError.owned_by(conn, book_id, adopted_feeds[0])
         if feed_id is None and adopted_feeds:
             feed_id = adopted_feeds[0]
         conn.execute(

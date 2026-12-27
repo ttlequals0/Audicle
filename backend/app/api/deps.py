@@ -13,6 +13,7 @@ import ipaddress
 import logging
 import sqlite3
 from collections.abc import Iterator
+from dataclasses import dataclass
 from typing import Annotated
 
 from fastapi import Depends, HTTPException, Request
@@ -119,15 +120,18 @@ def get_effective_settings(
     return getattr(request.state, "effective_settings", None) or runtime_settings.overlay(settings)
 
 
-def _guard_auth(conn: sqlite3.Connection, request: Request) -> list[tuple[bool, str | None]]:
-    """``(enabled, key)`` of every feed whose key can open the requested URL.
+@dataclass(frozen=True)
+class FeedScope:
+    """The feed a public URL serves and the default feed, each read once per request.
 
-    A known slug or episode names exactly one feed. An unknown slug or episode,
-    and the shared ``default`` cover, may match any feed, so they take every
-    feed's key (and need none when no feed has auth on): an unauthenticated
-    caller cannot tell a missing id from a protected one.
-    """
+    ``feed`` is ``None`` for a URL that names no known feed: an unknown slug or
+    episode, or the shared ``default`` cover."""
 
+    feed: feeds.Feed | None
+    default: feeds.Feed
+
+
+def _locate_feed(conn: sqlite3.Connection, request: Request) -> FeedScope:
     feed = None
     feed_slug = request.path_params.get("slug")
     if feed_slug is not None:
@@ -136,12 +140,9 @@ def _guard_auth(conn: sqlite3.Connection, request: Request) -> list[tuple[bool, 
         episode_id, _ = feed_auth.split_cover_token(request.path_params.get("episode_id"))
         episode_id, _ = feed_auth.split_cover_generation(episode_id)
         if episode_id:
-            row = conn.execute(
-                "SELECT feed_id FROM episodes WHERE id = ?", (episode_id,)
-            ).fetchone()
-            feed = feeds.get(conn, row["feed_id"]) if row and row["feed_id"] else None
-    candidates = [feed] if feed is not None else feeds.list_feeds(conn)
-    return [feed_auth.effective_auth(conn, candidate) for candidate in candidates]
+            feed = feeds.of_episode(conn, episode_id)
+    default = feed if feed is not None and feed.is_default else feeds.get_default(conn)
+    return FeedScope(feed, default)
 
 
 def _session_user(request: Request) -> object:
@@ -153,29 +154,26 @@ def _session_user(request: Request) -> object:
     return request.session.get(SESSION_KEY_USER)
 
 
-def require_feed_key(
+def enforce_feed_key(
     request: Request,
-    conn: Annotated[sqlite3.Connection, Depends(get_conn)],
-    settings: Annotated[Settings, Depends(get_settings)],
+    conn: sqlite3.Connection,
+    settings: Settings,
+    scope: FeedScope,
 ) -> None:
-    """Gate the public feed/media surface on the requested feed's key.
+    """Raise 401 unless the request carries a key that opens ``scope``.
 
-    No-op while the feed's auth is off; when on, 401 unless the request carries
-    that feed's key (another feed's key is refused). The key comes from ``?key=``
-    (RSS, mp3, vtt, txt) or, for cover art, the ``<episode_id>-<key>`` path
-    token. Fails closed if enabled with no stored key. Reads only feed rows off
-    the request connection -- no full overlay on the hot media path -- per
-    request, so a rotation applies with no restart. HEAD is covered (Starlette
-    serves it through the GET view). Router-level on the rss + media routers
-    only; the admin API, /health, and the SPA are not gated.
-
-    An authenticated admin is exempt: the Feed/Settings UI links to ``/media/...``
-    relatively, so the browser sends the session cookie, and the logged-in operator
-    should not have to carry the feed key to play audio or open a transcript in their
-    own dashboard. Public podcast clients have no session and still need the key.
+    A known feed takes its own key. An unknown slug or episode, and the shared
+    ``default`` cover, may match any feed, so they take every feed's key (and need
+    none when no feed has auth on): an unauthenticated caller cannot tell a
+    missing id from a protected one.
     """
 
-    protected = [key for enabled, key in _guard_auth(conn, request) if enabled]
+    candidates = [scope.feed] if scope.feed is not None else feeds.list_feeds(conn)
+    protected = [
+        key
+        for enabled, key in (feeds.effective_auth(feed, scope.default) for feed in candidates)
+        if enabled
+    ]
     if not protected:
         return
     if auth.session_is_current(conn, _session_user(request)):
@@ -190,6 +188,45 @@ def require_feed_key(
             client_ip(request, settings),
         )
         raise HTTPException(status_code=401, detail="feed key required")
+
+
+def require_feed_key(
+    request: Request,
+    conn: Annotated[sqlite3.Connection, Depends(get_conn)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> None:
+    """Gate the media surface on the requested feed's key.
+
+    No-op while the feed's auth is off; when on, 401 unless the request carries
+    that feed's key (another feed's key is refused). The key comes from ``?key=``
+    (mp3, vtt, txt) or, for cover art, the ``<episode_id>-<key>`` path token. Fails
+    closed if enabled with no stored key. Reads only feed rows off the request
+    connection -- no full overlay on the hot media path -- per request, so a
+    rotation applies with no restart. HEAD is covered (Starlette serves it through
+    the GET view). Router-level on the media router; the RSS handler calls
+    ``enforce_feed_key`` itself against its own snapshot, and the admin API,
+    /health, and the SPA are not gated.
+
+    The resolved feed lands on ``request.state.feed_scope`` for the handler's
+    ``Cache-Control``, so each request reads the feed rows once.
+
+    An authenticated admin is exempt: the Feed/Settings UI links to ``/media/...``
+    relatively, so the browser sends the session cookie, and the logged-in operator
+    should not have to carry the feed key to play audio or open a transcript in their
+    own dashboard. Public podcast clients have no session and still need the key.
+    """
+
+    scope = _locate_feed(conn, request)
+    request.state.feed_scope = scope
+    enforce_feed_key(request, conn, settings, scope)
+
+
+def media_cache_control(request: Request, public_max_age: int) -> str:
+    """``Cache-Control`` for a media response, from the scope ``require_feed_key`` resolved.
+    An unknown id takes the default feed's."""
+
+    scope: FeedScope = request.state.feed_scope
+    return feeds.cache_control(scope.feed or scope.default, scope.default, public_max_age)
 
 
 def require_voice_loaded(

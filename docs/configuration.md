@@ -14,7 +14,7 @@ Settings are grouped by the question you are answering:
 |---|---|
 | Content | Extraction, Site overrides, Cleanup, Cleanup prompt, Uploads |
 | Voice | Voices, TTS, TTS backend, TTS generation, Pronunciation corrections, Verification, Audio analysis, Audio output, End chime, TTS delivery |
-| Publishing | Feed, Artwork, Chapters, RSS, Authenticated feeds, Retention |
+| Publishing | Feeds, Feed rules, Artwork, Chapters, RSS, Retention |
 | Services | LLM, Connections, Timeouts, Webhooks, Sidecar settings |
 | System | Job timeouts, Operations, Logging, Security, Admin access, System info |
 
@@ -50,7 +50,9 @@ A table for words the narrator mispronounces. Each row is a match term, the spok
 
 ## Publishing
 
-The podcast as subscribers receive it: feed metadata, [artwork](feeds-and-podcasting.md#episode-artwork), [chapters](feeds-and-podcasting.md#chapters), the RSS cache window, [authenticated feeds](feeds-and-podcasting.md#authenticated-feeds), and retention (`RETENTION_DAYS`; a daily sweep deletes older episodes, and `MIGRATION_BACKUP_RETENTION_DAYS` sets how long database migration snapshots are kept).
+Feeds are configured here, not from the environment. Each feed has its own metadata, key and retention, and a field left unset follows the default feed; see [Multiple feeds](feeds-and-podcasting.md#multiple-feeds). The `FEED_*` variables and `RETENTION_DAYS` only seed the default feed on upgrade or first start, and `FEED_AUTH_ENABLED` and `FEED_AUTH_KEY` apply to it until you save a value; [Environment variables](environment-variables.md#identity-and-feed) has the details. Existing `.env` files keep working.
+
+The podcast as subscribers receive it: [artwork](feeds-and-podcasting.md#episode-artwork), [chapters](feeds-and-podcasting.md#chapters), and the RSS cache window. Feed metadata, [authenticated feeds](feeds-and-podcasting.md#authenticated-feeds) and episode retention (`RETENTION_DAYS`) are set per feed under Feeds. The Retention group holds the cleanup hour (`RETENTION_SWEEP_HOUR_UTC`) and `MIGRATION_BACKUP_RETENTION_DAYS`, which sets how long database migration snapshots are kept.
 
 ## Services
 

@@ -43,7 +43,14 @@ from engine import (
     InferenceBusyError,
 )
 from log_setup import apply_logging, setup_logging
-from memory import maybe_cleanup, over_hard_limit, over_soft_limit, rss_mb
+from memory import (
+    maybe_cleanup,
+    over_hard_limit,
+    over_soft_limit,
+    over_vram_limit,
+    rss_mb,
+    vram_stats,
+)
 from whisper_verify import WhisperVerifier
 
 setup_logging()
@@ -222,6 +229,7 @@ class SelectModelRequest(BaseModel):
 _RUNTIME_CONFIG_MAP = {
     "TTS_MEMORY_SOFT_LIMIT_MB": "memory_soft_limit_mb",
     "TTS_MEMORY_HARD_LIMIT_MB": "memory_hard_limit_mb",
+    "TTS_VRAM_LIMIT_PERCENT": "vram_limit_percent",
     "TTS_IDLE_UNLOAD_SECONDS": "idle_unload_seconds",
     "WHISPER_ENABLED": "whisper_enabled",
     "WHISPER_MODEL": "whisper_model",
@@ -403,6 +411,10 @@ def create_app(
         docs_url="/docs",
     )
     app.state.engine = chosen_engine
+
+    def _vram() -> dict[str, int]:
+        return vram_stats(getattr(app.state.engine, "torch_module", None))
+
     # asyncio.Lock can be constructed outside an event loop; it binds on first
     # acquire. Setting it here means ordering between app.state.engine and
     # app.state.lock is no longer split between module init and lifespan.
@@ -411,6 +423,7 @@ def create_app(
     app.state.last_gpu_use = time.monotonic()
     app.state.intentionally_idle = False
     app.state.active_gpu_task = None
+    app.state.vram_baseline_mb = None
     app.state.runtime_overrides = initial_runtime_overrides
 
     @app.get("/runtime-config")
@@ -527,6 +540,7 @@ def create_app(
             # rather than waiting for the mid-job hard-limit restart.
             "rss_mb": current_rss,
             "restart_recommended": over_soft_limit(cfg.memory_soft_limit_mb, current_rss),
+            **_vram(),
         }
         if not ok:
             # 503 body includes a diagnostic "error".
@@ -652,16 +666,21 @@ def create_app(
                     },
                 ) from exc
             except GPUOutOfMemoryError as exc:
-                logger.warning(
-                    "GPU OOM during synthesis; cache cleared",
+                logger.error(
+                    "GPU OOM during synthesis; restarting",
                     extra={
                         "event": "tts_oom",
                         "episode_id": body.episode_id,
                         "chunk_index": body.chunk_index,
+                        "cause": str(exc),
+                        **_vram(),
                     },
                 )
+                # BackgroundTasks do not run on HTTPException; SIGTERM drains the 503, the delay is extra margin.
+                asyncio.get_running_loop().call_later(0.5, _request_restart)
                 raise HTTPException(
-                    status_code=500, detail={"error": "GPU OOM", "cause": str(exc)}
+                    status_code=503,
+                    detail={"error": "GPU OOM", "restarting": True, "cause": str(exc)},
                 ) from exc
             except InferenceBusyError as exc:
                 # A prior inference (often an orphaned thread left running after a
@@ -736,6 +755,7 @@ def create_app(
         _atomic_write_bytes(wav_path, wav_bytes)
         duration = _wav_duration_seconds(wav_bytes)
 
+        vram = _vram()
         logger.info(
             "Chunk synthesized",
             extra={
@@ -749,6 +769,7 @@ def create_app(
                 # Per-chunk RSS, so the growth curve over a long job is visible
                 # in the log rather than inferred after an OOM kill.
                 "rss_mb": rss_mb(),
+                **vram,
             },
         )
 
@@ -759,24 +780,40 @@ def create_app(
         # Cleanup runs after the response is built but before it is returned, so
         # it never overlaps another chunk's inference.
         maybe_cleanup(cfg.memory_soft_limit_mb, getattr(engine, "torch_module", None))
-        if over_hard_limit(cfg.memory_hard_limit_mb):
-            # Still too large after cleaning. Restart at this chunk boundary
-            # rather than wait for the kernel to do it mid-inference: the client
-            # gets this chunk's result, and only its next request meets a
-            # reloading wrapper, which the backend's connect budget absorbs.
+        vram_after = _vram()
+        used = vram_after.get("vram_used_mb")
+        if used is not None:
+            baseline = request.app.state.vram_baseline_mb
+            request.app.state.vram_baseline_mb = used if baseline is None else min(baseline, used)
+        reason = (
+            "tts_memory_restart"
+            if over_hard_limit(cfg.memory_hard_limit_mb)
+            else "tts_vram_restart"
+            if over_vram_limit(vram_after, cfg.vram_limit_percent, request.app.state.vram_baseline_mb)
+            else None
+        )
+        if reason:
+            # Restart at this chunk boundary: the client gets this chunk's result and
+            # only its next request meets a reloading wrapper, which the backend absorbs.
+            # Queued as a background task so it runs after the response is delivered.
+            message = (
+                "Resident memory above the hard limit after cleanup; restarting"
+                if reason == "tts_memory_restart"
+                else "VRAM above the limit after cleanup; restarting"
+            )
             logger.warning(
-                "Resident memory above the hard limit after cleanup; restarting",
+                message,
                 extra={
-                    "event": "tts_memory_restart",
+                    "event": reason,
                     "rss_mb": rss_mb(),
                     "hard_limit_mb": cfg.memory_hard_limit_mb,
+                    **vram_after,
+                    "vram_limit_percent": cfg.vram_limit_percent,
+                    "vram_baseline_mb": request.app.state.vram_baseline_mb,
                     "episode_id": body.episode_id,
                     "chunk_index": body.chunk_index,
                 },
             )
-            # Queued as a background task so it runs after this response is
-            # delivered. SIGTERM gives uvicorn a graceful shutdown; the
-            # container's restart policy brings the process back.
             background_tasks.add_task(_request_restart)
 
         return GenerateResponse(
@@ -963,6 +1000,7 @@ def _validate_runtime_setting(key: str, value: Any) -> None:
     bounds: dict[str, tuple[int | float, int | float, bool]] = {
         "TTS_MEMORY_SOFT_LIMIT_MB": (0, 100_000, True),
         "TTS_MEMORY_HARD_LIMIT_MB": (0, 100_000, True),
+        "TTS_VRAM_LIMIT_PERCENT": (0, 100, True),
         "TTS_IDLE_UNLOAD_SECONDS": (0, 86_400, True),
         "TTS_REQUEST_TIMEOUT_SECONDS": (1, 3600, False),
     }

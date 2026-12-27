@@ -28,7 +28,7 @@ from app.api.v1.feed_ref import FeedRef, feed_settings, require_feed, to_ref
 from app.config import Settings, get_settings
 from app.culvert.state import build_remote_address, settings_db
 from app.culvert.urls import RemoteAddress, remote_feed_url
-from app.services import episodes, feed, feed_revision, feeds
+from app.services import episodes, feed, feed_revision, feeds, runtime_settings
 
 router = APIRouter(tags=["feeds"])
 
@@ -116,14 +116,12 @@ def _remote_address(settings: Settings) -> RemoteAddress | None:
 
 
 def _feed_out(
-    conn: sqlite3.Connection,
-    settings: Settings,
-    row: feeds.Feed,
-    counts: dict[str, int],
-    address: RemoteAddress | None,
+    base: Settings, default: feeds.Feed, row: feeds.Feed, episode_count: int, address: RemoteAddress | None
 ) -> FeedOut:
-    resolved = feeds.effective(row, feeds.get_default(conn))
-    current = feed_settings(conn, settings, row)
+    """``base`` is the settings overlay and ``default`` the default feed, both read once per request."""
+
+    resolved = feeds.effective(row, default)
+    current = feeds.as_settings(base, row, default)
     key = current.FEED_AUTH_KEY if current.FEED_AUTH_ENABLED else None
     return FeedOut(
         id=row.id,
@@ -142,13 +140,18 @@ def _feed_out(
         inherited=[]
         if row.is_default
         else [f for f in feeds.INHERITABLE if getattr(row, f) is None],
-        episode_count=counts.get(row.id, 0),
+        episode_count=episode_count,
         feed_url=feed.self_feed_url(current, key or None),
         remote_feed_url=None
         if address is None
         else remote_feed_url(address, row.slug, key or None),
         created_at=row.created_at,
     )
+
+
+def _overlay_and_default(conn: sqlite3.Connection, settings: Settings) -> tuple[Settings, feeds.Feed]:
+    default = feeds.get_default(conn)
+    return runtime_settings.validated_overlay(settings, runtime_settings.get_all(conn, default)), default
 
 
 def _guard_feed_errors(exc: feeds.SlugConflictError | feeds.InvalidFeedValueError) -> HTTPException:
@@ -162,8 +165,12 @@ async def list_feeds(
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> list[FeedOut]:
     counts = episodes.published_counts_by_feed(conn)
+    base, default = _overlay_and_default(conn, settings)
     address = _remote_address(settings)
-    return [_feed_out(conn, settings, row, counts, address) for row in feeds.list_feeds(conn)]
+    return [
+        _feed_out(base, default, row, counts.get(row.id, 0), address)
+        for row in feeds.list_feeds(conn)
+    ]
 
 
 @router.post("/feeds", status_code=201, response_model=FeedOut, summary="Create a feed")
@@ -177,7 +184,7 @@ async def create_feed(
         created = feeds.create(conn, settings, title=body.title, **fields)
     except (feeds.SlugConflictError, feeds.InvalidFeedValueError) as exc:
         raise _guard_feed_errors(exc) from exc
-    return _feed_out(conn, settings, created, {}, _remote_address(settings))
+    return _feed_out(*_overlay_and_default(conn, settings), created, 0, _remote_address(settings))
 
 
 @router.get("/feeds/{feed_id}", response_model=FeedOut, summary="Read one feed")
@@ -188,7 +195,10 @@ async def get_feed(
 ) -> FeedOut:
     row = require_feed(conn, feed_id)
     return _feed_out(
-        conn, settings, row, episodes.published_counts_by_feed(conn), _remote_address(settings)
+        *_overlay_and_default(conn, settings),
+        row,
+        episodes.published_count_for_feed(conn, row.id),
+        _remote_address(settings),
     )
 
 
@@ -210,9 +220,12 @@ async def patch_feed(
             # The feed URL changed, so subscribers see a new feed: rotate the channel guid.
             feeds.rotate_guids(conn, updated, settings.BASE_URL)
         if changes:
-            feed_revision.bump(conn, updated.id, feed_settings(conn, settings, updated))
-            if updated.is_default:
-                feed_revision.bump_all(conn, skip=updated.id)
+            feed_revision.bump_with_inheritors(
+                conn,
+                updated.id,
+                feed_settings(conn, settings, updated),
+                inheritors=updated.is_default,
+            )
         conn.commit()
     except (feeds.SlugConflictError, feeds.InvalidFeedValueError) as exc:
         conn.rollback()
@@ -221,10 +234,9 @@ async def patch_feed(
         conn.rollback()
         raise
     return _feed_out(
-        conn,
-        settings,
+        *_overlay_and_default(conn, settings),
         updated,
-        episodes.published_counts_by_feed(conn),
+        episodes.published_count_for_feed(conn, updated.id),
         _remote_address(settings),
     )
 
@@ -238,11 +250,7 @@ async def delete_feed(
         bool, Query(description="Must be true to acknowledge the destructive action.")
     ] = False,
 ) -> None:
-    if not confirm:
-        raise HTTPException(
-            status_code=400,
-            detail="confirm=true is required to acknowledge the destructive action",
-        )
+    require_confirm(confirm, "destructive")
     row = require_feed(conn, feed_id)
     try:
         feeds.delete(conn, settings, row.id)

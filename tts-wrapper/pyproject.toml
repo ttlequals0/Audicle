@@ -66,7 +66,8 @@ exclude-dependencies = ["gradio"]
 override-dependencies = [
     "torch==2.13.0",
     "torchaudio==2.11.0",
-    "transformers==5.17.0",
+    "transformers==5.27.1",
+    "huggingface-hub>=2.4.0,<3.0",
     "diffusers==0.38.0",
     "safetensors==0.8.0",
 ]

@@ -117,6 +117,7 @@ services:
       # being SIGKILLed mid-request. Set either to 0 to disable that stage.
       - TTS_MEMORY_SOFT_LIMIT_MB=${TTS_MEMORY_SOFT_LIMIT_MB:-8000}
       - TTS_MEMORY_HARD_LIMIT_MB=${TTS_MEMORY_HARD_LIMIT_MB:-14000}
+      - TTS_VRAM_LIMIT_PERCENT=${TTS_VRAM_LIMIT_PERCENT:-90}
       - TTS_IDLE_UNLOAD_SECONDS=${TTS_IDLE_UNLOAD_SECONDS:-300}
       # glibc allocates up to 8 arenas per core for threaded processes and never
       # returns them to the kernel, which is the suspected bulk of that growth.

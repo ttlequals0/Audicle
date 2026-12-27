@@ -2711,6 +2711,7 @@ components:
       properties:
         file:
           type: string
+          format: binary
           contentMediaType: application/octet-stream
           title: File
           description: The document to ingest.
@@ -2749,6 +2750,7 @@ components:
       properties:
         file:
           type: string
+          format: binary
           contentMediaType: application/octet-stream
           title: File
           description: short audio clip (WAV/MP3/M4A/FLAC/OGG)
@@ -2760,6 +2762,7 @@ components:
       properties:
         voice:
           type: string
+          format: binary
           contentMediaType: application/octet-stream
           title: Voice
           description: voice clip for this slot (WAV/MP3/M4A/FLAC/OGG)
@@ -3110,6 +3113,11 @@ components:
           - type: integer
           - type: 'null'
           title: Episode Number
+        book_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Book Id
         feed:
           anyOf:
           - $ref: '#/components/schemas/FeedRef'

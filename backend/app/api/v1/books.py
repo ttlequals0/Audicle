@@ -15,7 +15,7 @@ from app.api.v1.feed_ref import FeedRef, ref_by_id, refs_by_id, require_feed
 from app.api.v1.jobs import _EPISODE_ID_RE
 from app.config import Settings, get_settings
 from app.core import database
-from app.services import books, feed_revision, jobs, runtime_settings, voices
+from app.services import books, feed_revision, feeds, jobs, runtime_settings, voices
 
 router = APIRouter(prefix="/books", tags=["books"])
 _STATUSES = ("not_queued", "queued", "processing", "done", "failed", "cancelled", "removed")
@@ -186,10 +186,7 @@ async def queue_chapters(
         if body.feed is not None:
             target = require_feed(conn, body.feed)
             if target.id != book.feed_id:
-                owner = ref_by_id(conn, book.feed_id)
-                raise jobs.FeedConflictError(
-                    book.id, book.feed_id or "", owner.slug if owner else "", owner.title if owner else ""
-                )
+                raise jobs.FeedConflictError.owned_by(conn, book.id, book.feed_id)
         try:
             return queue_selection(conn, book, body.chapters, body.voice)
         except ValueError as exc:
@@ -210,5 +207,5 @@ async def delete_book(
         published = books.has_published_chapter(conn, book_id)
         books.delete_book(conn, settings, book_id)
         if published:
-            feed_revision.bump(conn, book.feed_id)
+            feed_revision.bump(conn, book.feed_id or feeds.get_default(conn).id)
     return Response(status_code=204)
