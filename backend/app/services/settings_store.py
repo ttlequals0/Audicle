@@ -27,6 +27,8 @@ _PODCAST_GUID_NAMESPACE = uuid.UUID("ead4c236-bf58-58c6-a2c6-a6b28d128cb6")
 # absence = open convenience mode.
 APP_PASSWORD_KEY = "app_password"
 SESSION_SECRET_KEY_NAME = "session_secret"
+# One-time first-password token; deleted in the same transaction that stores a password.
+GENERATED_SETUP_TOKEN_KEY = "generated_setup_token"
 
 # Operator-editable config that used to live in bind-mounted files (now DB-backed
 # so a deploy ships behavior via the image default and /data holds only media).

@@ -17,7 +17,7 @@ from urllib.parse import urlsplit
 from app.config import Settings
 from app.core import database
 from app.core.paths import default_artwork_path
-from app.services import runtime_settings
+from app.services import runtime_settings, setup_token
 from app.utils.logging import apply_format, apply_level, setup_logging
 from app.version import __version__
 
@@ -56,6 +56,8 @@ def bootstrap(settings: Settings, *, process_label: str) -> None:
         extra={"event": "migrations_complete", "count": len(applied)},
     )
     _warn_if_open_mode(settings, logger)
+    if process_label == "web":
+        _announce_setup_token(settings)
     _sync_base_lexicon(settings, logger)
     _seed_defaults(settings, logger)
 
@@ -90,6 +92,13 @@ def _warn_if_open_mode(settings: Settings, logger: logging.Logger) -> None:
             "are open. Fine for localhost; set a password before exposing the app.",
             extra={"event": "convenience_mode_active"},
         )
+
+
+def _announce_setup_token(settings: Settings) -> None:
+    """Create the one-time first-password token and log it once, while no password exists."""
+
+    with database.connection(settings.DATA_DIR) as conn:
+        setup_token.announce_generated_token(conn, settings)
 
 
 def _sync_base_lexicon(settings: Settings, logger: logging.Logger) -> None:

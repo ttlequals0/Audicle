@@ -159,6 +159,11 @@ def _store_password(
             "INSERT INTO settings (key, value, updated_at) VALUES (?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now')) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",
             (AUTH_GENERATION_KEY, str(generation)),
         )
+        if password_hash is not None:
+            # Same transaction as the password, so no live setup token outlives it.
+            conn.execute(
+                "DELETE FROM settings WHERE key = ?", (settings_store.GENERATED_SETUP_TOKEN_KEY,)
+            )
         conn.commit()
         return generation
     except Exception:
@@ -263,6 +268,22 @@ def verify_login(
         _register_failed_attempt(conn, identifier, settings)
         raise InvalidCredentialsError("invalid password")
 
+    _clear_lockout(conn, identifier)
+
+
+def check_lockout(conn: sqlite3.Connection, identifier: str) -> None:
+    """Raise :class:`LockedOutError` when ``identifier`` is in a lockout window."""
+
+    state = _get_lockout(conn, identifier)
+    if state and state.locked_until and state.locked_until > datetime.now(UTC):
+        raise LockedOutError(state.locked_until)
+
+
+def record_failed_attempt(conn: sqlite3.Connection, identifier: str, settings: Settings) -> None:
+    _register_failed_attempt(conn, identifier, settings)
+
+
+def clear_failed_attempts(conn: sqlite3.Connection, identifier: str) -> None:
     _clear_lockout(conn, identifier)
 
 

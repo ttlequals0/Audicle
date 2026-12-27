@@ -302,6 +302,14 @@ class Settings(BaseSettings):
     # strips it lets a client spoof its IP and evade the limit/lockout.
     TRUST_PROXY_HEADERS: bool = False
     TRUSTED_PROXY_HOPS: int = Field(default=1, ge=1, le=10)
+    # First-password guard (env-only, never in the runtime overlay). The token
+    # is the operator's own; empty means a generated one is used. REQUIRED asks
+    # for it from every caller. The launcher secret is the Mac app's per-launch
+    # proof that a request comes from the app itself.
+    AUDICLE_SETUP_TOKEN: str = ""
+    AUDICLE_SETUP_TOKEN_REQUIRED: bool = False
+    AUDICLE_APP_LAUNCHER_SECRET: str = ""
+    AUDICLE_MAC_APP: bool = False
 
     # Cleanup prompt + pronunciation corrections.
     MAX_PROMPT_LENGTH_BYTES: int = 10240
