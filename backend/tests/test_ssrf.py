@@ -182,7 +182,9 @@ async def test_allow_private_still_blocks_transition_prefixes(
         await ssrf.resolve_public_host("transition.example", allow_private=True)
 
 
-@pytest.mark.parametrize("addr", ["2606:4700:4700::1111", "8.8.8.8"])
+@pytest.mark.parametrize(
+    "addr", ["2606:4700:4700::1111", "2001:4860:4860::8888", "::ffff:8.8.8.8", "8.8.8.8"]
+)
 async def test_accepts_global_addresses(addr: str, monkeypatch: pytest.MonkeyPatch) -> None:
     family = socket.AF_INET6 if ":" in addr else socket.AF_INET
 

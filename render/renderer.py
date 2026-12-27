@@ -226,6 +226,7 @@ def word_estimate(text: str) -> int:
 
 # IPv6 prefixes that embed an IPv4 address; Python reports some as global, so a
 # NAT64/6to4/Teredo gateway could relay a fetch to a private IPv4 host. Refused outright.
+# Keep in step with the copy in backend/app/services/ssrf.py.
 _TRANSITION_NETWORKS = tuple(
     ipaddress.ip_network(n)
     for n in ("64:ff9b::/96", "64:ff9b:1::/48", "2002::/16", "2001::/32", "::/96")
