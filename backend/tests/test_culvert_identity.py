@@ -2,8 +2,11 @@
 import re
 
 import pytest
+from app.config import get_settings
+from app.core import database
 from app.culvert import identity as ident
-from app.culvert.identity import IdentityState
+from app.culvert.identity import IdentityState, SettingsDb
+from app.services import secrets_crypto
 
 HEX64 = re.compile(r'[0-9a-f]{64}')
 
@@ -31,10 +34,25 @@ def test_ensure_generates_three_distinct_hex_values(db):
     assert _values(ident.load_identity(db)) == identity
 
 
-def test_values_are_stored_as_plain_hex(db):
+def test_loading_the_identity_opens_two_connections_whatever_the_secret_count(env, db):
+    ident.ensure_identity(db)
+    ident.begin_rotation(db)
+    opened = []
+
+    def counting():
+        opened.append(1)
+        return database.connect(database.db_path(env))
+
+    assert ident.load_identity(SettingsDb(counting)).pending is not None
+    assert len(opened) == 2
+
+
+def test_values_are_stored_encrypted(db):
     identity = _values(ident.ensure_identity(db))
     for key, value in zip(ident.IDENTITY_KEYS, identity, strict=True):
-        assert db.get_setting(key) == value
+        stored = db.get_setting(key)
+        assert stored.startswith('enc:v1:') and value not in stored
+        assert db.decode_secret(stored) == value
 
 
 def test_ensure_does_not_overwrite(db):
@@ -78,7 +96,8 @@ def test_begin_stores_a_pending_secret_and_leaves_the_identity_alone(db):
     assert result.state is IdentityState.OK and result.identity == before
     assert result.pending == candidate and result.pending_state is ident.PendingState.PRESENT
     assert HEX64.fullmatch(candidate) and candidate != before.instance_secret
-    assert db.get_setting(ident.PENDING_SECRET_KEY) == candidate
+    assert db.get_setting(ident.PENDING_SECRET_KEY).startswith('enc:v1:')
+    assert db.decode_secret(db.get_setting(ident.PENDING_SECRET_KEY)) == candidate
 
 
 def test_without_a_pending_value_the_identity_is_ok(db):
@@ -190,7 +209,7 @@ def test_reset_replaces_a_partial_set(db):
 
 def test_writes_roll_back_together(db, monkeypatch):
     calls = []
-    real = db.set_setting
+    real = db.set_secret
 
     def flaky(key, value):
         calls.append(key)
@@ -198,7 +217,7 @@ def test_writes_roll_back_together(db, monkeypatch):
             raise RuntimeError('boom')
         real(key, value)
 
-    monkeypatch.setattr(db, 'set_setting', flaky)
+    monkeypatch.setattr(db, 'set_secret', flaky)
     with pytest.raises(RuntimeError):
         ident.ensure_identity(db)
     assert ident.load_identity(db).state is IdentityState.MISSING
@@ -243,3 +262,82 @@ def test_prefix_read_ignores_other_keys(db):
     db.set_setting('culvert_a', '1')
     db.set_setting('other_a', '2')
     assert db.settings_with_prefix('culvert_') == {'culvert_a': '1'}
+
+
+def _rows(db):
+    return db.settings_with_prefix('culvert_')
+
+
+def _drop_key(monkeypatch):
+    monkeypatch.delenv('AUDICLE_MASTER_PASSPHRASE', raising=False)
+    get_settings.cache_clear()
+    secrets_crypto.reset_cache()
+
+
+@pytest.fixture
+def unkeyed(env):
+    database.run_migrations(env)
+    return SettingsDb(lambda: database.connect(database.db_path(env)))
+
+
+def test_without_encryption_every_write_step_refuses_and_writes_nothing(unkeyed):
+    db = unkeyed
+    for step in (ident.ensure_identity, ident.reset_identity, ident.begin_rotation, lambda d: ident.commit_rotation(d, 'a' * 64),
+                 ident.abort_rotation):
+        with pytest.raises(secrets_crypto.SecretWriteRejected):
+            step(db)
+    assert _rows(db) == {}
+
+
+def test_rotation_steps_refuse_once_the_key_is_gone_and_change_nothing(db, monkeypatch):
+    _values(ident.ensure_identity(db))
+    candidate = ident.begin_rotation(db)
+    before = _rows(db)
+    _drop_key(monkeypatch)
+    for step in (ident.begin_rotation, lambda d: ident.commit_rotation(d, candidate), ident.abort_rotation,
+                 ident.reset_identity, ident.ensure_identity):
+        with pytest.raises(secrets_crypto.SecretWriteRejected):
+            step(db)
+    assert _rows(db) == before
+
+
+def test_a_lost_key_makes_the_identity_unreadable_and_nothing_is_regenerated(db, monkeypatch):
+    _values(ident.ensure_identity(db))
+    before = _rows(db)
+    _drop_key(monkeypatch)
+    assert ident.load_identity(db).state is IdentityState.UNREADABLE
+    assert _rows(db) == before
+
+
+def test_a_wrong_key_is_unreadable_and_ensure_leaves_the_rows_alone(db, monkeypatch):
+    _values(ident.ensure_identity(db))
+    ident.begin_rotation(db)
+    before = _rows(db)
+    monkeypatch.setenv('AUDICLE_MASTER_PASSPHRASE', 'a-different-passphrase')
+    get_settings.cache_clear()
+    secrets_crypto.reset_cache()
+    result = ident.load_identity(db)
+    assert result.state is IdentityState.UNREADABLE and result.pending_state is ident.PendingState.UNREADABLE
+    assert ident.ensure_identity(db).state is IdentityState.UNREADABLE
+    assert _rows(db) == before
+
+
+def test_plain_hex_stored_before_encryption_still_loads_and_is_then_encrypted(db, env):
+    values = {key: f'{i}' * 64 for i, key in enumerate(ident.IDENTITY_KEYS)}
+    for key, value in values.items():
+        db.set_setting(key, value)
+    assert ident.load_identity(db).identity == ident.Identity(*values.values())
+    with database.connection(env) as conn:
+        assert secrets_crypto.migrate_plaintext_secrets(conn)['migrated'] == 3
+    assert all(db.get_setting(key).startswith('enc:v1:') for key in ident.IDENTITY_KEYS)
+    assert ident.load_identity(db).identity == ident.Identity(*values.values())
+
+
+def test_only_an_explicit_reset_replaces_an_unreadable_identity(db, monkeypatch):
+    first = _values(ident.ensure_identity(db))
+    monkeypatch.setenv('AUDICLE_MASTER_PASSPHRASE', 'a-different-passphrase')
+    get_settings.cache_clear()
+    secrets_crypto.reset_cache()
+    assert ident.load_identity(db).state is IdentityState.UNREADABLE
+    fresh = _values(ident.reset_identity(db))
+    assert fresh != first and ident.load_identity(db).pending_state is ident.PendingState.NONE

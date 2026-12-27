@@ -10,7 +10,7 @@ from __future__ import annotations
 import sqlite3
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, ConfigDict
 
 from app.api.deps import get_conn
@@ -74,16 +74,16 @@ def get_state(
 
 
 @router.put("/feed-access", response_model=SetupState, summary="Store the feed access choice")
-def put_feed_access(
+async def put_feed_access(
     request: Request,
     payload: FeedAccessRequest,
     conn: Annotated[sqlite3.Connection, Depends(get_conn)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> SetupState:
     try:
-        control.update(settings, enabled=payload.choice == "culvert")
+        await control.update(settings, enabled=payload.choice == "culvert")
     except control.CulvertUpdateError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+        raise exc.to_http() from exc
     setup.set_feed_access(conn, payload.choice)
     return _state(request, conn, settings)
 

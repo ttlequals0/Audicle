@@ -2,19 +2,22 @@
 
 from __future__ import annotations
 
+import contextlib
 import logging
 from urllib.parse import urlsplit
 
+from fastapi import HTTPException
 from pydantic import ValidationError
 
 from app.config import Settings
 from app.culvert import identity, status
 from app.culvert.state import culvert_state, settings_db
 from app.culvert.urls import valid_setting_url
-from app.services import feeds, runtime_settings
+from app.services import feeds, runtime_settings, secrets_crypto
 
 logger = logging.getLogger("app.culvert.control")
 
+RELAY_ADDRESS_EXISTS = "relay_address_exists"
 _DEFAULT_PORTS = {"https": 443, "http": 80}
 _BAD_SERVER_URL = "server_url must be an https URL with a host and no path"
 
@@ -29,10 +32,25 @@ _IDENTITY_MESSAGES = {
 
 
 class CulvertUpdateError(Exception):
-    def __init__(self, status_code: int, message: str) -> None:
+    def __init__(self, status_code: int, message: str, code: str | None = None) -> None:
         super().__init__(message)
         self.status_code = status_code
         self.message = message
+        self.code = code
+
+    def to_http(self) -> HTTPException:
+        if self.code is None:
+            return HTTPException(status_code=self.status_code, detail=self.message)
+        return HTTPException(
+            status_code=self.status_code,
+            detail={"error": self.message, "details": {"code": self.code}},
+        )
+
+
+async def warm_crypto(db: identity.SettingsDb) -> None:
+    """Derive the key off the event loop when cold; a missing key surfaces later as a 409."""
+    with contextlib.suppress(secrets_crypto.CryptoUnavailableError):
+        await secrets_crypto.run_when_cold(db.warm_crypto)
 
 
 def _server_key(url: str) -> tuple[str, str, int | None]:
@@ -58,7 +76,7 @@ def _backstop_message(exc: ValidationError) -> str:
     return "the stored settings are invalid: " + ", ".join(names)
 
 
-def update(
+async def update(
     settings: Settings,
     *,
     enabled: bool | None = None,
@@ -80,6 +98,7 @@ def update(
     moved = supplied and (not current_valid or not _same_server(new_url, current.server_url))
     store_url = supplied and (server_url != current.server_url or not current_valid)
 
+    await warm_crypto(db)
     # One transaction: a failed settings write must not leave the address rotated.
     with db.settings_transaction() as txn:
         if moved and identity.identity_exists(db):
@@ -88,6 +107,7 @@ def update(
                     409,
                     "A different relay server needs a new address, so every remote URL "
                     "changes and listeners must re-subscribe. Send confirm: true to continue.",
+                    RELAY_ADDRESS_EXISTS,
                 )
             identity.reset_identity(db)
         if want_enabled:

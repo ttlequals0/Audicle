@@ -1,8 +1,18 @@
-# Culvert
+# Culvert (feed relay)
 
-Culvert gives each feed a public address that podcast apps can reach from anywhere. Audicle opens one outbound connection to a relay server, and the relay passes requests for your feeds and audio back through it. This server needs no open port, no domain and no tunnel.
+Culvert is in Beta.
 
-## When to use it
+## What it is
+
+Some podcast apps, such as Pocket Casts, Overcast and Castro, fetch feeds from their vendor's servers, so they need a public feed address. Without Culvert, a public address means a tunnel, a reverse proxy or a port-forward.
+
+Culvert gives an Audicle server with no inbound access a public feed address from one setting. Audicle opens a connection out to a relay server and keeps it open. A podcast app requests a feed at the relay's address, the relay passes the request down that connection, Audicle answers it, and the relay passes the answer back. No port needs opening on your network.
+
+The official relay is `culvert.minuspod.app`. The relay is a separate open-source project, [Culvert](https://github.com/ttlequals0/Culvert).
+
+Culvert adds a second address next to the one Audicle already has, so existing subscriptions keep their address unless enabling Culvert also turns on feed keys.
+
+With Culvert off, Audicle behaves as before and `remote_feed_url` is empty.
 
 | Situation | Use |
 | --- | --- |
@@ -10,7 +20,86 @@ Culvert gives each feed a public address that podcast apps can reach from anywhe
 | You have your own domain and a proxy or tunnel you already trust | Your own address, set in `BASE_URL`. Culvert adds nothing |
 | Your podcast app runs only on your home network | The local address. No relay needed |
 
-With Culvert off, Audicle behaves as before and `remote_feed_url` is empty.
+## What it does not do
+
+- It gives no access to the web interface or the REST API. A relayed request can reach only the feed, episode audio, transcripts, chapters, text and artwork, and only with GET and HEAD.
+- It serves nothing while your server is off. The relay keeps no copy of a feed or an episode.
+- It has no accounts and no sign-up.
+- It does not hide traffic from the relay operator (see below).
+
+## What using Culvert exposes
+
+### Short version
+
+A relay operator could learn what you listen to. They cannot get into your Audicle, your accounts or your network. For public podcasts that is a small exposure.
+
+### What a relay can never reach
+
+- The Audicle web interface, the API and your password. Culvert only carries what a podcast app fetches: feeds, audio, artwork, transcripts and chapters.
+- Your LLM and other service API keys. They never travel through the relay.
+- Anything else on your network.
+
+### What leaves your computer
+
+Culvert is a reverse proxy run by someone else. Your traffic is encrypted between the podcast app and the relay, and again between the relay and Audicle. In between, the relay's code handles it unencrypted.
+
+| What | Who can see it | Kept by the relay | Kept in Cloudflare analytics |
+|---|---|---|---|
+| Feeds, audio, artwork, transcripts, chapters | Relay operator and Cloudflare, in transit | No | No |
+| Your feed key | Relay operator and Cloudflare, in transit | No | Not confirmed, so treat it as kept |
+| The listening device's IP address and app name | Relay operator and Cloudflare, in transit | No | A sample, up to 31 days |
+| The request path (your address token and a scrambled show ID) | Relay operator and Cloudflare, in transit | No | A sample, up to 31 days |
+| Request, byte and connected-time totals for your server | Relay operator | 30 days | No |
+| A scrambled form of your server's IP address | Relay operator | Until your server has been away 90 days | No |
+
+The path shows which episodes are fetched and when, which is a record of listening habits. Whoever holds a feed's key can fetch that feed until you regenerate the key. The relay operator can view Cloudflare's sample.
+
+Show names are kept out of remote addresses. Each one is replaced by a hash made with a key that never leaves your server. The feed itself still passes through, so the names are visible in the traffic.
+
+### What your own server receives
+
+Your own server receives the listener's address and app name. It writes the address to its own access log, and to a warning when a feed key is rejected. It does not log or store the app name.
+
+### Other users
+
+Access to your feeds requires their address and a valid feed key.
+
+- Your address contains a random 64-character token.
+- Each show's address is scrambled with a key that never leaves your Audicle.
+- The feed key is required on every request.
+- The relay has no public list or search of servers.
+
+### Where a feed address is more likely to leak
+
+Your podcast app is the more likely place. This is true with any public address, including a tunnel or reverse proxy.
+
+- Some podcast apps send your feed address to their own servers, which fetch the feed for you. That company then holds the full address, key included.
+- Some of those services list feeds that users add.
+- Sharing an episode from a podcast app can share the audio address, key included.
+
+If a feed address gets out, regenerate that feed's key: in Settings > Publishing > Feeds, open the feed and select **Regenerate key** under Access key. Each feed has its own key, so the other feeds keep their addresses.
+
+### When to choose something else
+
+Run your own relay, or use a tunnel or VPN you control to reach the server, in these cases:
+
+- You relay paid or private podcasts.
+- You use local feeds made from your own audio files.
+- You do not want anyone outside your home to have a record of what you listen to.
+
+A relay you run yourself removes the operator from the list above. Cloudflare still carries the traffic.
+
+### Rules for the official relay
+
+Do not share a remote address publicly. It is for your own listening and for people you have deliberately given a feed key.
+
+The relay's own pages are the authority on these points: [privacy and retention](https://github.com/ttlequals0/Culvert/blob/main/docs/privacy.md) and [acceptable use](https://github.com/ttlequals0/Culvert/blob/main/docs/acceptable-use.md). Read both before turning Culvert on.
+
+## Requirements
+
+- **Secret encryption.** Culvert stores its address values encrypted. Set `AUDICLE_MASTER_PASSPHRASE` and restart before turning Culvert on, unless a fresh install already generated a key file. Without a key the Use Culvert switch stays off and Settings says how to fix it. See [Secret encryption](secret-encryption.md).
+- **Feed keys.** Every request through Culvert needs a feed key, so Culvert needs feed keys. If keys are off on the default feed when you turn Culvert on, Audicle turns them on for every feed. Local feed URLs then gain a key, which changes them once. Re-add them in your apps. Feed keys cannot be turned off while Culvert is on. See [Feed keys are required](#feed-keys-are-required).
+- **A server that stays on.** While your server is off, remote feeds do not load.
 
 ## Turn it on
 
@@ -19,25 +108,50 @@ With Culvert off, Audicle behaves as before and `remote_feed_url` is empty.
 </p>
 
 1. Open Settings > Services > Culvert. The first-run setup page can also turn it on, through the Culvert relay choice in its feed access step.
-2. Read the notice, then choose Turn on Culvert.
-3. Wait for the status to read Connected. The worker notices the switch within 5 seconds. The public address appears below the status.
-4. In Settings > Publishing > Feeds, or on the Feed page, each feed now has a Local and a Remote URL, each with Copy and QR.
+2. Switch **Use Culvert** on.
+3. Read the prompt, **Turn on Culvert?** It says the feed address becomes public through the relay, and that feeds and audio pass through it. The official relay keeps no copy and no record of what you listen to, while another relay's operator decides what it keeps. It also says the server must stay on and, when feed keys are off, that they will be turned on and local feed URLs will change once. It links to the acceptable use policy and the privacy statement.
+4. Select **Turn on Culvert**. Audicle creates the address and connects. The worker notices the switch within 5 seconds.
+5. Wait for the status to read Connected. The public address appears below the status.
+6. In Settings > Publishing > Feeds, or on the Feed page, each feed now has a Local and a Remote URL, each with Copy and QR.
 
 Give podcast apps the Remote URL when they live outside your network. Keep using the Local URL inside it.
 
-To turn it off, use the same switch. Your address is kept, so turning it back on restores the same remote URLs.
+## The remote address
 
-## What the relay operator can see
+Each feed has a remote feed address next to its local one. It has this shape:
 
-Your feeds and audio pass through the relay to reach the podcast app. The relay operator can see:
+```
+https://culvert.minuspod.app/r/<address token>/rss/<hashed show name>.xml?key=<feed key>
+```
 
-- which feed and media addresses are requested, and when
-- the network address and app name of each listener
-- the size of what is sent
+The address token is the same for every feed on this server and is created on first use. Treat a remote address like a password: the token and the key are both in it.
 
-The default relay does not keep a copy of feeds or audio. A relay run by someone else is governed by that operator's own policy, so read it before you change the server.
+- **Copy and QR.** Each feed's Local and Remote URL has its own Copy and QR buttons, in Settings > Publishing > Feeds and on the Feed page. For the Remote URL, when the relay has an add page, the QR code opens it. Scan it with the phone's camera, then pick your podcast app on that page. The feed address stays after the `#` in the link, so the relay does not receive it in the page request. A subscription button can pass it to the selected app or service. Otherwise the Remote QR asks whether the phone is an iPhone or iPad or an Android phone, then shows a code for the subscribe link. The row's **Copy URL** button copies the plain remote address as a fallback. On Android the link keeps the secure `https://` address. Apple Podcasts turns any subscribe link into plain `http://` and would send the feed key in clear text, so on iPhone or iPad the code holds the `https://` address itself. Scan it, copy the address, then in Apple Podcasts open Library, the menu (three dots) and **Follow a Show by URL**, and paste it. The code and link contain the feed key, so treat a screenshot of either like the address. The Local QR code holds the local feed address. Drawing a code sends no network request.
+- **Both addresses work.** A request that arrives directly gets the local address in its links. A request that arrives through Culvert gets the remote address in its links, so the audio and artwork follow the address the feed was fetched through.
+- **Moving a subscription means re-adding it.** A podcast app subscription is one URL. To move a show between local and remote, add it again in the app.
+- **Feed keys.** Remote requests always need the feed's key. A request without a valid key is refused with 401.
+- **API.** Feeds carry `remote_feed_url` beside the local URL. See [API](#api).
 
-The relay cannot see your admin password, your Settings or your other data. It forwards only the feed and media routes. The web interface and `/api` are never reachable through it.
+## Turn it off
+
+Switch **Use Culvert** off. Audicle closes the connection and keeps the address.
+
+- Remote URLs stop working while Culvert is off. They work again, unchanged, when you turn it back on.
+- Local feeds are not affected.
+- The relay forgets an address that has not connected for its idle period. The idle period comes from the relay. After that the old remote URLs cannot be used again. Turn Culvert on before then to keep them.
+- Feed keys stay on.
+
+## Run your own relay
+
+The relay is open source. To use your own, put its address in the **Relay server** field. Changing server creates a new address, as below. See the [Culvert repository](https://github.com/ttlequals0/Culvert) for how to deploy one. Whoever runs a relay sets its own limits and rules, and its own privacy practices.
+
+## Known limitations
+
+- The relay operator and Cloudflare can see relayed traffic in transit.
+- The official relay runs with daily limits that every user shares, so heavy use by others can slow it or stop it for a time. Limits are best effort.
+- Your server must be online. Nothing is served while it is off.
+- Resetting the address, or changing the relay server, breaks every remote subscription.
+- A subscription moved between local and remote must be re-added in the podcast app.
 
 ## Feed keys are required
 
@@ -55,7 +169,7 @@ Local URLs gain a key too, so a subscription made before you turned Culvert on n
 
 Settings > Services > Culvert > Relay server takes an HTTPS URL with a host and no path, such as `https://relay.example.com`.
 
-A different relay needs a new address. If you already have an address, Audicle shows a warning first: every remote URL changes and listeners must subscribe again. It changes the server only after you confirm. The API behaves the same way: `PUT /api/v1/culvert` with a new `server_url` returns 409 unless `confirm` is `true`.
+A different relay needs a new address. If you already have an address, Audicle shows a warning first: every remote feed URL changes, and podcast apps that use a remote URL stop updating until you add the feeds again. The old server forgets the old address on its own. It changes the server only after you confirm. The API behaves the same way: `PUT /api/v1/culvert` with a new `server_url` returns 409 unless `confirm` is `true`.
 
 ## Limits
 

@@ -14,7 +14,7 @@ import sqlite3
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import AnyHttpUrl
+from pydantic import AnyHttpUrl, BaseModel
 
 from app.api.deps import get_conn
 from app.config import Settings, get_settings
@@ -48,44 +48,69 @@ _BUILTIN = [
 ]
 
 
-def _masked_response(config: dict[str, Any]) -> dict[str, Any]:
-    # Cookies are session secrets: never echo them. The sentinel just signals "a
-    # cookie jar is set" so the UI can show the field as configured.
-    rules = [
-        {**rule, "cookies": runtime_settings.MASK_SENTINEL if rule.get("cookies") else ""}
-        for rule in config.get("rules", [])
-    ]
-    return {**config, "rules": rules, "available_proxies": _AVAILABLE_PROXIES, "builtin": _BUILTIN}
+class RuleOut(BaseModel):
+    # Stable identifier; send it back so the rule keeps its cookie jar through edits, moves and renames.
+    id: str
+    host: str
+    proxy: str
+    custom_template: str
+    # The mask sentinel when the rule has a jar (readable or not), else "".
+    cookies: str
+    # True when a key is loaded and cannot open the stored jar (wrong key or tampered).
+    cookies_unreadable: bool
+    # True when the stored rule fails validation: extraction skips it, and a save that carries it is refused until it is fixed or removed.
+    invalid: bool = False
+    invalid_reason: str = ""
 
 
-@router.get("/source-fallbacks", summary="Read paywall extraction fallback config")
+class ProxyOut(BaseModel):
+    key: str
+    label: str
+
+
+class BuiltinOut(BaseModel):
+    host: str
+    proxy: str
+
+
+class SourceFallbacksOut(BaseModel):
+    default_proxy: str
+    min_chars: int
+    rules: list[RuleOut]
+    available_proxies: list[ProxyOut]
+    builtin: list[BuiltinOut]
+
+
+def _response(config: dict[str, Any]) -> SourceFallbacksOut:
+    return SourceFallbacksOut(**config, available_proxies=_AVAILABLE_PROXIES, builtin=_BUILTIN)
+
+
+@router.get(
+    "/source-fallbacks",
+    response_model=SourceFallbacksOut,
+    summary="Read paywall extraction fallback config",
+)
 def read_source_fallbacks(
     conn: Annotated[sqlite3.Connection, Depends(get_conn)],
-) -> dict[str, Any]:
-    return _masked_response(source_fallbacks_store.load(conn))
+) -> SourceFallbacksOut:
+    return _response(source_fallbacks_store.load_view(conn))
 
 
-@router.put("/source-fallbacks", summary="Replace paywall extraction fallback config")
+@router.put(
+    "/source-fallbacks",
+    response_model=SourceFallbacksOut,
+    summary="Replace paywall extraction fallback config",
+)
 def write_source_fallbacks(
     body: dict[str, Any],
     conn: Annotated[sqlite3.Connection, Depends(get_conn)],
-) -> dict[str, Any]:
+) -> SourceFallbacksOut:
+    # A rule whose cookies are the mask, null or absent keeps its stored jar (see the store).
     try:
-        # A rule that sends back the mask sentinel keeps its stored cookies (the UI
-        # never saw the real value); any other value (new cookies, or "" to clear)
-        # is taken as-is.
-        stored = {
-            rule["host"]: rule.get("cookies", "")
-            for rule in source_fallbacks_store.load(conn).get("rules", [])
-        }
-        rules_in = body.get("rules")
-        for rule in rules_in if isinstance(rules_in, list) else []:
-            if isinstance(rule, dict) and rule.get("cookies") == runtime_settings.MASK_SENTINEL:
-                rule["cookies"] = stored.get(str(rule.get("host", "")).strip().lower(), "")
-        saved = source_fallbacks_store.save(conn, body)
+        source_fallbacks_store.save(conn, body)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return _masked_response(saved)
+    return _response(source_fallbacks_store.load_view(conn))
 
 
 @router.post("/source-fallbacks/test", summary="Test the bypass config against one URL")

@@ -126,6 +126,13 @@ function reasonFrom(detail: unknown): string | null {
   return null;
 }
 
+// The machine-readable error code the server puts in `details.code`, if any.
+function codeFrom(detail: unknown): string | null {
+  const details = detail && typeof detail === "object" ? (detail as { details?: unknown }).details : null;
+  const code = details && typeof details === "object" ? (details as { code?: unknown }).code : null;
+  return typeof code === "string" && code ? code : null;
+}
+
 // A 409 for a URL already published in another feed is {detail, feed}.
 function conflictFeedFrom(status: number, detail: unknown): FeedRef | undefined {
   if (status !== 409 || !detail || typeof detail !== "object") return undefined;
@@ -138,6 +145,8 @@ export class ApiError extends Error {
   detail: unknown;
   /** The server's explanation, or null when the body carried none (`message` is then `HTTP <status>`). */
   reason: string | null;
+  /** The server's machine-readable code (`details.code`), or null; branch on this, never on `reason`. */
+  code: string | null;
   /** The feed that already owns the URL, on a feed-conflict 409. */
   conflictFeed?: FeedRef;
   constructor(status: number, detail: unknown) {
@@ -146,6 +155,7 @@ export class ApiError extends Error {
     this.status = status;
     this.detail = detail;
     this.reason = reason;
+    this.code = codeFrom(detail);
     this.conflictFeed = conflictFeedFrom(status, detail);
   }
 }
@@ -296,6 +306,14 @@ export interface SettingsPayload {
   defaults: Record<string, unknown>;
   // Public feed URL, slug-derived from FEED_TITLE by the backend.
   feed_url: string;
+  encryption: SecretEncryption;
+}
+
+export interface SecretEncryption {
+  crypto_ready: boolean;
+  key_source: "env" | "generated" | "none";
+  plaintext_secrets: number;
+  unreadable_secrets: number;
 }
 
 export interface SidecarSettingsState {

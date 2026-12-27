@@ -30,6 +30,7 @@ from app.culvert.contract import version_compatible
 from app.culvert.identity import Identity
 from app.culvert.status import CulvertStatus, State, clamp_idle_expiry_days
 from app.culvert.urls import valid_server_url
+from app.services import secrets_crypto
 from app.version import __version__
 
 logger = logging.getLogger('app.culvert.client')
@@ -669,6 +670,8 @@ class CulvertClient:
             return RotationResult(RotationOutcome.FAILED, 'no_store')
         try:
             candidate = culvert_identity.begin_rotation(self._db)
+        except (secrets_crypto.SecretWriteRejected, secrets_crypto.CryptoUnavailableError):
+            return RotationResult(RotationOutcome.FAILED, 'encryption_unavailable')
         except culvert_identity.IdentityStateError as exc:
             return RotationResult(RotationOutcome.FAILED, f'identity_{exc.state.value}')
         except culvert_identity.RotationPendingError:

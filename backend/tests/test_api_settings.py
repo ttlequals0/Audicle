@@ -7,6 +7,7 @@ import pytest
 from app.api.v1 import settings as settings_api
 from app.config import Settings, get_settings
 from app.core import database
+from app.core.masking import MASK_SENTINEL
 from app.main import create_app
 from app.services import feeds, ocr, runtime_settings
 from fastapi.testclient import TestClient
@@ -286,9 +287,9 @@ def test_api_key_is_masked_on_get_and_survives_resave(env: Path) -> None:
     with _client(env) as client:
         client.put("/api/v1/settings", json={"OPENAI_API_KEY": "sk-secret-123"})
         masked = client.get("/api/v1/settings").json()["values"]["OPENAI_API_KEY"]
-        assert masked == runtime_settings.MASK_SENTINEL
+        assert masked == MASK_SENTINEL
         # Re-save with the sentinel (as the UI would) -> stored value unchanged.
-        client.put("/api/v1/settings", json={"OPENAI_API_KEY": runtime_settings.MASK_SENTINEL})
+        client.put("/api/v1/settings", json={"OPENAI_API_KEY": MASK_SENTINEL})
 
     # The real value is still in the DB (overlay would resolve it), not the mask.
     conn = database.connect(database.db_path(env))
@@ -307,8 +308,8 @@ def test_firecrawl_api_key_is_allowlisted_and_masked(env: Path) -> None:
         assert "FIRECRAWL_API_KEY" in client.get("/api/v1/settings").json()["allowlist"]
         client.put("/api/v1/settings", json={"FIRECRAWL_API_KEY": "fc-secret-123"})
         masked = client.get("/api/v1/settings").json()["values"]["FIRECRAWL_API_KEY"]
-        assert masked == runtime_settings.MASK_SENTINEL
-        client.put("/api/v1/settings", json={"FIRECRAWL_API_KEY": runtime_settings.MASK_SENTINEL})
+        assert masked == MASK_SENTINEL
+        client.put("/api/v1/settings", json={"FIRECRAWL_API_KEY": MASK_SENTINEL})
 
     conn = database.connect(database.db_path(env))
     try:
@@ -350,9 +351,9 @@ def test_reader_settings_are_allowlisted_and_key_masked(env: Path) -> None:
             },
         )
         values = client.get("/api/v1/settings").json()["values"]
-        assert values["READER_API_KEY"] == runtime_settings.MASK_SENTINEL
+        assert values["READER_API_KEY"] == MASK_SENTINEL
         assert values["READER_PROXY_TEMPLATE"] == "https://reader.example/{url}"
-        client.put("/api/v1/settings", json={"READER_API_KEY": runtime_settings.MASK_SENTINEL})
+        client.put("/api/v1/settings", json={"READER_API_KEY": MASK_SENTINEL})
 
     conn = database.connect(database.db_path(env))
     try:

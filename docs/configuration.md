@@ -4,7 +4,7 @@ Configure the app in Settings or through the authenticated API. Saved settings o
 
 An empty text field saves an explicit empty value, so it can disable an optional service even when the environment supplies a URL. Resetting a field removes its override and restores its environment or code default. The API uses `null` for reset.
 
-Only deployment settings stay outside the UI: storage paths, worker count, session signing key, device assignment, and container networking. The [configuration reference](environment-variables.md) lists every variable with its default and whether it is runtime-editable, and covers moving legacy `BASE_URL` and `UI_BASE_URL` values out of an environment file.
+Only deployment settings stay outside the UI: storage paths, worker count, session signing key, the encryption passphrase, device assignment, and container networking. The [configuration reference](environment-variables.md) lists every variable with its default and whether it is runtime-editable, and covers moving legacy `BASE_URL` and `UI_BASE_URL` values out of an environment file.
 
 ## The Settings page
 
@@ -35,7 +35,7 @@ Switching categories, collapsing a section or searching preserves unsaved edits 
 
 Everything that shapes how an episode sounds, in setup order: pick a [voice](voices-and-tts.md), choose the model, tune generation, check the result, shape the output.
 
-- **TTS generation** is the Chatterbox sampling group: lower temperature reads steadier, raise the repetition penalty if words loop, seed 0 is random. It also holds the [chunk cache](how-it-works.md#the-chunk-cache) toggles (`TTS_CHUNK_CACHE_ENABLED`, `TTS_CACHE_RETENTION_DAYS`; note that seed 0 disables caching) and [adaptive chunk sizing](how-it-works.md#adaptive-chunk-sizing) (`TTS_ADAPTIVE_MAX_CHARS_ENABLED`).
+- **TTS generation** is the Chatterbox sampling group: lower temperature reads steadier, raise the repetition penalty if words loop, seed 0 is random. It also holds the [chunk cache](how-it-works.md#the-chunk-cache) toggles (`TTS_CHUNK_CACHE_ENABLED`, `TTS_CACHE_RETENTION_DAYS`; seed 0 disables caching) and [adaptive chunk sizing](how-it-works.md#adaptive-chunk-sizing) (`TTS_ADAPTIVE_MAX_CHARS_ENABLED`).
 - **Verification** and **Audio analysis** are the [quality gates](how-it-works.md#the-quality-gates).
 - **Audio output** covers silence handling, loudness normalization, and the MP3 encode. Audiobook bitrate (`M4B_BITRATE_KBPS`, 16 to 320, default 64) is the mono AAC bitrate for audiobook export. Changing it marks existing audiobooks out of date. A value outside the range is refused with a 400.
 - **TTS delivery** is how long to keep trying when the wrapper is slow or restarting; see [the memory ladder](how-it-works.md#the-wrappers-memory-ladder) for why the connect budget must outlast a wrapper restart. The idle restart toggle (`TTS_IDLE_RESTART_ENABLED`) lives here too.
@@ -50,18 +50,18 @@ A table for words the narrator mispronounces. Each row is a match term, the spok
 
 ## Publishing
 
-Feeds are configured here, not from the environment. Each feed has its own metadata, key and retention, and a field left unset follows the default feed; see [Multiple feeds](feeds-and-podcasting.md#multiple-feeds). The `FEED_*` variables and `RETENTION_DAYS` only seed the default feed on upgrade or first start, and `FEED_AUTH_ENABLED` and `FEED_AUTH_KEY` apply to it until you save a value; [Environment variables](environment-variables.md#identity-and-feed) has the details. Existing `.env` files keep working.
+Feeds are configured here, not from the environment. Each feed has its own metadata, key and retention, and a field left unset follows the default feed; see [Multiple feeds](feeds-and-podcasting.md#multiple-feeds). The `FEED_*` variables and `RETENTION_DAYS` only seed the default feed on upgrade or first start, and `FEED_AUTH_ENABLED` and `FEED_AUTH_KEY` apply to it until you save a value. [Environment variables](environment-variables.md#identity-and-feed) has the details. Existing `.env` files keep working.
 
 The podcast as subscribers receive it: [artwork](feeds-and-podcasting.md#episode-artwork), [chapters](feeds-and-podcasting.md#chapters), and the RSS cache window. Feed metadata, an uploaded [feed image](feeds-and-podcasting.md#feed-artwork), [authenticated feeds](feeds-and-podcasting.md#authenticated-feeds) and episode retention (`RETENTION_DAYS`) are set per feed under Feeds. The Retention group holds the cleanup hour (`RETENTION_SWEEP_HOUR_UTC`) and `MIGRATION_BACKUP_RETENTION_DAYS`, which sets how long database migration snapshots are kept.
 
 ## Services
 
-- **LLM**: the [provider](llm-providers.md), model, keys, and tuning.
+- **LLM**: the [provider](llm-providers.md), model, keys, and tuning. Saved API keys are stored encrypted and masked when read back; see [Secret encryption](secret-encryption.md) for what an unreadable secret means after a key change.
 - **Connections**: the URLs of everything the app talks to: Firecrawl, the TTS wrapper, FlareSolverr, the render sidecar, the reader proxy, the wallhop proxy, plus the public base URLs (`BASE_URL`, `UI_BASE_URL`). All live-tunable, so you can point at an external service without an env edit and restart.
 - **Timeouts**: per-request budgets for Firecrawl, the render sidecar, FlareSolverr, the web archive and the webhook. Raise one when an upstream is slow instead of losing the article.
 - **Webhooks**: the notification URL and a test button; see [API and webhooks](api-and-webhooks.md#webhooks).
 - **Sidecar settings**: renderer and TTS wrapper controls, including memory limits, model unloading, verification and logging. Use Save sidecar settings to apply these drafts. Offline sidecars keep their saved overrides; pending changes apply when the service returns. See [sidecar configuration](api-and-webhooks.md#sidecar-settings).
-- **Culvert**: an optional relay that gives each feed a public address with no open port. The switch, relay server and live status save immediately, not with the save bar. See [Culvert](culvert.md).
+- **Culvert** (Beta): an optional relay that gives each feed a public address with no open port. The relay operator and Cloudflare can see relayed traffic in transit, and the section links the relay's acceptable use policy and privacy statement. The switch, relay server and live status save immediately, not with the save bar. See [Culvert](culvert.md).
 
 ## System
 

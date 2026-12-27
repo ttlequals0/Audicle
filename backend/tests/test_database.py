@@ -807,3 +807,16 @@ def test_operator_requeue_resets_recovery_count(tmp_path: Path) -> None:
         assert (row["status"], row["recovery_count"]) == ("queued", 0)
     finally:
         conn.close()
+
+
+def test_snapshot_is_private_whatever_the_live_file_mode(env: Path) -> None:
+    database.run_migrations(env)
+    path = database.db_path(env)
+    path.chmod(0o644)
+    conn = database.connect(path)
+    try:
+        dest = database.snapshot(conn, "pre-test-")
+    finally:
+        conn.close()
+    assert dest.name.startswith("podcast.db.backup-pre-test-")
+    assert dest.stat().st_mode & 0o777 == 0o600

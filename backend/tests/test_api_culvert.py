@@ -25,6 +25,18 @@ _ROUTES = [
 ]
 
 
+@pytest.fixture(autouse=True)
+def _keyed(request: pytest.FixtureRequest, env: Path) -> None:
+    """Culvert needs secret encryption; tests that exercise its absence ask for ``unkeyed``."""
+    if "unkeyed" not in request.fixturenames:
+        request.getfixturevalue("encrypted")
+
+
+@pytest.fixture
+def unkeyed() -> None:
+    """Marker: leave encryption unset."""
+
+
 def _client(env: Path) -> TestClient:
     database.run_migrations(env)
     return TestClient(create_app())
@@ -92,9 +104,11 @@ def test_get_when_off_has_the_documented_shape(env: Path) -> None:
         "status",
         "rotation",
         "identity_exists",
+        "crypto_ready",
         "feed_auth_enabled",
         "remote_base",
     }
+    assert body["crypto_ready"] is True
     assert body["enabled"] is False
     assert body["server_url"] == body["default_server_url"] == DEFAULT_URL
     assert body["identity_exists"] is False
@@ -360,6 +374,7 @@ def test_server_url_change_needs_confirm_when_an_identity_exists(env: Path) -> N
         refused = client.put(CULVERT, json={"server_url": "https://relay.example.test"})
         assert refused.status_code == 409
         assert "remote URL" in refused.json()["error"] and "confirm" in refused.json()["error"]
+        assert refused.json()["details"] == {"code": "relay_address_exists"}
         refused = client.put(
             CULVERT, json={"server_url": "https://relay.example.test", "confirm": False}
         )
@@ -530,3 +545,40 @@ def test_replacing_an_unreadable_url_without_an_identity_needs_no_confirm(
     with _bad_env_client(env, monkeypatch) as client:
         done = client.put(CULVERT, json={"server_url": "https://relay.example.test"})
         assert done.status_code == 200 and done.json()["server_url"] == "https://relay.example.test"
+
+
+_CRYPTO_DETAIL = "Secret encryption must be set up before Culvert can store its address."
+
+
+def test_enabling_without_encryption_is_refused_and_changes_nothing(env: Path, unkeyed: None) -> None:
+    client = _client(env)
+    assert client.get(CULVERT).json()["crypto_ready"] is False
+    refused = client.put(CULVERT, json={"enabled": True})
+    assert refused.status_code == 409 and refused.json()["error"] == _CRYPTO_DETAIL
+    body = client.get(CULVERT).json()
+    assert body["enabled"] is False and body["identity_exists"] is False
+    assert not identity.identity_exists(settings_db(get_settings()))
+
+
+def test_changing_server_and_reset_without_encryption_are_refused(env: Path, unkeyed: None) -> None:
+    client = _client(env)
+    db = settings_db(get_settings())
+    for key in identity.IDENTITY_KEYS:
+        db.set_setting(key, "a" * 64)
+    moved = client.put(CULVERT, json={"server_url": "https://relay.example.test", "confirm": True})
+    reset = client.post(f"{CULVERT}/reset?confirm=true")
+    assert moved.status_code == reset.status_code == 409
+    assert moved.json()["error"] == reset.json()["error"] == _CRYPTO_DETAIL
+    assert {key: db.get_setting(key) for key in identity.IDENTITY_KEYS} == dict.fromkeys(identity.IDENTITY_KEYS, "a" * 64)
+
+
+def test_disabling_works_without_encryption(env: Path, unkeyed: None) -> None:
+    client = _client(env)
+    assert client.put(CULVERT, json={"enabled": False}).status_code == 200
+
+
+def test_the_identity_is_stored_encrypted_through_the_api(env: Path) -> None:
+    client = _client(env)
+    assert _enable(client)["crypto_ready"] is True
+    db = settings_db(get_settings())
+    assert all(db.get_setting(key).startswith("enc:v1:") for key in identity.IDENTITY_KEYS)

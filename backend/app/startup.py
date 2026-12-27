@@ -15,9 +15,9 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from app.config import Settings
-from app.core import database, paths
+from app.core import database, paths, runtime_lock
 from app.core.paths import default_artwork_path
-from app.services import runtime_settings, setup_token
+from app.services import runtime_settings, secrets_crypto, setup_token
 from app.utils.logging import apply_format, apply_level, setup_logging
 from app.version import __version__
 
@@ -44,7 +44,13 @@ def bootstrap(settings: Settings, *, process_label: str) -> None:
             "process_label": process_label,
         },
     )
+    try:
+        # First, so offline rotation is refused for the whole life of the process, migrations included.
+        runtime_lock.hold_runtime_lock(settings.DATA_DIR)
+    except OSError:
+        logger.warning("Could not take the runtime lock; offline maintenance will not be refused", exc_info=True)
     applied = database.run_migrations(settings.DATA_DIR)
+    _prepare_secrets(settings, logger)
     try:
         effective = runtime_settings.overlay(settings)
         apply_level(effective.LOG_LEVEL)
@@ -60,6 +66,25 @@ def bootstrap(settings: Settings, *, process_label: str) -> None:
         _announce_setup_token(settings)
     _sync_base_lexicon(settings, logger)
     _seed_defaults(settings, logger)
+
+
+def _prepare_secrets(settings: Settings, logger: logging.Logger) -> None:
+    """Create the key on a fresh install, derive it, encrypt plain-text secrets and warn about unreadable ones; never stops startup."""
+
+    try:
+        with database.connection(settings.DATA_DIR) as conn:
+            secrets_crypto.ensure_generated_key(conn)
+            secrets_crypto.warm(conn)
+            secrets_crypto.migrate_plaintext_secrets(conn)
+            unreadable = secrets_crypto.encryption_status(conn)["unreadable_secrets"]
+        if unreadable:
+            # No count in the message: the scanner treats a value read from the secrets status as sensitive.
+            logger.warning(
+                "stored secrets cannot be decrypted with the current key and read as not set (Settings shows "
+                "how many); restore the previous AUDICLE_MASTER_PASSPHRASE or key file, or rotate from it"
+            )
+    except Exception:
+        logger.warning("Secret encryption setup failed; stored secrets are unchanged", exc_info=True)
 
 
 def _is_local_base_url(base_url: str) -> bool:

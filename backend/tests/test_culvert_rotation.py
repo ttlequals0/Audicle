@@ -3,10 +3,12 @@ import logging
 import threading
 
 import pytest
+from app.config import get_settings
 from app.culvert import identity as ident
 from app.culvert.client import RotationOutcome
 from app.culvert.identity import Identity, PendingState
 from app.culvert.status import State
+from app.services import secrets_crypto
 
 from tests.helper_fake_culvert import (
     SECRET,
@@ -254,6 +256,18 @@ def test_an_identity_that_is_not_ok_refuses_before_anything_is_sent(db):
         db.clear_setting(ident.SLUG_KEY_KEY)
         result = client.rotate_secret()
         assert result.outcome is RotationOutcome.FAILED and result.reason == 'identity_partial'
+        assert drain(conn) == []
+        assert db.get_setting(ident.PENDING_SECRET_KEY) is None
+
+
+def test_a_rotation_without_encryption_fails_before_anything_is_sent(db, monkeypatch):
+    with FakeRelay() as relay, open_client(relay, db) as client:
+        conn = connect(relay, client)
+        monkeypatch.delenv('AUDICLE_MASTER_PASSPHRASE', raising=False)
+        get_settings.cache_clear()
+        secrets_crypto.reset_cache()
+        result = client.rotate_secret()
+        assert result.outcome is RotationOutcome.FAILED and result.reason == 'encryption_unavailable'
         assert drain(conn) == []
         assert db.get_setting(ident.PENDING_SECRET_KEY) is None
 

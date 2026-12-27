@@ -13,6 +13,7 @@ import { useHealthLive } from "../lib/useHealthLive";
 import { useUnsavedChanges } from "../lib/useUnsavedChanges";
 import CollapsibleSection from "../components/CollapsibleSection";
 import CulvertSettings from "../components/CulvertSettings";
+import EncryptionNotice from "../components/EncryptionNotice";
 import FeedRulesWidget from "../components/FeedRulesSettings";
 import FeedsWidget from "../components/FeedsSettings";
 import { SettingsSearchContext } from "../components/SettingsSearchContext";
@@ -307,6 +308,8 @@ const CATEGORIES: { name: string; description: string; entries: string[] }[] = [
     entries: ["Job timeouts", "Operations", "Logging", "Security", "Admin access", "System info"],
   },
 ];
+
+const SECTION_BADGES: Record<string, string> = { Culvert: "Beta" };
 
 const SECTION_SUMMARIES: Record<string, string> = {
   Extraction: "Choose how articles are fetched and when to try a fallback.",
@@ -1014,6 +1017,7 @@ export default function SettingsRoute() {
         <h1 className="text-2xl font-black tracking-tight">Settings</h1>
         <p className="text-sm text-dim mt-1">Choose a category or search all settings.</p>
       </div>
+      <EncryptionNotice encryption={settingsQ.data?.encryption} />
       <div className="search-wrap">
         <span className="search-icon" aria-hidden="true" />
         <input
@@ -1084,6 +1088,7 @@ export default function SettingsRoute() {
                     key={name}
                     title={name}
                     description={SECTION_SUMMARIES[name]}
+                    badge={SECTION_BADGES[name]}
                     active={active}
                     storageKey={name === "Admin access" ? "settings-section-security" : undefined}
                     searchKey={name}
@@ -1550,10 +1555,14 @@ interface ProxyOption {
 }
 
 interface FallbackRule {
+  id: string;
   host: string;
   proxy: string;
   custom_template: string;
   cookies: string;
+  cookies_unreadable: boolean;
+  invalid?: boolean;
+  invalid_reason?: string;
 }
 
 interface SourceFallbacksConfig {
@@ -1566,19 +1575,28 @@ interface SourceFallbacksConfig {
 
 interface FallbackRow {
   id: number;
+  ruleId: string | null; // the server's id for a saved rule; null until it is saved
   host: string;
   proxy: string; // "" -> use the global default
   customTemplate: string;
   cookies: string; // sentinel ("********") when a jar is stored; "" clears it
+  cookiesUnreadable: boolean;
+  invalidReason: string; // why the stored rule fails validation; "" when it is fine
 }
+
+// What the server sends in place of a stored cookie jar.
+const COOKIE_MASK = "********";
 
 let _fbRowCounter = 0;
 const newFallbackRow = (rule?: FallbackRule): FallbackRow => ({
   id: ++_fbRowCounter,
+  ruleId: rule?.id ?? null,
   host: rule?.host ?? "",
   proxy: rule?.proxy ?? "",
   customTemplate: rule?.custom_template ?? "",
   cookies: rule?.cookies ?? "",
+  cookiesUnreadable: rule?.cookies_unreadable ?? false,
+  invalidReason: rule?.invalid ? rule.invalid_reason || "invalid" : "",
 });
 
 function SourceFallbacksTable({ initial }: { initial: SourceFallbacksConfig }) {
@@ -1599,35 +1617,56 @@ function SourceFallbacksTable({ initial }: { initial: SourceFallbacksConfig }) {
 
   const m = useMutation({
     mutationFn: async () => {
-      const submitted = fallbacksSnapshot();
-      await api("/api/v1/source-fallbacks", {
+      const sentRows = rows;
+      const sentDefaultProxy = defaultProxy;
+      const sentMinChars = minChars;
+      const sent = sentRows.filter((r) => r.host.trim());
+      const sentCookies = sent.map((r) => (acceptsCookies(r.proxy) ? r.cookies.trim() : ""));
+      const saved = await api<SourceFallbacksConfig>("/api/v1/source-fallbacks", {
         method: "PUT",
         body: JSON.stringify({
-          default_proxy: defaultProxy,
-          min_chars: Number(minChars) || 0,
-          rules: rows
-            .filter((r) => r.host.trim())
-            .map((r) => ({
-              host: r.host.trim(),
-              proxy: r.proxy,
-              custom_template: r.customTemplate.trim(),
-              // Cookies only apply to the browser strategies; switching away clears the
-              // jar so the session secret isn't silently retained on a rule that won't use it.
-              cookies: acceptsCookies(r.proxy) ? r.cookies.trim() : "",
-            })),
+          default_proxy: sentDefaultProxy,
+          min_chars: Number(sentMinChars) || 0,
+          rules: sent.map((r, i) => ({
+            // The id keeps a rule's cookie jar through removals; a new rule has none until saved.
+            id: r.ruleId ?? undefined,
+            host: r.host.trim(),
+            proxy: r.proxy,
+            custom_template: r.customTemplate.trim(),
+            // Cookies only apply to the browser strategies; switching away clears the
+            // jar so the session secret isn't silently retained on a rule that won't use it.
+            cookies: sentCookies[i],
+          })),
         }),
       });
-      return submitted;
+      // Take each saved rule's id and masked jar from the response, so the next save names every rule.
+      const adopt = (r: FallbackRow): FallbackRow => {
+        const i = sent.indexOf(r);
+        const rule = i < 0 ? undefined : saved.rules[i];
+        if (!rule) return r;
+        // An empty sent value deleted the jar, even if the field still holds the mask (hidden by the strategy).
+        if (sentCookies[i] === "") return { ...r, ruleId: rule.id, cookies: "", cookiesUnreadable: false, invalidReason: "" };
+        const jarSaved = r.cookies.trim() === sentCookies[i];
+        return {
+          ...r,
+          ruleId: rule.id,
+          cookies: jarSaved ? rule.cookies : r.cookies,
+          cookiesUnreadable: jarSaved ? rule.cookies_unreadable : r.cookiesUnreadable,
+          invalidReason: "",
+        };
+      };
+      return { adopt, sentRows, sentDefaultProxy, sentMinChars };
     },
-    onSuccess: (submitted) => {
-      setSavedSnapshot(submitted);
+    onSuccess: ({ adopt, sentRows, sentDefaultProxy, sentMinChars }) => {
+      // Edits made while the save ran keep their rows; only a row the save covered is updated.
+      setRows((rs) => rs.map((r) => (sentRows.includes(r) ? adopt(r) : r)));
+      setSavedSnapshot(JSON.stringify([sentDefaultProxy, sentMinChars, rowsContent(sentRows.map(adopt))]));
       setMsg("Saved");
       setTimeout(() => setMsg(null), 2000);
       qc.invalidateQueries({ queryKey: ["source-fallbacks"] });
     },
     onError: (e) => {
-      const detail =
-        e instanceof ApiError ? (e.detail as { detail?: string })?.detail : null;
+      const detail = e instanceof ApiError ? e.reason : null;
       setMsg(detail ? `Save failed: ${detail}` : "Save failed. Try again.");
     },
   });
@@ -1733,6 +1772,11 @@ function SourceFallbacksTable({ initial }: { initial: SourceFallbacksConfig }) {
                   Remove
                 </button>
               </div>
+              {row.invalidReason && (
+                <p className="text-sm text-warning" role="alert">
+                  This stored override is invalid and is skipped: {row.invalidReason}. Fix it or remove it; saving is refused until you do.
+                </p>
+              )}
               <select
                 className="field w-full sm:w-96"
                 aria-label={`Extraction strategy for ${host}`}
@@ -1774,6 +1818,12 @@ function SourceFallbacksTable({ initial }: { initial: SourceFallbacksConfig }) {
                     value={row.cookies}
                     onChange={(e) => patch({ cookies: e.target.value })}
                   />
+                  {row.cookiesUnreadable && row.cookies === COOKIE_MASK && (
+                    <span className="block text-sm text-warning mt-1">
+                      The saved cookies for this site cannot be read with the current key. Restoring the previous
+                      passphrase or key file makes them readable again. Entering new cookies replaces them.
+                    </span>
+                  )}
                 </label>
               )}
             </div>

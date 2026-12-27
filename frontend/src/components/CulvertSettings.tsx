@@ -3,14 +3,18 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "../lib/api";
 import { useInvalidateFeedData } from "../lib/feeds";
 import {
+  CULVERT_DOCS_URL,
   CULVERT_KEY,
   CULVERT_PATH,
+  RELAY_ADDRESS_EXISTS,
   Culvert,
   lastErrorText,
   useCulvert,
 } from "../lib/culvert";
 import { useCopy } from "../lib/useCopy";
+import CulvertDisclosure from "./CulvertDisclosure";
 import CulvertStatusText from "./CulvertStatusText";
+import EncryptionHint from "./EncryptionHint";
 import StatusMessage, { useStatusMessage } from "./StatusMessage";
 import Toggle from "./Toggle";
 
@@ -18,23 +22,6 @@ interface PutBody {
   enabled?: boolean;
   server_url?: string;
   confirm?: boolean;
-}
-
-function Disclosure({ official }: { official: boolean }) {
-  return (
-    <ul className="list-disc space-y-1.5 pl-5 text-sm">
-      <li>Culvert gives each feed a public address that podcast apps can reach from anywhere. It goes through a relay, so this server needs no open port.</li>
-      <li>
-        Your feeds and audio pass through the relay to reach your podcast app.{" "}
-        {official
-          ? "The relay does not keep a copy of them."
-          : "This relay is run by someone else, and its operator decides what it keeps."}{" "}
-        The relay operator can see which feed addresses are requested, when, and from which network address.
-      </li>
-      <li>Turning Culvert on turns feed keys on for every feed. They cannot be turned off while Culvert is on.</li>
-      <li>This server must stay on. While it is off, remote feeds do not load.</li>
-    </ul>
-  );
 }
 
 export default function CulvertSettings() {
@@ -59,7 +46,8 @@ export default function CulvertSettings() {
     onError: (e, body) => {
       setConfirmOn(false);
       // The server knows about an address this page does not: warn, then resend with confirm.
-      if (e instanceof ApiError && e.status === 409 && body.server_url && !body.confirm) {
+      // Other 409s, such as missing encryption, show their own message.
+      if (e instanceof ApiError && e.code === RELAY_ADDRESS_EXISTS && body.server_url && !body.confirm) {
         setConfirmMove(true);
         return;
       }
@@ -74,6 +62,7 @@ export default function CulvertSettings() {
   const url = urlDraft ?? data.server_url;
   const changed = urlDraft !== null && urlDraft.trim() !== data.server_url;
   const official = data.server_url === data.default_server_url;
+  const blockedByCrypto = !data.crypto_ready && !data.enabled;
   const showError = data.enabled && data.status.lastError && data.status.state !== "connected";
 
   const save = (body: PutBody) => {
@@ -91,9 +80,26 @@ export default function CulvertSettings() {
 
   return (
     <div className="space-y-4">
-      <p className="text-sm text-mute">
-        Reach your feeds from anywhere without opening a port or running your own domain.
-      </p>
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <p className="text-sm text-mute max-w-prose">
+          Culvert gives each feed a public address that podcast apps can use from anywhere. It goes through a relay, so
+          this server needs no open port.
+        </p>
+        <a
+          href={CULVERT_DOCS_URL}
+          target="_blank"
+          rel="noreferrer"
+          className="text-sm text-accent hover:underline whitespace-nowrap"
+        >
+          Culvert docs
+        </a>
+      </div>
+
+      {!data.crypto_ready && (
+        <p className="text-sm text-warning" role="alert">
+          Culvert needs secret encryption to store its address. <EncryptionHint />
+        </p>
+      )}
 
       <div className="flex items-center justify-between gap-3 py-1">
         <label className="label mb-0" htmlFor="culvert-enabled">
@@ -103,7 +109,7 @@ export default function CulvertSettings() {
           id="culvert-enabled"
           label="Use Culvert"
           checked={data.enabled}
-          disabled={putM.isPending}
+          disabled={putM.isPending || blockedByCrypto}
           onChange={(on) => {
             status.clear();
             if (on) setConfirmOn(true);
@@ -114,9 +120,10 @@ export default function CulvertSettings() {
 
       {confirmOn && !data.enabled && (
         <div className="space-y-3 p-3 border border-line rounded-md" role="group" aria-label="Turn on Culvert">
-          <Disclosure official={official} />
+          <h4 className="text-sm font-bold">Turn on Culvert?</h4>
+          <CulvertDisclosure official={official} feedKeysOn={data.feed_auth_enabled} />
           <div className="flex flex-wrap gap-2">
-            <button type="button" className="btn-primary" disabled={putM.isPending} onClick={() => save({ enabled: true })}>
+            <button type="button" className="btn-primary" disabled={putM.isPending || !data.crypto_ready} onClick={() => save({ enabled: true })}>
               {putM.isPending ? "Turning on..." : "Turn on Culvert"}
             </button>
             <button type="button" className="btn-ghost" onClick={() => setConfirmOn(false)}>
@@ -172,13 +179,15 @@ export default function CulvertSettings() {
           </button>
         </div>
         <p className="text-sm text-mute">
-          Changing to a different relay server creates a new address, so every remote URL changes.
+          Changing to a different relay server creates a new address, so every remote feed URL changes.
         </p>
         {confirmMove && (
           <div className="space-y-2 p-3 border border-line rounded-md" role="alert">
             <p className="text-sm text-danger">
-              A different relay server needs a new address. Every remote URL changes and listeners must subscribe again.
+              A different relay server needs a new address, so every remote feed URL changes. Podcast apps that use a
+              remote URL stop updating until you add the feeds again.
             </p>
+            <p className="text-sm text-mute">The old server forgets the old address on its own.</p>
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"

@@ -13,7 +13,8 @@ The [project README](../README.md) has the overview, screenshots, and a quick in
 - [Voices and TTS](voices-and-tts.md) - reference voice slots, models and languages, the end-of-episode chime, and running Chatterbox or Whisper on another host
 - [LLM providers](llm-providers.md) - the four providers, their keys, and what the LLM is used for
 - [Feeds and Podcasting 2.0](feeds-and-podcasting.md) - the RSS feed, multiple feeds and feed rules, authenticated feeds, chapters, artwork, iTunes categories, retention
-- [Culvert](culvert.md) - reach your feeds from anywhere through a relay, with no open port; what the relay sees, the key rule, status troubleshooting
+- [Culvert](culvert.md) - Beta: reach your feeds from anywhere through a relay, with no open port; what it does and does not do, what using it exposes, the key rule, status troubleshooting
+- [Secret encryption](secret-encryption.md) - which secrets are encrypted, where the key comes from, upgrading, moving to a passphrase, backups that hold secrets, losing the key, and rotation
 - [API and webhooks](api-and-webhooks.md) - the REST surface and the episode webhooks
 - [Paywalled articles](paywalls.md) - bypass strategies, the render sidecar, registration walls, subscriber cookie jars
 - [Glossary](glossary.md) - every term the app uses, defined and linked to the page that covers it

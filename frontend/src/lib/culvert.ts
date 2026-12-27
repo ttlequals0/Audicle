@@ -19,17 +19,50 @@ export interface Culvert {
   server_url: string;
   default_server_url: string;
   identity_exists: boolean;
+  crypto_ready: boolean;
   feed_auth_enabled: boolean;
   remote_base: string | null;
   status: {
     state: CulvertState;
     lastError: string | null;
     lastConnectedAt: string | null;
+    addPage: boolean;
   };
 }
 
+// The server's error code for a server change that would replace an existing address.
+export const RELAY_ADDRESS_EXISTS = "relay_address_exists";
 export const CULVERT_KEY = ["culvert"] as const;
 export const CULVERT_PATH = "/api/v1/culvert";
+export const CULVERT_DOCS_URL = "https://github.com/ttlequals0/Audicle/blob/main/docs/culvert.md";
+export const CULVERT_ACCEPTABLE_USE_URL = "https://github.com/ttlequals0/Culvert/blob/main/docs/acceptable-use.md";
+export const CULVERT_PRIVACY_URL = "https://github.com/ttlequals0/Culvert/blob/main/docs/privacy.md";
+
+export type PhonePlatform = "ios" | "android";
+
+const isHttps = (url: string) => /^https:\/\//i.test(url);
+
+// Apple Podcasts rewrites podcast:// to http, so an https address gets no iOS deep link.
+export function isManualFollow(platform: PhonePlatform, remoteFeedUrl: string): boolean {
+  return platform === "ios" && isHttps(remoteFeedUrl);
+}
+
+// The relay's add page reads the address from the fragment, which no server receives; https only.
+export function addPageLink(remoteFeedUrl: string): string | null {
+  if (!isHttps(remoteFeedUrl)) return null;
+  try {
+    return `${new URL(remoteFeedUrl).origin}/add#${remoteFeedUrl}`;
+  } catch {
+    return null;
+  }
+}
+
+// pcast://https://host keeps https on Android; a bare pcast://host is fetched over http.
+export function subscribeLink(platform: PhonePlatform, remoteFeedUrl: string): string {
+  if (isManualFollow(platform, remoteFeedUrl)) return remoteFeedUrl;
+  const scheme = platform === "ios" ? "podcast://" : "pcast://";
+  return isHttps(remoteFeedUrl) ? scheme + remoteFeedUrl : scheme + remoteFeedUrl.replace(/^http:\/\//i, "");
+}
 
 export type Tone = "ok" | "warn" | "bad" | "neutral";
 

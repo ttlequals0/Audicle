@@ -2,7 +2,7 @@
 
 Only `BUILD_VERSION` is required in the stock Compose `.env` file. Set it to an existing release tag. Configure the app through Settings or the authenticated API after startup.
 
-Saved settings override legacy environment values, which override code defaults. Existing deployments can keep their environment files. Sending `null` to `PUT /api/v1/settings` removes an override; an empty string is an explicit empty value for text settings. Secrets (the LLM, Firecrawl, reader, TTS and Whisper API keys) are masked in API responses.
+Saved settings override legacy environment values, which override code defaults. Existing deployments can keep their environment files. Sending `null` to `PUT /api/v1/settings` removes an override; an empty string is an explicit empty value for text settings. Secrets (the LLM, Firecrawl, reader, TTS and Whisper API keys, and the cookie jars of host rules) are masked in API responses and stored encrypted; see [Secret encryption](secret-encryption.md).
 
 Before removing legacy `BASE_URL` or `UI_BASE_URL` values from an environment file, save and verify the desired values in Settings. After the environment values are removed, resetting either setting returns to its code default.
 
@@ -43,7 +43,7 @@ The public base URL determines feed and media links. Changing it updates generat
 
 ## LLM provider
 
-See [LLM providers](llm-providers.md). Keys are masked in API responses; protect the database and its backups.
+See [LLM providers](llm-providers.md). Keys are masked in API responses and stored encrypted when a key is set up, as described in [Secret encryption](secret-encryption.md). Protect the database and its backups either way.
 
 | Variable | Default | Runtime |
 |---|---|---|
@@ -241,11 +241,12 @@ The quality gates. WHISPER_BACKEND selects where ASR runs.
 
 ## Security
 
-Login protection and cookie policy are runtime settings. Only the signing key stays outside the API; when omitted, Audicle generates and persists it. Keep proxy trust off unless a trusted reverse proxy supplies the client address.
+Login protection and cookie policy are runtime settings. Only the signing key and the encryption passphrase stay outside the API. When the signing key is omitted, Audicle generates and persists it. Keep proxy trust off unless a trusted reverse proxy supplies the client address.
 
 | Variable | Default | Runtime |
 |---|---|---|
 | `SESSION_SECRET_KEY` | `` | env-only |
+| `AUDICLE_MASTER_PASSPHRASE` | `` | env-only |
 | `SESSION_COOKIE_SECURE` | `True` | yes |
 | `SESSION_COOKIE_MAX_AGE_SECONDS` | `1209600` | yes |
 | `LOGIN_RATE_LIMIT` | `10/minute` | yes |
@@ -263,6 +264,8 @@ Login protection and cookie policy are runtime settings. Only the signing key st
 `TTS_SERVICE_SECRET` and `RENDER_SERVICE_SECRET` are shared secrets for the TTS wrapper and the render sidecar. Set the same value on the sidecar and on the app. The sidecar then answers 401 to any request without it in the `X-Audicle-Service-Secret` header, except `GET /health/live`. The app sends the header on every call to that sidecar and never returns the value. If the URL in Settings differs from the environment value, the app withholds the secret and the sidecar answers 401. `GET /health/ingestion` and the sidecar settings in Settings then say so, naming only the hosts. Empty on both sides means no check, which is how the Docker network setup runs. Use them when the sidecar listens on a machine other local programs can reach.
 
 `AUDICLE_SETUP_TOKEN` is your own token for setting the first admin password, sent as `X-Audicle-Setup-Token`. Empty means Audicle generates one and logs it once at startup. A value shorter than 16 characters stops startup with an error. `AUDICLE_SETUP_TOKEN_REQUIRED=true` asks for the token from every caller, including this machine. `AUDICLE_APP_LAUNCHER_SECRET` is the per-launch secret the Mac app sends as `X-Audicle-Launcher-Secret`; a loopback request that presents it needs no token. `AUDICLE_MAC_APP=true` makes the setup state report `is_mac_app`. See [Installation](installation.md#first-start).
+
+`AUDICLE_MASTER_PASSPHRASE` unlocks the encrypted store for API keys, cookie jars and the Culvert address. It is optional. A fresh install with no admin password and no stored secrets generates a key file named `.encryption_key` in the data directory instead. When the variable is set, it always wins over that file. Setting it on an install that ran without one encrypts the existing plain-text secrets at the next start, after a database snapshot. Without any key, saving an API key or a cookie jar returns `409`. Setting it on an install that already encrypted with the generated key file makes those secrets unreadable. To fix that, run `scripts/rotate_master_passphrase.py` with the variable unset. `GET /api/v1/settings` counts the affected secrets as `encryption.unreadable_secrets`. Losing the passphrase or the key file makes the stored secrets unrecoverable, and values given through environment variables still work. See [Secret encryption](secret-encryption.md).
 
 ## TTS wrapper settings
 

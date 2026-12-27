@@ -20,7 +20,7 @@ from app.api.v1.feed import require_confirm
 from app.config import Settings, get_settings
 from app.culvert import control, identity, status
 from app.culvert.state import culvert_state, settings_db
-from app.services import feeds
+from app.services import feeds, secrets_crypto
 
 logger = logging.getLogger("app.api.culvert")
 
@@ -34,6 +34,7 @@ class CulvertOut(BaseModel):
     status: dict[str, Any]
     rotation: dict[str, Any] | None
     identity_exists: bool
+    crypto_ready: bool
     feed_auth_enabled: bool
     remote_base: str | None
 
@@ -59,6 +60,7 @@ def _view(settings: Settings, conn: sqlite3.Connection) -> CulvertOut:
         status=status.status_view(db, state.enabled, exists),
         rotation=status.rotation_view(db),
         identity_exists=exists,
+        crypto_ready=secrets_crypto.is_available(),
         feed_auth_enabled=bool(feeds.effective(default, default).auth_enabled),
         remote_base=None if address is None else address.base,
     )
@@ -79,9 +81,11 @@ async def put_culvert(
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> CulvertOut:
     try:
-        control.update(settings, enabled=body.enabled, server_url=body.server_url, confirm=body.confirm)
+        await control.update(
+            settings, enabled=body.enabled, server_url=body.server_url, confirm=body.confirm
+        )
     except control.CulvertUpdateError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+        raise exc.to_http() from exc
     return _view(settings, conn)
 
 
@@ -113,6 +117,7 @@ async def reset_culvert(
 ) -> CulvertOut:
     require_confirm(confirm)
     db = settings_db(settings)
+    await control.warm_crypto(db)
     identity.reset_identity(db)
     status.request_reconnect(db)
     logger.info("culvert address reset")
