@@ -475,11 +475,11 @@ def test_effective_auth_inherits_enabled_but_not_the_key(env: Path) -> None:
     runtime_settings.set_value(conn, "FEED_AUTH_KEY", "a" * 64)
     runtime_settings.set_value(conn, "FEED_AUTH_ENABLED", True)
     inheriting = _second_feed(conn)
-    enabled, key = feed_auth.effective_auth(conn, inheriting)
+    enabled, key = feeds.effective_auth(inheriting, feeds.get_default(conn))
     assert enabled is True
     assert key == inheriting.auth_key != "a" * 64
     opted_out = _second_feed(conn, "Opted Out", auth_enabled=False)
-    assert feed_auth.effective_auth(conn, opted_out)[0] is False
+    assert feeds.effective_auth(opted_out, feeds.get_default(conn))[0] is False
 
 
 # --- revision --------------------------------------------------------------
@@ -756,7 +756,7 @@ def test_feed_auth_routes_act_on_default_feed(env: Path) -> None:
         assert default.auth_enabled is True
         assert default.auth_key == rotated["key"] != status["key"]
         assert feeds.get(conn, second.id).auth_key not in (status["key"], rotated["key"])
-        assert feed_auth.effective_auth(conn, feeds.get(conn, second.id))[0] is True  # inherited
+        assert feeds.effective_auth(feeds.get(conn, second.id), feeds.get_default(conn))[0] is True  # inherited
     finally:
         conn.close()
 
@@ -826,7 +826,7 @@ def test_non_default_feed_inherits_env_enabled_with_its_own_key(
     _env_auth(monkeypatch)
     conn = _conn(env)
     second = _second_feed(conn)
-    enabled, key = feed_auth.effective_auth(conn, second)
+    enabled, key = feeds.effective_auth(second, feeds.get_default(conn))
     conn.close()
     assert enabled is True
     assert key == second.auth_key != _ENV_KEY

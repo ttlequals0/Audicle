@@ -169,14 +169,14 @@ def get_by_ref(conn: sqlite3.Connection, ref: str) -> Feed | None:
     return get(conn, ref) or get_by_slug(conn, ref)
 
 
-def for_episode(conn: sqlite3.Connection, episode_id: str) -> Feed:
-    """The feed an episode belongs to; the default feed for an unknown id."""
+def of_episode(conn: sqlite3.Connection, episode_id: str) -> Feed | None:
+    """The feed an episode belongs to; ``None`` for an unknown episode or a dangling ``feed_id``."""
 
     row = conn.execute(
         f"SELECT {_COLUMNS} FROM feeds WHERE id = (SELECT feed_id FROM episodes WHERE id = ?)",
         (episode_id,),
     ).fetchone()
-    return get_default(conn) if row is None else _row_to_feed(row)
+    return None if row is None else _row_to_feed(row)
 
 
 def list_feeds(conn: sqlite3.Connection) -> list[Feed]:
@@ -186,7 +186,7 @@ def list_feeds(conn: sqlite3.Connection) -> list[Feed]:
     return [_row_to_feed(row) for row in rows]
 
 
-def _with_env_auth(default: Feed) -> Feed:
+def with_env_auth(default: Feed) -> Feed:
     """The default feed with its unset auth fields taken from the environment.
 
     ``auth_enabled`` NULL and ``auth_key`` '' mean "no operator override", so
@@ -205,7 +205,7 @@ def _with_env_auth(default: Feed) -> Feed:
 def effective(feed: Feed, default: Feed) -> Feed:
     """``feed`` with every inherited (NULL) field filled from the default feed."""
 
-    resolved_default = _with_env_auth(default)
+    resolved_default = with_env_auth(default)
     if feed.is_default:
         return resolved_default
     return replace(
@@ -216,6 +216,24 @@ def effective(feed: Feed, default: Feed) -> Feed:
             if getattr(feed, field) is None
         },
     )
+
+
+def effective_auth(feed: Feed, default: Feed) -> tuple[bool, str | None]:
+    """Effective ``(enabled, key)`` of ``feed`` for the route guard.
+
+    The key is the feed's own (the default feed's falls back to the environment);
+    only the on/off toggle inherits from the default feed.
+    """
+
+    resolved = effective(feed, default)
+    return bool(resolved.auth_enabled), (resolved.auth_key or None)
+
+
+def cache_control(feed: Feed, default: Feed, public_max_age: int) -> str:
+    """``Cache-Control`` for a public response: private while the feed has auth on."""
+
+    enabled, _ = effective_auth(feed, default)
+    return "private, no-store" if enabled else f"public, max-age={public_max_age}"
 
 
 def as_settings(base: Settings, feed: Feed, default: Feed) -> Settings:

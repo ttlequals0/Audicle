@@ -638,6 +638,14 @@ def published_counts_by_feed(conn: sqlite3.Connection) -> dict[str, int]:
     return {row["feed_id"]: int(row["n"]) for row in rows}
 
 
+def published_count_for_feed(conn: sqlite3.Connection, feed_id: str) -> int:
+    row = conn.execute(
+        "SELECT COUNT(*) AS n FROM episodes WHERE audio_path IS NOT NULL AND feed_id = ?",
+        (feed_id,),
+    ).fetchone()
+    return int(row["n"])
+
+
 def latest_updated_at(conn: sqlite3.Connection) -> str | None:
     """Most-recent ``updated_at`` across published episodes, for the RSS
     ``Last-Modified`` header and the ``<lastBuildDate>`` channel field."""

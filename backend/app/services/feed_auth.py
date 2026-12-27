@@ -8,8 +8,9 @@ podcast apps and CDNs reject image URLs that end in a query string. The key is
 cover token splits unambiguously on the last hyphen.
 
 Auth state lives on the feeds row, read per request (no caching) so a rotation
-applies with no restart. This module holds the pure
-helpers; the route guard is ``app.api.deps.require_feed_key``.
+applies with no restart. This module holds the pure helpers; the effective
+per-feed state is ``feeds.effective_auth`` and the route guard is
+``app.api.deps.require_feed_key``.
 """
 
 from __future__ import annotations
@@ -17,13 +18,8 @@ from __future__ import annotations
 import hmac
 import re
 import secrets
-import sqlite3
-from typing import TYPE_CHECKING
 
 from app.config import Settings
-
-if TYPE_CHECKING:
-    from app.services.feeds import Feed
 
 # A stored key is always 64 lowercase hex chars. The serving side uses this to
 # tell a cover token's optional key suffix from the episode id (hyphen-free hex)
@@ -36,27 +32,6 @@ def generate_key() -> str:
     """64 lowercase hex chars; the charset keeps the cover token unambiguous."""
 
     return secrets.token_hex(32)
-
-
-def effective_auth(conn: sqlite3.Connection, feed: Feed) -> tuple[bool, str | None]:
-    """Effective ``(enabled, key)`` of ``feed`` for the route guard.
-
-    The key is the feed's own (the default feed's falls back to the environment);
-    only the on/off toggle inherits from the default feed. Read per request on the request connection, so a rotation applies with
-    no restart.
-    """
-
-    from app.services import feeds  # feeds imports this module
-
-    resolved = feeds.effective(feed, feeds.get_default(conn))
-    return bool(resolved.auth_enabled), (resolved.auth_key or None)
-
-
-def cache_control(conn: sqlite3.Connection, feed: Feed, public_max_age: int) -> str:
-    enabled, _ = effective_auth(conn, feed)
-    if enabled:
-        return "private, no-store"
-    return f"public, max-age={public_max_age}"
 
 
 def active_key(settings: Settings) -> str | None:

@@ -303,11 +303,13 @@ MASK_SENTINEL = "********"
 FEED_BACKED_KEYS: frozenset[str] = frozenset({*feeds.SETTING_FIELDS, feeds.AUTH_KEY_SETTING})
 
 
-def get_all(conn: sqlite3.Connection) -> dict[str, str]:
+def get_all(conn: sqlite3.Connection, default_feed: feeds.Feed | None = None) -> dict[str, str]:
+    """Stored overrides plus the default feed's values; pass ``default_feed`` when the
+    caller already read it."""
+
     rows = conn.execute("SELECT key, value FROM runtime_settings").fetchall()
     stored = {row["key"]: row["value"] for row in rows if row["key"] in ALLOWED_KEYS}
-    raw_default = feeds.get_default(conn)
-    default = feeds.effective(raw_default, raw_default)
+    default = feeds.with_env_auth(default_feed or feeds.get_default(conn))
     for key, column in feeds.SETTING_FIELDS.items():
         value = getattr(default, column)
         if value is not None:

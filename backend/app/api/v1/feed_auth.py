@@ -94,7 +94,7 @@ def regenerate_key(
     target = feeds.get(conn, feed_id)
     if target is None:
         raise feeds.UnknownFeedError(feed_id)
-    enabled, _key = feed_auth.effective_auth(conn, target)
+    enabled, _key = feeds.effective_auth(target, feeds.get_default(conn))
     if not enabled:
         raise HTTPException(
             status_code=409, detail="enable authenticated feeds before rotating the key"

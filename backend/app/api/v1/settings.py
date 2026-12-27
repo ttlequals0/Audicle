@@ -25,7 +25,6 @@ from app.config import RUNTIME_SETTING_BOUNDS, Settings, get_settings, parse_ext
 from app.services import (
     chapters,
     feed,
-    feed_auth,
     feed_revision,
     feeds,
     runtime_settings,
@@ -271,7 +270,8 @@ def _effective_feed_key(conn: sqlite3.Connection, settings: Settings) -> str | N
     """The feed key to advertise in ``feed_url``: the active key when auth is on,
     else None so the URL stays keyless."""
 
-    enabled, key = feed_auth.effective_auth(conn, feeds.get_default(conn))
+    default = feeds.get_default(conn)
+    enabled, key = feeds.effective_auth(default, default)
     return key if enabled else None
 
 
