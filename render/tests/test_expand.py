@@ -86,6 +86,18 @@ def test_is_public_url_rejects_private_and_loopback() -> None:
     assert not is_public_url("not a url")
 
 
+def test_is_public_url_rejects_ipv6_transition_prefixes() -> None:
+    for host in (
+        "64:ff9b::a00:1",
+        "64:ff9b::808:808",
+        "64:ff9b:1::a00:1",
+        "2002:a00:1::1",
+        "2001:0:a00:1::1",
+        "::10.0.0.1",
+    ):
+        assert not is_public_url(f"http://[{host}]/x"), host
+
+
 def test_is_public_url_allows_public_literal() -> None:
     # A public literal IP resolves offline (no DNS), so this is deterministic.
     assert is_public_url("https://93.184.216.34/article")

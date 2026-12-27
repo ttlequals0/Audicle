@@ -55,6 +55,7 @@ work lives under `[Unreleased]`.
 
 ### Security
 
+- A hostname whose AAAA record sits in an IPv6 prefix that embeds an IPv4 address (NAT64 `64:ff9b::/96` and `64:ff9b:1::/48`, 6to4 `2002::/16`, Teredo `2001::/32`, and IPv4-compatible `::/96`) now counts as non-public in the SSRF guard and the render sidecar's URL check. Python reports some of these as global, so on a network with a NAT64 gateway a fetch could have reached a private IPv4 host.
 - vite 8.4 in the frontend, which fixes CVE-2026-140097 in the development server. `npm audit` reports no known vulnerabilities.
 - transformers 5.27.1 in `tts-wrapper`, which fixes CVE-2026-145808 in `transformers serve`. Audicle does not run that command.
 - Three orjson advisories in the `render` image (CVE-2026-120506, CVE-2026-111182, CVE-2026-111189) and one Pillow advisory in the backend and `tts-wrapper` (CVE-2026-137940) have no fixed release yet. They are accepted for now. orjson comes in through Camoufox and no Audicle code calls it, and the Pillow issue is in `ImageMath`, which Audicle does not use.
