@@ -4,7 +4,9 @@ import { api } from "../../lib/api";
 import { CULVERT_KEY, useCulvert } from "../../lib/culvert";
 import { useInvalidateFeedData } from "../../lib/feeds";
 import { SETUP_STATE_KEY } from "../../lib/setup";
+import CulvertDisclosure from "../CulvertDisclosure";
 import CulvertStatusText from "../CulvertStatusText";
+import EncryptionHint from "../EncryptionHint";
 import StatusMessage, { useStatusMessage } from "../StatusMessage";
 
 type Choice = "culvert" | "own_address" | "local_only";
@@ -19,7 +21,7 @@ const CHOICES: { id: Choice; label: string; detail: string }[] = [
   { id: "local_only", label: "Local network only", detail: "Only devices on your own network can reach the feed." },
 ];
 
-export default function FeedAccessStep() {
+export default function FeedAccessStep({ cryptoReady }: { cryptoReady: boolean }) {
   const qc = useQueryClient();
   const [choice, setChoice] = useState<Choice | null>(null);
   const status = useStatusMessage();
@@ -40,29 +42,58 @@ export default function FeedAccessStep() {
   });
 
   const savedCulvert = saveM.isSuccess && saveM.variables === "culvert";
-  const culvert = useCulvert({ poll: savedCulvert, enabled: savedCulvert }).data;
+  const culvertQ = useCulvert({ poll: savedCulvert });
+  const culvert = culvertQ.data;
+  // The relay choice is its own confirmation: nothing is sent until Turn on Culvert and continue.
+  const askingCulvert = choice === "culvert" && !culvert?.enabled;
 
   return (
     <fieldset className="space-y-3">
       <legend className="text-sm text-mute mb-2">Choose how podcast apps will reach your feed.</legend>
-      {CHOICES.map((c) => (
-        <label key={c.id} className="card p-3 flex gap-3 items-start cursor-pointer min-h-[44px]">
-          <input
-            type="radio"
-            name="feed-access"
-            className="mt-1"
-            checked={choice === c.id}
-            onChange={() => {
-              setChoice(c.id);
-              status.clear();
-            }}
-          />
-          <span>
-            <span className="block font-semibold">{c.label}</span>
-            <span className="block text-sm text-mute">{c.detail}</span>
-          </span>
-        </label>
-      ))}
+      {CHOICES.map((c) => {
+        const blocked = c.id === "culvert" && !cryptoReady;
+        return (
+          <label key={c.id} className={`card p-3 flex gap-3 items-start min-h-[44px] ${blocked ? "opacity-60" : "cursor-pointer"}`}>
+            <input
+              type="radio"
+              name="feed-access"
+              className="mt-1"
+              checked={choice === c.id}
+              disabled={blocked}
+              onChange={() => {
+                setChoice(c.id);
+                status.clear();
+              }}
+            />
+            <span>
+              <span className="block font-semibold">
+                {c.label}
+                {c.id === "culvert" && <span className="format-badge normal-case ml-2">Beta</span>}
+              </span>
+              <span className="block text-sm text-mute">{c.detail}</span>
+              {blocked && (
+                <span className="block text-sm text-warning">
+                  Needs secret encryption. <EncryptionHint />
+                </span>
+              )}
+            </span>
+          </label>
+        );
+      })}
+      {askingCulvert && (
+        <div className="space-y-3 p-3 border border-line rounded-md" role="group" aria-label="Turn on Culvert">
+          {culvert ? (
+            <CulvertDisclosure
+              official={culvert.server_url === culvert.default_server_url}
+              feedKeysOn={culvert.feed_auth_enabled}
+            />
+          ) : culvertQ.isError ? (
+            <p className="text-sm text-danger" role="alert">Culvert settings could not be loaded.</p>
+          ) : (
+            <p className="text-sm text-mute">Loading...</p>
+          )}
+        </div>
+      )}
       {savedCulvert && culvert?.enabled && (
         <div className="space-y-1" role="status" aria-label="Culvert connection">
           <CulvertStatusText data={culvert} />
@@ -72,10 +103,10 @@ export default function FeedAccessStep() {
         <button
           type="button"
           className="btn-primary"
-          disabled={!choice || saveM.isPending}
+          disabled={!choice || saveM.isPending || (askingCulvert && !culvert)}
           onClick={() => choice && saveM.mutate(choice)}
         >
-          {saveM.isPending ? "Saving..." : "Save choice"}
+          {saveM.isPending ? (askingCulvert ? "Turning on..." : "Saving...") : askingCulvert ? "Turn on Culvert and continue" : "Save choice"}
         </button>
         <StatusMessage msg={status.msg} />
       </div>

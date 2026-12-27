@@ -13,6 +13,8 @@ export interface SetupState {
   token_required: boolean;
   steps: Record<SetupStepId, boolean>;
   is_mac_app: boolean;
+  crypto_ready: boolean;
+  key_source: "env" | "generated" | "none";
 }
 
 export function useSetupState(enabled = true) {

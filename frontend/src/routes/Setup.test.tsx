@@ -35,7 +35,7 @@ let feedAccessError: Error | null = null;
 const feedAccessReady = { password_set: true, steps: { ...allUndone, password: true, ai_provider: true, voice: true, feed: true } };
 
 function setState(over: Record<string, unknown>) {
-  state = { complete: false, password_set: false, token_required: false, is_mac_app: false, steps: allUndone, ...over };
+  state = { complete: false, password_set: false, token_required: false, is_mac_app: false, crypto_ready: true, key_source: "generated", steps: allUndone, ...over };
 }
 
 function renderSetup() {
@@ -57,6 +57,7 @@ const culvertBody = () => ({
   server_url: "https://relay.test",
   default_server_url: "https://relay.test",
   identity_exists: false,
+  crypto_ready: true,
   feed_auth_enabled: false,
   remote_base: null,
   status: { state: culvertOn ? "connected" : "disabled", lastError: null, lastConnectedAt: null },
@@ -160,7 +161,7 @@ describe("Setup", () => {
     renderSetup();
     await screen.findByRole("heading", { name: "Feed access" });
     await user.click(screen.getByRole("radio", { name: /Culvert relay/ }));
-    await user.click(screen.getByRole("button", { name: "Save choice" }));
+    await user.click(screen.getByRole("button", { name: "Turn on Culvert and continue" }));
     await waitFor(() => expect(callsTo("/api/v1/setup/feed-access")).toHaveLength(1));
     const puts = apiMock.mock.calls.filter((c) => c[1]?.method === "PUT").map((c) => [c[0], c[1].body]);
     expect(puts).toEqual([["/api/v1/setup/feed-access", JSON.stringify({ choice: "culvert" })]]);
@@ -174,8 +175,74 @@ describe("Setup", () => {
     renderSetup();
     await screen.findByRole("heading", { name: "Feed access" });
     await user.click(screen.getByRole("radio", { name: /Culvert relay/ }));
-    await user.click(screen.getByRole("button", { name: "Save choice" }));
+    await user.click(screen.getByRole("button", { name: "Turn on Culvert and continue" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("relay server not valid");
+  });
+
+  it("shows the privacy notice before anything is enabled and sends nothing until it is confirmed", async () => {
+    setState(feedAccessReady);
+    const user = userEvent.setup();
+    renderSetup();
+    await screen.findByRole("heading", { name: "Feed access" });
+    expect(screen.queryByText(/becomes public through the Culvert relay/)).not.toBeInTheDocument();
+    await user.click(screen.getByRole("radio", { name: /Culvert relay/ }));
+    expect(await screen.findByText(/becomes public through the Culvert relay/)).toBeInTheDocument();
+    expect(screen.getByText(/The official relay keeps no copy/)).toBeInTheDocument();
+    expect(screen.getByText(/Feed keys will be turned on/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "acceptable use policy" })).toBeInTheDocument();
+    expect(apiMock.mock.calls.filter((c) => c[1]?.method === "PUT")).toHaveLength(0);
+    await user.click(screen.getByRole("button", { name: "Turn on Culvert and continue" }));
+    await waitFor(() => expect(callsTo("/api/v1/setup/feed-access")).toHaveLength(1));
+  });
+
+  it("names another relay's operator in the notice and omits the feed keys line when keys are on", async () => {
+    setState(feedAccessReady);
+    apiMock.mockImplementation((path: string) => {
+      if (path === "/api/v1/culvert")
+        return Promise.resolve({ ...culvertBody(), server_url: "https://other.test", feed_auth_enabled: true });
+      if (path === "/api/v1/setup/state") return Promise.resolve(state);
+      return Promise.resolve({});
+    });
+    const user = userEvent.setup();
+    renderSetup();
+    await screen.findByRole("heading", { name: "Feed access" });
+    await user.click(screen.getByRole("radio", { name: /Culvert relay/ }));
+    expect(await screen.findByText(/run by someone else/)).toBeInTheDocument();
+    expect(screen.queryByText(/Feed keys will be turned on/)).not.toBeInTheDocument();
+  });
+
+  it("needs no confirmation for the local choice", async () => {
+    setState(feedAccessReady);
+    const user = userEvent.setup();
+    renderSetup();
+    await screen.findByRole("heading", { name: "Feed access" });
+    await user.click(screen.getByRole("radio", { name: /Local network only/ }));
+    expect(screen.queryByText(/becomes public through the Culvert relay/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Turn on Culvert and continue" })).not.toBeInTheDocument();
+  });
+
+  it("disables the Culvert choice with the encryption hint when no key is set up", async () => {
+    setState({ ...feedAccessReady, crypto_ready: false, key_source: "none" });
+    const user = userEvent.setup();
+    renderSetup();
+    await screen.findByRole("heading", { name: "Feed access" });
+    const radio = screen.getByRole("radio", { name: /Culvert relay/ });
+    expect(radio).toBeDisabled();
+    expect(screen.getByText(/Needs secret encryption/)).toHaveTextContent("AUDICLE_MASTER_PASSPHRASE");
+    await user.click(radio);
+    expect(screen.queryByText(/becomes public through the Culvert relay/)).not.toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: /Local network only/ })).toBeEnabled();
+  });
+
+  it("shows the server's encryption refusal", async () => {
+    setState(feedAccessReady);
+    feedAccessError = new ApiErrorMock(409, "Secret encryption must be set up before saving the Culvert address.");
+    const user = userEvent.setup();
+    renderSetup();
+    await screen.findByRole("heading", { name: "Feed access" });
+    await user.click(screen.getByRole("radio", { name: /Culvert relay/ }));
+    await user.click(screen.getByRole("button", { name: "Turn on Culvert and continue" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Secret encryption must be set up");
   });
 
   it("puts the feed access choice", async () => {

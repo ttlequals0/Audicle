@@ -51,7 +51,7 @@ function SetupFlow({ state }: { state: SetupState }) {
     ) : index === 3 ? (
       <FeedStep />
     ) : index === 4 ? (
-      <FeedAccessStep />
+      <FeedAccessStep cryptoReady={state.crypto_ready} />
     ) : (
       <FinishStep />
     );
