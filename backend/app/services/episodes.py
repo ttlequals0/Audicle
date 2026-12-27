@@ -59,6 +59,7 @@ class Episode:
     # Set for book-chapter episodes only (finalize); NULL for everything else.
     season_number: int | None = None
     episode_number: int | None = None
+    feed_id: str | None = None
 
 
 # cleaned_text is intentionally NOT in the default select: it's a large text
@@ -70,7 +71,7 @@ _SELECT_COLUMNS = (
     "transcript_vtt, duration_secs, pub_date, created_at, updated_at, summary, "
     "audio_size_bytes, revision, source_type, source_filename, voice_label, "
     "chapters_json, generation_token, audio_generation_token, guid_generation_token, "
-    "season_number, episode_number"
+    "season_number, episode_number, feed_id"
 )
 
 
@@ -100,7 +101,14 @@ def _row_to_episode(row: sqlite3.Row) -> Episode:
         guid_generation_token=row["guid_generation_token"],
         season_number=row["season_number"],
         episode_number=row["episode_number"],
+        feed_id=row["feed_id"],
     )
+
+
+def _bump_feed_of(conn: sqlite3.Connection, episode_id: str) -> None:
+    row = conn.execute("SELECT feed_id FROM episodes WHERE id = ?", (episode_id,)).fetchone()
+    if row is not None and row["feed_id"]:
+        feed_revision.bump(conn, row["feed_id"])
 
 
 def audio_size(ep: Episode) -> int | None:
@@ -181,9 +189,11 @@ def upsert(
             id, job_id, title, author, original_url, audio_path,
             artwork_path, transcript_vtt, duration_secs, summary,
             cleaned_text, audio_size_bytes, source_type, source_filename,
-            voice_label, chapters_json
+            voice_label, chapters_json, feed_id
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                COALESCE((SELECT feed_id FROM jobs WHERE id = ?),
+                         (SELECT id FROM feeds WHERE is_default = 1)))
         ON CONFLICT(id) DO UPDATE SET
             job_id           = excluded.job_id,
             title            = excluded.title,
@@ -221,6 +231,7 @@ def upsert(
                 source_filename,
                 voice_label,
                 chapters_json,
+                job_id,
             ),
         )
         conn.execute(
@@ -245,7 +256,7 @@ def upsert(
             "guid_generation_token = ? WHERE id = ?",
             (token, token, token, id),
         )
-        feed_revision.bump(conn)
+        _bump_feed_of(conn, id)
         conn.execute("COMMIT")
     except Exception:
         conn.execute("ROLLBACK")
@@ -356,7 +367,7 @@ def publish_generation(
         )
         if updated.rowcount != 1:
             raise RuntimeError("episode generation changed")
-        feed_revision.bump(conn)
+        _bump_feed_of(conn, episode_id)
         conn.execute("COMMIT")
     except Exception:
         conn.execute("ROLLBACK")
@@ -409,8 +420,10 @@ def publish_episode_generation(
                     cleaned_text, audio_size_bytes, source_type, source_filename,
                     voice_label, chapters_json, generation_token,
                     audio_generation_token, guid_generation_token,
-                    season_number, episode_number
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    season_number, episode_number, feed_id
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                    COALESCE((SELECT feed_id FROM jobs WHERE id = ?),
+                             (SELECT id FROM feeds WHERE is_default = 1)))""",
                 (
                     id,
                     job_id,
@@ -433,6 +446,7 @@ def publish_episode_generation(
                     token,
                     season_number,
                     episode_number,
+                    job_id,
                 ),
             )
         else:
@@ -503,7 +517,7 @@ def publish_episode_generation(
         )
         if finished.rowcount != 1:
             raise RuntimeError("job is no longer processing")
-        feed_revision.bump(conn)
+        _bump_feed_of(conn, id)
         conn.execute("COMMIT")
     except Exception:
         conn.execute("ROLLBACK")
@@ -527,7 +541,7 @@ def list_published(conn: sqlite3.Connection) -> list[Episode]:
     return [_row_to_episode(row) for row in rows]
 
 
-def list_for_feed(conn: sqlite3.Connection) -> list[Episode]:
+def list_for_feed(conn: sqlite3.Connection, feed_id: str) -> list[Episode]:
     """Return feed rows without materializing transcript and chapter bodies."""
 
     columns = _SELECT_COLUMNS.replace(
@@ -535,8 +549,9 @@ def list_for_feed(conn: sqlite3.Connection) -> list[Episode]:
         "CASE WHEN length(transcript_vtt) > 0 THEN '1' END AS transcript_vtt",
     ).replace("chapters_json", "CASE WHEN length(chapters_json) > 0 THEN '1' END AS chapters_json")
     rows = conn.execute(
-        "SELECT " + columns + " FROM episodes WHERE audio_path IS NOT NULL "
-        "ORDER BY pub_date DESC, created_at DESC"
+        "SELECT " + columns + " FROM episodes WHERE audio_path IS NOT NULL AND feed_id = ? "
+        "ORDER BY pub_date DESC, created_at DESC",
+        (feed_id,),
     ).fetchall()
     return [_row_to_episode(row) for row in rows]
 

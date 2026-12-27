@@ -40,7 +40,10 @@ def _newest_job_sql(scope: str) -> str:
 NEWEST_JOB_SQL = _newest_job_sql(_ONE_BOOK_SCOPE)
 _IN_FLIGHT_SQL = "'staging','queued','processing'"
 _KEYWORDS = ("all", "default", "remaining")
-_BOOK_COLUMNS = "id, source_uri, filename, format, title, author, season_number, has_cover, created_at, voice_id"
+_BOOK_COLUMNS = (
+    "id, source_uri, filename, format, title, author, season_number, has_cover, "
+    "created_at, voice_id, feed_id"
+)
 _CHAPTER_COLUMNS = (
     "book_id, idx, title, locator, word_count, char_count, default_selected, "
     "selectable, requested, episode_id, completed_at"
@@ -59,6 +62,7 @@ class Book:
     has_cover: bool
     created_at: str
     voice_id: str | None
+    feed_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -100,6 +104,7 @@ def _row_to_book(row: sqlite3.Row) -> Book:
         has_cover=bool(row["has_cover"]),
         created_at=row["created_at"],
         voice_id=row["voice_id"],
+        feed_id=row["feed_id"],
     )
 
 
@@ -161,7 +166,8 @@ def create_book(
         settings_store.set_without_commit(conn, SEASON_HIGH_WATER_KEY, str(season))
         conn.execute(
             "INSERT INTO books (id, source_uri, filename, format, title, author, "
-            "season_number, has_cover) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            "season_number, has_cover, feed_id) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, (SELECT id FROM feeds WHERE is_default = 1))",
             (
                 book_id,
                 source_uri,
@@ -205,7 +211,14 @@ def create_book(
                 "WHERE book_id = ? AND episode_id IN (SELECT id FROM episodes)",
                 (book_id,),
             )
-            feed_revision.bump(conn)
+            # The book's feed plus whichever feeds the adopted episodes already sit in.
+            for feed_row in conn.execute(
+                "SELECT feed_id FROM books WHERE id = ? AND feed_id IS NOT NULL "
+                "UNION SELECT feed_id FROM episodes WHERE feed_id IS NOT NULL AND id IN "
+                "(SELECT episode_id FROM book_chapters WHERE book_id = ?)",
+                (book_id, book_id),
+            ).fetchall():
+                feed_revision.bump(conn, feed_row["feed_id"])
         conn.execute("COMMIT")
     except Exception:
         with suppress(sqlite3.OperationalError):

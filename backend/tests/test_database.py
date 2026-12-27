@@ -44,6 +44,7 @@ def test_run_migrations_creates_tables(tmp_path: Path) -> None:
         "031_books",
         "032_job_recovery_count",
         "033_short_chapters_selectable",
+        "034_feeds",
     ]
 
     conn = database.connect(database.db_path(tmp_path))
@@ -93,6 +94,7 @@ def test_second_run_is_a_noop(tmp_path: Path) -> None:
         "031_books",
         "032_job_recovery_count",
         "033_short_chapters_selectable",
+        "034_feeds",
     ]
     assert second == []
 
@@ -622,6 +624,7 @@ def test_m031_is_additive(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> No
         "031_books",
         "032_job_recovery_count",
         "033_short_chapters_selectable",
+        "034_feeds",
     ]
     conn = database.connect(database.db_path(tmp_path))
     try:
@@ -629,6 +632,7 @@ def test_m031_is_additive(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> No
         after_ep = dict(conn.execute("SELECT * FROM episodes").fetchone())
         assert after_ep.pop("season_number") is None
         assert after_ep.pop("episode_number") is None
+        assert after_ep.pop("feed_id")
         assert after_ep == before_ep
         index = conn.execute(
             "SELECT 1 FROM sqlite_master WHERE type='index' AND name='idx_jobs_episode_id'"
@@ -676,11 +680,13 @@ def test_migration_032_adds_recovery_count_and_keeps_rows(
     assert database.run_migrations(tmp_path) == [
         "032_job_recovery_count",
         "033_short_chapters_selectable",
+        "034_feeds",
     ]
     conn = database.connect(database.db_path(tmp_path))
     try:
         after = dict(conn.execute("SELECT * FROM jobs").fetchone())
         assert after.pop("recovery_count") == 0
+        assert after.pop("feed_id")
         assert after == before
     finally:
         conn.close()

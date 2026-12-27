@@ -1,0 +1,365 @@
+"""Multiple feeds: storage, inheritance and the per-feed ``Settings`` view.
+
+The default feed owns every field. Any other feed stores NULL for a field it
+inherits and a value for one it overrides. ``as_settings`` folds a feed's
+effective values into a ``Settings`` copy, so rendering, fingerprints and the
+feed-key guard read ``FEED_*``/``RETENTION_DAYS`` exactly as they did when the
+install had one feed.
+
+Functions here do not commit: callers own the transaction (the connection is in
+autocommit mode, so a lone statement is atomic).
+"""
+
+from __future__ import annotations
+
+import secrets
+import sqlite3
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime
+from typing import Any
+
+from app.config import RUNTIME_SETTING_BOUNDS, Settings, get_settings
+from app.services import books, feed_auth, retention, settings_store, slug
+
+# Settings key -> feeds column, for every feed-backed field except the auth key.
+SETTING_FIELDS: dict[str, str] = {
+    "FEED_TITLE": "title",
+    "FEED_DESCRIPTION": "description",
+    "FEED_AUTHOR": "author",
+    "FEED_EMAIL": "email",
+    "FEED_LANGUAGE": "language",
+    "FEED_CATEGORY": "category",
+    "FEED_EXPLICIT": "explicit",
+    "FEED_ARTWORK_URL": "artwork_url",
+    "FEED_AUTH_ENABLED": "auth_enabled",
+    "RETENTION_DAYS": "retention_days",
+}
+AUTH_KEY_SETTING = "FEED_AUTH_KEY"
+_FIELD_SETTINGS = {column: key for key, column in SETTING_FIELDS.items()}
+
+INHERITABLE = (
+    "description",
+    "author",
+    "email",
+    "language",
+    "category",
+    "artwork_url",
+    "explicit",
+    "auth_enabled",
+    "retention_days",
+)
+_BOOL_FIELDS = frozenset({"explicit", "auth_enabled"})
+_TEXT_FIELDS = frozenset({"description", "author", "email", "language", "category", "artwork_url"})
+
+_COLUMNS = (
+    "id, is_default, title, slug, description, author, email, language, category, "
+    "artwork_url, explicit, auth_enabled, auth_key, retention_days, podcast_guid, "
+    "guid_epoch, created_at"
+)
+_IN_FLIGHT = ("staging", "queued", "processing")
+
+
+class SlugConflictError(Exception):
+    def __init__(self, feed_slug: str) -> None:
+        super().__init__(f"another feed already uses the slug {feed_slug!r}")
+        self.slug = feed_slug
+
+
+class InvalidFeedValueError(ValueError):
+    """A feed field value outside what the column accepts."""
+
+
+class DefaultFeedError(Exception):
+    """The default feed cannot be deleted."""
+
+
+class FeedBusyError(Exception):
+    """A feed with queued or processing jobs cannot be deleted."""
+
+
+@dataclass(frozen=True)
+class Feed:
+    """One feeds row, raw: ``None`` in an inheritable field means "inherit"."""
+
+    id: str
+    is_default: bool
+    title: str
+    slug: str
+    description: str | None
+    author: str | None
+    email: str | None
+    language: str | None
+    category: str | None
+    artwork_url: str | None
+    explicit: bool | None
+    auth_enabled: bool | None
+    auth_key: str
+    retention_days: int | None
+    podcast_guid: str
+    guid_epoch: int
+    created_at: str
+
+
+def new_feed_id() -> str:
+    return secrets.token_hex(6)
+
+
+def _optional_bool(value: object) -> bool | None:
+    return None if value is None else bool(value)
+
+
+def _row_to_feed(row: sqlite3.Row) -> Feed:
+    return Feed(
+        id=row["id"],
+        is_default=bool(row["is_default"]),
+        title=row["title"],
+        slug=row["slug"],
+        description=row["description"],
+        author=row["author"],
+        email=row["email"],
+        language=row["language"],
+        category=row["category"],
+        artwork_url=row["artwork_url"],
+        explicit=_optional_bool(row["explicit"]),
+        auth_enabled=_optional_bool(row["auth_enabled"]),
+        auth_key=row["auth_key"],
+        retention_days=row["retention_days"],
+        podcast_guid=row["podcast_guid"],
+        guid_epoch=int(row["guid_epoch"]),
+        created_at=row["created_at"],
+    )
+
+
+def get_default(conn: sqlite3.Connection) -> Feed:
+    row = conn.execute(f"SELECT {_COLUMNS} FROM feeds WHERE is_default = 1").fetchone()
+    if row is None:
+        raise RuntimeError("no default feed; migration 034_feeds has not run")
+    return _row_to_feed(row)
+
+
+def get(conn: sqlite3.Connection, feed_id: str) -> Feed | None:
+    row = conn.execute(f"SELECT {_COLUMNS} FROM feeds WHERE id = ?", (feed_id,)).fetchone()
+    return None if row is None else _row_to_feed(row)
+
+
+def get_by_slug(conn: sqlite3.Connection, feed_slug: str) -> Feed | None:
+    row = conn.execute(f"SELECT {_COLUMNS} FROM feeds WHERE slug = ?", (feed_slug,)).fetchone()
+    return None if row is None else _row_to_feed(row)
+
+
+def get_by_ref(conn: sqlite3.Connection, ref: str) -> Feed | None:
+    return get(conn, ref) or get_by_slug(conn, ref)
+
+
+def for_episode(conn: sqlite3.Connection, episode_id: str) -> Feed:
+    """The feed an episode belongs to; the default feed for an unknown id."""
+
+    row = conn.execute(
+        f"SELECT {_COLUMNS} FROM feeds WHERE id = (SELECT feed_id FROM episodes WHERE id = ?)",
+        (episode_id,),
+    ).fetchone()
+    return get_default(conn) if row is None else _row_to_feed(row)
+
+
+def list_feeds(conn: sqlite3.Connection) -> list[Feed]:
+    rows = conn.execute(
+        f"SELECT {_COLUMNS} FROM feeds ORDER BY is_default DESC, title COLLATE NOCASE, id"
+    ).fetchall()
+    return [_row_to_feed(row) for row in rows]
+
+
+def effective(feed: Feed, default: Feed) -> Feed:
+    """``feed`` with every inherited (NULL) field filled from the default feed."""
+
+    if feed.is_default:
+        return feed
+    return replace(
+        feed,
+        **{
+            field: getattr(default, field)
+            for field in INHERITABLE
+            if getattr(feed, field) is None
+        },
+    )
+
+
+def as_settings(base: Settings, feed: Feed, default: Feed) -> Settings:
+    """``base`` with the feed's effective values as ``FEED_*``/``RETENTION_DAYS``.
+
+    ``FEED_AUTH_KEY`` is the feed's own stored key whether auth is on or off,
+    which is what the fingerprint reads.
+    """
+
+    resolved = effective(feed, default)
+    update: dict[str, Any] = {AUTH_KEY_SETTING: feed.auth_key}
+    for key, column in SETTING_FIELDS.items():
+        value = getattr(resolved, column)
+        if value is not None:
+            update[key] = value
+    return base.model_copy(update=update)
+
+
+def _validate_slug_free(conn: sqlite3.Connection, feed_slug: str, feed_id: str | None) -> None:
+    row = conn.execute("SELECT id FROM feeds WHERE slug = ?", (feed_slug,)).fetchone()
+    if row is not None and row["id"] != feed_id:
+        raise SlugConflictError(feed_slug)
+
+
+def _clean_title(title: object) -> str:
+    if not isinstance(title, str) or not title.strip():
+        raise InvalidFeedValueError("title must not be empty")
+    return title.strip()
+
+
+def _clean_field(field: str, value: object) -> object:
+    if value is None:
+        return None
+    if field in _BOOL_FIELDS:
+        return int(bool(value))
+    if field in _TEXT_FIELDS:
+        if not isinstance(value, str):
+            raise InvalidFeedValueError(f"{field} must be a string")
+        return value
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise InvalidFeedValueError("retention_days must be an integer")
+    bounds = RUNTIME_SETTING_BOUNDS.get("RETENTION_DAYS", {})
+    low, high = bounds.get("ge", 0), bounds.get("le", 100_000)
+    if not low <= value <= high:
+        raise InvalidFeedValueError(f"retention_days must be between {int(low)} and {int(high)}")
+    return value
+
+
+def create(conn: sqlite3.Connection, settings: Settings, *, title: str, **fields: Any) -> Feed:
+    unknown = set(fields) - set(INHERITABLE)
+    if unknown:
+        raise InvalidFeedValueError(f"unknown feed fields: {sorted(unknown)}")
+    clean_title = _clean_title(title)
+    feed_slug = slug.feed_slug(clean_title)
+    _validate_slug_free(conn, feed_slug, None)
+    feed_id = new_feed_id()
+    values = {field: _clean_field(field, fields.get(field)) for field in INHERITABLE}
+    columns = ["id", "is_default", "title", "slug", *INHERITABLE]
+    row_values = [feed_id, 0, clean_title, feed_slug, *values.values()]
+    now = datetime.now(UTC).isoformat(timespec="microseconds")
+    columns += ["auth_key", "podcast_guid", "modified_at", "created_at"]
+    row_values += [
+        feed_auth.generate_key(),
+        settings_store.derive_podcast_guid(settings.BASE_URL, f"feed:{feed_id}"),
+        now,
+        now,
+    ]
+    try:
+        conn.execute(
+            f"INSERT INTO feeds ({', '.join(columns)}) "
+            f"VALUES ({', '.join('?' for _ in columns)})",
+            row_values,
+        )
+    except sqlite3.IntegrityError as exc:
+        raise SlugConflictError(feed_slug) from exc
+    created = get(conn, feed_id)
+    if created is None:
+        raise RuntimeError(f"feed {feed_id} missing after insert")
+    return created
+
+
+def update(conn: sqlite3.Connection, feed_id: str, changes: dict[str, Any]) -> Feed:
+    """Apply ``changes``; ``None`` returns a field to inherit (on the default feed,
+    to the environment default, since that feed has nothing to inherit from)."""
+
+    feed = get(conn, feed_id)
+    if feed is None:
+        raise LookupError(f"unknown feed {feed_id}")
+    unknown = set(changes) - {"title", *INHERITABLE}
+    if unknown:
+        raise InvalidFeedValueError(f"unknown feed fields: {sorted(unknown)}")
+    assignments: dict[str, object] = {}
+    for field, value in changes.items():
+        if field == "title":
+            if value is None and feed.is_default:
+                value = get_settings().FEED_TITLE or slug.DEFAULT_FEED_TITLE
+            assignments["title"] = _clean_title(value)
+            assignments["slug"] = slug.feed_slug(assignments["title"])
+            continue
+        if value is None and feed.is_default:
+            value = getattr(get_settings(), _FIELD_SETTINGS[field])
+        assignments[field] = _clean_field(field, value)
+    if "slug" in assignments:
+        _validate_slug_free(conn, str(assignments["slug"]), feed_id)
+    if assignments:
+        try:
+            conn.execute(
+                f"UPDATE feeds SET {', '.join(f'{column} = ?' for column in assignments)} "
+                "WHERE id = ?",
+                [*assignments.values(), feed_id],
+            )
+        except sqlite3.IntegrityError as exc:
+            raise SlugConflictError(str(assignments.get("slug"))) from exc
+    updated = get(conn, feed_id)
+    if updated is None:
+        raise RuntimeError(f"feed {feed_id} missing after update")
+    return updated
+
+
+def set_auth_key(conn: sqlite3.Connection, feed_id: str, key: str) -> None:
+    conn.execute("UPDATE feeds SET auth_key = ? WHERE id = ?", (key, feed_id))
+
+
+def regenerate_key(conn: sqlite3.Connection, feed_id: str) -> str:
+    key = feed_auth.generate_key()
+    set_auth_key(conn, feed_id, key)
+    return key
+
+
+def rotate_guids(conn: sqlite3.Connection, feed: Feed, base_url: str) -> tuple[str, int]:
+    """Bump the feed's GUID epoch and rotate its channel ``podcast:guid``.
+
+    The default feed keeps the original single-feed formula so its identity
+    history is unchanged; every other feed also salts with its id.
+    """
+
+    epoch = feed.guid_epoch + 1
+    salt = str(epoch) if feed.is_default else f"feed:{feed.id}#{epoch}"
+    guid = settings_store.derive_podcast_guid(base_url, salt)
+    conn.execute(
+        "UPDATE feeds SET podcast_guid = ?, guid_epoch = ? WHERE id = ?", (guid, epoch, feed.id)
+    )
+    return guid, epoch
+
+
+def delete(conn: sqlite3.Connection, settings: Settings, feed_id: str) -> None:
+    """Remove a feed with its episodes, media, books, jobs and host rules.
+
+    Episode purging and book removal open their own write transactions, so the
+    steps are sequential rather than one transaction; the feed row goes last,
+    and a failure part way leaves a feed that can simply be deleted again.
+    """
+
+    feed = get(conn, feed_id)
+    if feed is None:
+        raise LookupError(f"unknown feed {feed_id}")
+    if feed.is_default:
+        raise DefaultFeedError("the default feed cannot be deleted")
+    placeholders = ",".join("?" for _ in _IN_FLIGHT)
+    busy = conn.execute(
+        f"SELECT 1 FROM jobs WHERE feed_id = ? AND status IN ({placeholders}) LIMIT 1",
+        (feed_id, *_IN_FLIGHT),
+    ).fetchone()
+    if busy is not None:
+        raise FeedBusyError("the feed has queued or processing jobs")
+    retention.purge_older_than(settings, 0, feed_id=feed_id)
+    for row in conn.execute("SELECT id FROM books WHERE feed_id = ?", (feed_id,)).fetchall():
+        books.delete_book(conn, settings, row["id"])
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        conn.execute(
+            "DELETE FROM jobs WHERE feed_id = ? "
+            "AND id NOT IN (SELECT job_id FROM episodes WHERE job_id IS NOT NULL)",
+            (feed_id,),
+        )
+        conn.execute("DELETE FROM feed_host_rules WHERE feed_id = ?", (feed_id,))
+        conn.execute("DELETE FROM feeds WHERE id = ?", (feed_id,))
+        conn.execute("COMMIT")
+    except Exception:
+        if conn.in_transaction:
+            conn.execute("ROLLBACK")
+        raise

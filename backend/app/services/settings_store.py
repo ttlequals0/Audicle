@@ -1,8 +1,8 @@
 """Key/value settings store backed by the SQLite ``settings`` table.
 
-Used for ``podcast:guid`` (stable feed identifier per the
-Podcasting 2.0 spec). Subsequent phases will pile on runtime knobs
-(retention overrides, auth tunables, etc).
+Holds operator-editable prompts, the admin password hash and the session
+secret. Also derives the ``podcast:guid`` (stable feed identifier per the
+Podcasting 2.0 spec); the per-feed value itself lives on the ``feeds`` row.
 """
 
 from __future__ import annotations
@@ -20,12 +20,6 @@ from urllib.parse import urlsplit
 # tool computes for the same feed URL, defeating the spec's cross-aggregator
 # deduplication.
 _PODCAST_GUID_NAMESPACE = uuid.UUID("ead4c236-bf58-58c6-a2c6-a6b28d128cb6")
-PODCAST_GUID_KEY = "podcast_guid"
-# Monotonic counter bumped by the force-recreate endpoint. When > 0 it is
-# appended to every episode <guid> in the feed so podcast apps treat the
-# episodes as new and re-download them; the channel podcast:guid is rotated
-# in lockstep. Absent/0 means the original (unsalted) guids.
-FEED_GUID_EPOCH_KEY = "feed_guid_epoch"
 
 # Auth (MinusPod pattern): the admin password bcrypt hash and the session
 # signing secret live in the settings table, set/auto-generated at runtime
@@ -70,57 +64,12 @@ def set_(conn: sqlite3.Connection, key: str, value: str) -> None:
     conn.commit()
 
 
-def get_or_init_podcast_guid(conn: sqlite3.Connection, base_url: str) -> str:
-    """Return the stable ``podcast:guid``, initializing on first call.
+def derive_podcast_guid(base_url: str, salt: str | None = None) -> str:
+    """Spec-shaped UUIDv5 ``podcast:guid`` for ``base_url``, optionally salted so
+    each feed (and each recreate epoch) gets a distinct identity."""
 
-    First call derives a UUIDv5 from ``BASE_URL`` and persists it; subsequent
-    calls return the persisted value verbatim. Per the Podcasting 2.0 spec
-    the GUID must remain stable even if the feed URL or hosting provider
-    changes, so storing it (rather than recomputing every render) is the
-    correct shape.
-    """
-
-    existing = get(conn, PODCAST_GUID_KEY)
-    if existing:
-        return existing
-    fresh = str(uuid.uuid5(_PODCAST_GUID_NAMESPACE, _canonical_feed_url(base_url)))
-    set_(conn, PODCAST_GUID_KEY, fresh)
-    return fresh
-
-
-def get_feed_guid_epoch(conn: sqlite3.Connection) -> int:
-    """Current feed-guid epoch (0 when never rotated or unparseable)."""
-
-    raw = get(conn, FEED_GUID_EPOCH_KEY)
-    if raw is None:
-        return 0
-    try:
-        return int(raw)
-    except ValueError:
-        return 0
-
-
-def rotate_feed_guids(
-    conn: sqlite3.Connection, base_url: str, *, commit: bool = True
-) -> tuple[str, int]:
-    """Force a new feed identity: bump the epoch and rotate the channel guid.
-
-    The new channel ``podcast:guid`` stays a spec-shaped UUIDv5 (same namespace
-    and canonical feed URL) but is salted with the new epoch so it differs from
-    the prior value -- a plain re-derivation would reproduce the identical guid.
-    Returns ``(new_podcast_guid, new_epoch)``.
-    """
-
-    new_epoch = get_feed_guid_epoch(conn) + 1
-    salted = f"{_canonical_feed_url(base_url)}#{new_epoch}"
-    new_guid = str(uuid.uuid5(_PODCAST_GUID_NAMESPACE, salted))
-    if commit:
-        set_(conn, PODCAST_GUID_KEY, new_guid)
-        set_(conn, FEED_GUID_EPOCH_KEY, str(new_epoch))
-    else:
-        set_without_commit(conn, PODCAST_GUID_KEY, new_guid)
-        set_without_commit(conn, FEED_GUID_EPOCH_KEY, str(new_epoch))
-    return new_guid, new_epoch
+    canonical = _canonical_feed_url(base_url)
+    return str(uuid.uuid5(_PODCAST_GUID_NAMESPACE, f"{canonical}#{salt}" if salt else canonical))
 
 
 def set_without_commit(conn: sqlite3.Connection, key: str, value: str) -> None:

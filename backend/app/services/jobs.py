@@ -185,8 +185,8 @@ def create_job(
         replaced = has_episode and reprocess
 
         conn.execute(
-            "INSERT INTO jobs (id, url, episode_id, status, reprocess, voice_id) "
-            "VALUES (?, ?, ?, ?, ?, ?)",
+            "INSERT INTO jobs (id, url, episode_id, status, reprocess, voice_id, feed_id) "
+            "VALUES (?, ?, ?, ?, ?, ?, (SELECT id FROM feeds WHERE is_default = 1))",
             (job_id, url, episode_id, "staging" if staging else "queued", int(reprocess), voice_id),
         )
         conn.execute("COMMIT")

@@ -848,6 +848,109 @@ def _m033_short_chapters_selectable(conn: sqlite3.Connection) -> None:
     conn.execute("UPDATE book_chapters SET selectable = 1 WHERE selectable = 0 AND char_count > 0")
 
 
+def _m034_feeds(conn: sqlite3.Connection) -> None:
+    """Multiple feeds: move the single feed's settings, guid, epoch and revision
+    state into a ``feeds`` default row, and tag every episode, job and book with it."""
+
+    from app.config import get_settings
+    from app.services import feeds, runtime_settings, settings_store, slug
+
+    conn.execute(
+        "CREATE TABLE feeds ("
+        "id TEXT PRIMARY KEY, "
+        "is_default INTEGER NOT NULL DEFAULT 0, "
+        "title TEXT NOT NULL, "
+        "slug TEXT NOT NULL UNIQUE, "
+        "description TEXT, author TEXT, email TEXT, language TEXT, "
+        "category TEXT, artwork_url TEXT, "
+        "explicit INTEGER, auth_enabled INTEGER, "
+        "auth_key TEXT NOT NULL, "
+        "retention_days INTEGER, "
+        "podcast_guid TEXT NOT NULL, "
+        "guid_epoch INTEGER NOT NULL DEFAULT 0, "
+        "revision INTEGER NOT NULL DEFAULT 0, "
+        "modified_at TEXT NOT NULL, "
+        "settings_fingerprint TEXT NOT NULL DEFAULT '', "
+        "ims_ambiguous INTEGER NOT NULL DEFAULT 0, "
+        "created_at TEXT NOT NULL)"
+    )
+    conn.execute("CREATE UNIQUE INDEX feeds_one_default ON feeds(is_default) WHERE is_default = 1")
+    conn.execute(
+        "CREATE TABLE feed_host_rules ("
+        "host TEXT PRIMARY KEY, "
+        "feed_id TEXT NOT NULL REFERENCES feeds(id) ON DELETE CASCADE)"
+    )
+
+    # Raw rows, not the bridged runtime_settings.get_all: the feeds table is still empty.
+    stored = {
+        row["key"]: row["value"]
+        for row in conn.execute("SELECT key, value FROM runtime_settings")
+        if row["key"] in runtime_settings.ALLOWED_KEYS
+    }
+    effective = runtime_settings.validated_overlay(get_settings(), stored)
+
+    def _setting(key: str) -> str | None:
+        row = conn.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
+        return None if row is None else row["value"]
+
+    guid = _setting("podcast_guid") or settings_store.derive_podcast_guid(effective.BASE_URL)
+    try:
+        epoch = int(_setting("feed_guid_epoch") or 0)
+    except ValueError:
+        epoch = 0
+    state = conn.execute(
+        "SELECT revision, modified_at, settings_fingerprint, ims_ambiguous "
+        "FROM feed_state WHERE id = 1"
+    ).fetchone()
+    now = datetime.now(tz=UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    feed_id = feeds.new_feed_id()
+    conn.execute(
+        "INSERT INTO feeds (id, is_default, title, slug, description, author, email, language, "
+        "category, artwork_url, explicit, auth_enabled, auth_key, retention_days, podcast_guid, "
+        "guid_epoch, revision, modified_at, settings_fingerprint, ims_ambiguous, created_at) "
+        "VALUES (?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (
+            feed_id,
+            effective.FEED_TITLE,
+            slug.feed_slug(effective.FEED_TITLE),
+            effective.FEED_DESCRIPTION,
+            effective.FEED_AUTHOR,
+            effective.FEED_EMAIL,
+            effective.FEED_LANGUAGE,
+            effective.FEED_CATEGORY,
+            effective.FEED_ARTWORK_URL,
+            int(effective.FEED_EXPLICIT),
+            int(effective.FEED_AUTH_ENABLED),
+            effective.FEED_AUTH_KEY or "",
+            effective.RETENTION_DAYS,
+            guid,
+            epoch,
+            state["revision"],
+            state["modified_at"],
+            state["settings_fingerprint"],
+            state["ims_ambiguous"],
+            now,
+        ),
+    )
+
+    for table in ("episodes", "jobs", "books"):
+        columns = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
+        if "feed_id" not in columns:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN feed_id TEXT")
+        conn.execute(f"UPDATE {table} SET feed_id = ?", (feed_id,))
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_episodes_feed_pub ON episodes(feed_id, pub_date DESC)"
+    )
+
+    placeholders = ",".join("?" for _ in runtime_settings.FEED_BACKED_KEYS)
+    conn.execute(
+        f"DELETE FROM runtime_settings WHERE key IN ({placeholders})",
+        tuple(runtime_settings.FEED_BACKED_KEYS),
+    )
+    conn.execute("DELETE FROM settings WHERE key IN ('podcast_guid', 'feed_guid_epoch')")
+    conn.execute("DROP TABLE feed_state")
+
+
 MIGRATIONS: list[tuple[str, Migration]] = [
     ("001_initial_schema", _m001_initial_schema),
     ("002_settings_kv", _m002_settings_kv),
@@ -882,6 +985,7 @@ MIGRATIONS: list[tuple[str, Migration]] = [
     ("031_books", _m031_books),
     ("032_job_recovery_count", _m032_job_recovery_count),
     ("033_short_chapters_selectable", _m033_short_chapters_selectable),
+    ("034_feeds", _m034_feeds),
 ]
 
 
