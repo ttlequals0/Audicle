@@ -21,6 +21,7 @@ from typing import Any, Union, get_args, get_origin
 
 from app.config import Settings
 from app.core import database
+from app.services import feeds
 
 # Operator-tunable subset. Any field not in this set returns 400 on PUT and
 # is invisible on GET; cosmetic/runtime tuning lives here, secrets and
@@ -296,15 +297,54 @@ MASKED_KEYS: frozenset[str] = frozenset(
 # the secret with the mask.
 MASK_SENTINEL = "********"
 
+# Keys that live on the default feed's row, not in runtime_settings. get_all reads
+# them from there and every writer below routes them there, so code that overlays
+# Settings keeps seeing "the feed" through these names.
+FEED_BACKED_KEYS: frozenset[str] = frozenset({*feeds.SETTING_FIELDS, feeds.AUTH_KEY_SETTING})
+
 
 def get_all(conn: sqlite3.Connection) -> dict[str, str]:
     rows = conn.execute("SELECT key, value FROM runtime_settings").fetchall()
-    return {row["key"]: row["value"] for row in rows if row["key"] in ALLOWED_KEYS}
+    stored = {row["key"]: row["value"] for row in rows if row["key"] in ALLOWED_KEYS}
+    default = feeds.get_default(conn)
+    for key, column in feeds.SETTING_FIELDS.items():
+        value = getattr(default, column)
+        if value is not None:
+            stored[key] = _serialize(value)
+    stored[feeds.AUTH_KEY_SETTING] = default.auth_key
+    return stored
+
+
+def _field_value(key: str, value: Any) -> Any:
+    """Coerce a raw settings value to the type the feed column takes."""
+
+    field = Settings.model_fields[key]
+    return _coerce_for_field(_serialize(value), field.annotation)
+
+
+def _write_feed_values(conn: sqlite3.Connection, updates: dict[str, Any | None]) -> None:
+    """Apply feed-backed settings to the default feed; ``None`` resets to the
+    environment default. Does not commit."""
+
+    default = feeds.get_default(conn)
+    changes: dict[str, Any] = {}
+    for key, value in updates.items():
+        if key == feeds.AUTH_KEY_SETTING:
+            feeds.set_auth_key(conn, default.id, "" if value is None else str(value))
+        else:
+            column = feeds.SETTING_FIELDS[key]
+            changes[column] = None if value is None else _field_value(key, value)
+    if changes:
+        feeds.update(conn, default.id, changes)
 
 
 def set_value(conn: sqlite3.Connection, key: str, value: Any) -> None:
     if key not in ALLOWED_KEYS:
         raise KeyError(f"{key} is not an operator-tunable setting")
+    if key in FEED_BACKED_KEYS:
+        _write_feed_values(conn, {key: value})
+        conn.commit()
+        return
     serialized = _serialize(value)
     conn.execute(
         """
@@ -330,7 +370,12 @@ def apply(
     if manage_transaction:
         conn.execute("BEGIN IMMEDIATE")
     try:
+        feed_updates = {key: value for key, value in updates.items() if key in FEED_BACKED_KEYS}
+        if feed_updates:
+            _write_feed_values(conn, feed_updates)
         for key, value in updates.items():
+            if key in FEED_BACKED_KEYS:
+                continue
             if value is None:
                 conn.execute("DELETE FROM runtime_settings WHERE key = ?", (key,))
             else:
@@ -360,6 +405,15 @@ def set_if_absent(conn: sqlite3.Connection, key: str, value: Any) -> str:
 
     if key not in ALLOWED_KEYS:
         raise KeyError(f"{key} is not an operator-tunable setting")
+    if key in FEED_BACKED_KEYS:
+        # Only the feed key can be absent (empty); every other feed field always has a value.
+        if key == feeds.AUTH_KEY_SETTING:
+            conn.execute(
+                "UPDATE feeds SET auth_key = ? WHERE is_default = 1 AND auth_key = ''",
+                (_serialize(value),),
+            )
+            conn.commit()
+        return get_all(conn)[key]
     conn.execute(
         """
         INSERT OR IGNORE INTO runtime_settings (key, value, updated_at)
@@ -373,7 +427,10 @@ def set_if_absent(conn: sqlite3.Connection, key: str, value: Any) -> str:
 
 
 def delete(conn: sqlite3.Connection, key: str) -> None:
-    conn.execute("DELETE FROM runtime_settings WHERE key = ?", (key,))
+    if key in FEED_BACKED_KEYS:
+        _write_feed_values(conn, {key: None})
+    else:
+        conn.execute("DELETE FROM runtime_settings WHERE key = ?", (key,))
     conn.commit()
 
 
