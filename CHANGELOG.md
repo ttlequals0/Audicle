@@ -8,9 +8,9 @@ work lives under `[Unreleased]`.
 
 ### Added
 
-- Multiple feeds (#275). Settings > Publishing > Feeds creates extra feeds, each with its own title and URL, artwork and other metadata, key, retention and `podcast:guid`. A field left unset follows the default feed. Choose a feed when you submit, upload or queue book chapters, or add feed rules that send a source host to a feed. A rule for `example.com` also matches its subdomains, the longest host wins, and rules apply to new submissions only. The Feed page lists every feed with a copy button and a QR code and filters episodes by feed. It can also move an episode, or a whole book, to another feed. The GUID does not change. Deleting a feed deletes its episodes and is refused while it has jobs in flight. The new routes are `/feeds`, `/feeds/{id}`, `/feeds/{id}/recreate`, `/feeds/{id}/auth`, `/feeds/{id}/auth/regenerate`, `/feed-rules` and `PATCH /episodes/{id}`. `POST /submit`, `POST /upload` and the book routes take an optional `feed`, responses carry the feed, and `GET /episodes` takes a `feed` filter.
+- Multiple feeds (#275). Settings > Publishing > Feeds creates extra feeds, each with its own title and URL, artwork and other metadata, key, retention and `podcast:guid`. A field left unset follows the default feed. Choose a feed when you submit, upload or queue book chapters, or add feed rules that send a source host to a feed. A rule for `example.com` also matches its subdomains, the longest host wins, and rules apply to new submissions only. The Feed page lists every feed with a copy button and a QR code and filters episodes by feed. It can also move an episode, or a whole book, to another feed. The GUID does not change. Deleting a feed deletes its episodes and is refused while it has jobs in flight. The new routes are `/feeds`, `/feeds/{id}`, `/feeds/{id}/recreate`, `/feeds/{id}/auth`, `/feeds/{id}/auth/regenerate`, `/feed-rules` and `PATCH /episodes/{id}`. `POST /submit`, `POST /upload` and the book routes take an optional `feed`, responses carry the feed, and `GET /episodes` takes a `feed` filter and returns `book_id` for book-chapter episodes.
 - Webhook payloads carry `feed_id`, `feed_slug` and `feed_title`.
-- The iOS shortcut can send a feed. The build script has a third text action for the feed slug; leave it blank to let the server choose. `verify-audicle-api.sh` also checks `GET /feeds` and a submit with `feed`. `Audicle.shortcut` in the repository has to be rebuilt on macOS to pick this up.
+- The iOS shortcut can send a feed. The build script has a third text action for the feed slug; leave it blank to let the server choose. `verify-audicle-api.sh` also checks `GET /feeds` and a submit with `feed`. `Audicle.shortcut` in the repository has to be rebuilt on macOS (run the build script there) to get the optional feed field.
 
 ### Changed
 
@@ -20,8 +20,8 @@ work lives under `[Unreleased]`.
 - The daily retention sweep runs once per feed with that feed's retention days. A feed with no value of its own uses the default feed's.
 - Every feed has its own key, so one feed's key no longer opens another feed's URLs.
 - Book season numbers still come from one counter shared by all feeds, so a feed can show gaps in its season numbers.
-- Renaming a feed changes its URL. The old URL returns 404, and the feed's `podcast:guid` and episode GUIDs rotate, as before for the single feed.
-- Naming a feed for a URL that already has an episode, or a job in progress, in another feed returns 409. The body names that feed and points to `PATCH /episodes/{id}` to move it. A submit with no feed joins the existing episode's feed.
+- Renaming a feed changes its URL when the new title gives a different slug. The old URL returns 404, and the feed's `podcast:guid` and episode GUIDs rotate (the GUID epoch is bumped), as before for the single feed. Subscribers of the old URL have to subscribe again.
+- A submit that names a different feed than the one already holding the URL (as an episode or a job in progress) is refused with 409. The body names the owning feed and points to `PATCH /episodes/{id}` to move it. A submit with no feed for an existing URL reprocesses it in its current feed.
 
 ## [0.64.6] - 2026-12-12
 
@@ -109,7 +109,7 @@ work lives under `[Unreleased]`.
 
 ### Fixed
 
-- The iOS shortcut showed "Submit failed: " with no reason, because it read a `detail` field and the API returns `error`. The build script now reads `error`. `Audicle.shortcut` in the repository has to be rebuilt on macOS to pick this up.
+- The iOS shortcut showed "Submit failed: " with no reason, because it read a `detail` field and the API returns `error`. The build script now reads `error`. `Audicle.shortcut` in the repository has to be rebuilt on macOS (run the build script there) to get the optional feed field.
 - Dependabot pull requests for `tts-wrapper` failed with a lockfile mismatch. The `resemble-perth` metadata override now declares the Python range the lockfile records.
 - Dependabot no longer proposes the Python 3.15 base image. onnxruntime and lxml have no 3.15 wheels yet.
 - Dependency review failed on torch 2.15.0. Its license expression has `Apache-2.0 WITH LLVM-exception` and `Zlib` terms that the check cannot match against the allowed list. torch is now exempted by package.
