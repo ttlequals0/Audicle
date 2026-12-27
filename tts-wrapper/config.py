@@ -11,8 +11,13 @@ from its operator-tunable runtime settings.
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass
 from pathlib import Path
+
+_DEVICE_RE = re.compile(r"cuda(:\d+)?|cpu|mps")
+# faster-whisper (ctranslate2) has no MPS backend.
+_WHISPER_DEVICE_RE = re.compile(r"cuda(:\d+)?|cpu")
 
 NUM_SLOTS = 5  # reference-voice slots; matches the backend's voices.NUM_SLOTS
 
@@ -46,7 +51,7 @@ def _str_env(name: str, default: str) -> str:
 
 @dataclass(frozen=True)
 class Config:
-    device: str  # cuda | cpu
+    device: str  # cuda | cuda:N | cpu | mps
     language: str
     reference_path: str  # absolute path inside the container
     data_dir: str  # writes WAVs under {data_dir}/media
@@ -89,6 +94,10 @@ class Config:
     vram_limit_percent: int = 90
 
     def __post_init__(self) -> None:
+        if not _DEVICE_RE.fullmatch(self.device):
+            raise ValueError(f"TTS_DEVICE must be cuda, cuda:N, cpu or mps, got {self.device!r}")
+        if not _WHISPER_DEVICE_RE.fullmatch(self.whisper_device):
+            raise ValueError(f"WHISPER_DEVICE must be cuda, cuda:N or cpu, got {self.whisper_device!r}")
         if self.request_timeout_seconds <= 0:
             raise ValueError("TTS_REQUEST_TIMEOUT_SECONDS must be positive")
         if self.memory_soft_limit_mb < 0 or self.memory_hard_limit_mb < 0:
@@ -108,11 +117,12 @@ class Config:
 
     @classmethod
     def from_env(cls) -> Config:
-        # ASR device defaults to the TTS device; compute_type then follows it
+        # ASR device defaults to the TTS device family (cpu on mps); compute_type then follows it
         # (float16 on GPU, int8 on CPU). Resolve once so the two can't drift.
-        whisper_device = _str_env("WHISPER_DEVICE", _str_env("TTS_DEVICE", "cuda"))
+        device = _str_env("TTS_DEVICE", "cuda")
+        whisper_device = _str_env("WHISPER_DEVICE", "cpu" if device == "mps" else device)
         return cls(
-            device=os.environ.get("TTS_DEVICE", "cuda"),
+            device=device,
             language=os.environ.get("TTS_LANGUAGE", "en"),
             reference_path=os.environ.get("TTS_REFERENCE_PATH", "/app/reference/voice.wav"),
             data_dir=os.environ.get("DATA_DIR", "/data"),

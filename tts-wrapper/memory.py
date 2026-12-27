@@ -67,6 +67,22 @@ def _malloc_trim() -> bool:
         return False
 
 
+def mps_available(torch_module: object) -> bool:
+    """True when this torch build has a usable Apple MPS backend."""
+
+    mps = getattr(getattr(torch_module, "backends", None), "mps", None)
+    return bool(mps is not None and mps.is_available())
+
+
+def empty_device_cache(torch_module: object) -> None:
+    """Release cached allocator blocks on whichever GPU backend is in use."""
+
+    if torch_module.cuda.is_available():  # type: ignore[attr-defined]
+        torch_module.cuda.empty_cache()  # type: ignore[attr-defined]
+    if mps_available(torch_module):
+        torch_module.mps.empty_cache()  # type: ignore[attr-defined]
+
+
 def rss_mb() -> int:
     """Resident set size in MB, or 0 where /proc is unavailable.
 

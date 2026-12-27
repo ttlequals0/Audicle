@@ -257,14 +257,14 @@ Use the TTS wrapper controls in Settings or `PUT /api/v1/settings/sidecars`. The
 
 | Variable | Default | What it does |
 |---|---|---|
-| `TTS_DEVICE` | `cuda` | `cuda` or `cpu` |
+| `TTS_DEVICE` | `cuda` | `cuda`, `cuda:N`, `cpu` or `mps`. Anything else stops startup with an error |
 | `TTS_IDLE_UNLOAD_SECONDS` | `300` | Unload idle GPU models after this many seconds; `0` disables unloading |
 | `TTS_LANGUAGE` | `en` | Default narration language |
 | `TTS_REFERENCE_PATH` | `/app/reference/voice.wav` | Anchor for the voice slots directory |
 | `TTS_SAMPLE_RATE` | `24000` | Provisional; the model's own rate replaces it at load |
 | `TTS_REQUEST_TIMEOUT_SECONDS` | `120` | Per-request inference budget |
 | `WHISPER_ENABLED` | `false` | Enable lazy loading of faster-whisper for verification |
-| `WHISPER_DEVICE` | follows `TTS_DEVICE` | Verification device: CPU or CUDA |
+| `WHISPER_DEVICE` | follows `TTS_DEVICE` | Verification device: `cuda`, `cuda:N` or `cpu`. Not `mps`; with `TTS_DEVICE=mps` it follows `cpu` |
 | `WHISPER_COMPUTE_TYPE` | `float16` on CUDA, `int8` on CPU | Verification model compute type |
 | `WHISPER_MODEL` | `base` | faster-whisper model size |
 | `TTS_MEMORY_SOFT_LIMIT_MB` | `8000` | RSS above this runs cleanup after a chunk; 0 disables |

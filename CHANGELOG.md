@@ -15,6 +15,7 @@ work lives under `[Unreleased]`.
 - The wrapper's chunk log and `/health` now report GPU memory: allocated, reserved, used and total, in MB.
 - `REFERENCE_DIR`, `PROMPTS_DIR` and `CORRECTIONS_DIR` set where Audicle keeps voice clips, cleanup prompts and the pronunciation file. They are for installs where the app folder is read-only, such as the Mac app. Empty keeps today's folders, so Docker installs need no change.
 - `APP_BIND_HOST`, `TTS_BIND_HOST` and `RENDER_BIND_HOST` make the app, the TTS wrapper and the render sidecar listen on one IPv4 or IPv6 address, such as `127.0.0.1`. A value that is not an IP address stops startup with an error. Empty keeps listening on every interface, so Docker installs need no change.
+- `TTS_DEVICE=mps` runs the TTS wrapper on Apple GPUs. `TTS_DEVICE` and `WHISPER_DEVICE` are now checked at startup, so a value other than `cuda`, `cuda:N`, `cpu` (and `mps` for `TTS_DEVICE`) stops the wrapper with a clear error instead of failing at model load. An MPS out-of-memory error is handled like a CUDA one. Docker installs need no change.
 
 ### Changed
 
