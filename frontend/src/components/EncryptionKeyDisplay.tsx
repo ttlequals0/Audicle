@@ -14,7 +14,7 @@ export default function EncryptionKeyDisplay({ keyText, fieldRef }: { keyText: s
           aria-readonly="true"
           aria-label="Encryption key"
           tabIndex={0}
-          className="field flex-1 min-w-0 font-mono text-xs break-all select-all"
+          className="field flex items-center min-h-11 flex-1 min-w-0 font-mono text-xs break-all select-all"
         >
           {keyText}
         </div>

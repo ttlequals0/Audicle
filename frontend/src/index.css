@@ -961,8 +961,12 @@
       grid-template-columns: repeat(3, minmax(0, 1fr));
     }
   }
+  .setup-steps > li {
+    display: flex;
+  }
   .setup-step-btn {
     width: 100%;
+    height: 100%;
     display: inline-flex;
     align-items: center;
     justify-content: flex-start;

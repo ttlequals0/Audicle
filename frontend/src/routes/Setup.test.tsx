@@ -501,7 +501,7 @@ describe("Setup", () => {
       renderSetup();
       await screen.findByRole("heading", { name: "Save your encryption key" });
       expect(await screen.findByRole("textbox", { name: "Encryption key" })).toHaveTextContent(SECRET);
-      expect(screen.getByText(/encrypt the API keys, cookie jars and Culvert address it saves/)).toBeInTheDocument();
+      expect(screen.getByText(/encrypt the API keys, cookie jars, and Culvert address it saves/)).toBeInTheDocument();
       expect(screen.getByText(".encryption_key")).toBeInTheDocument();
       expect(screen.getByRole("link", { name: "How to set it up" })).toHaveAttribute("href", expect.stringContaining("secret-encryption.md"));
       expect(screen.getByRole("link", { name: "What losing the key means" })).toHaveAttribute("href", expect.stringContaining("#losing-the-key"));

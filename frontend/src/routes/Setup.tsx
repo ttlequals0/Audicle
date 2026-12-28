@@ -105,7 +105,7 @@ function SetupFlow({ state }: { state: SetupState }) {
                 onClick={() => go(i)}
               >
                 {/* One text run: a bare text node loses the space before (done) in an inline-flex button. */}
-                <span className="truncate">
+                <span>
                   {i + 1}. {title}
                   {done && (
                     <>

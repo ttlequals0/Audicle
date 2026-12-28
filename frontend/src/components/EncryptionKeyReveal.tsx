@@ -47,7 +47,7 @@ export default function EncryptionKeyReveal({
       <p className="text-sm text-mute">
         Audicle generated this key and keeps a copy in the data folder
         {isMacApp ? "" : <> as <code className="font-mono">.encryption_key</code></>}. It encrypts the API keys,
-        cookie jars and Culvert address Audicle saves. Anyone signed in as admin can show it.{" "}
+        cookie jars, and Culvert address Audicle saves. Anyone signed in as admin can show it.{" "}
         <a href={SECRET_ENCRYPTION_DOCS_URL} target="_blank" rel="noreferrer" className="underline hover:no-underline">
           Secret encryption
         </a>

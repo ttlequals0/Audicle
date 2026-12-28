@@ -23,7 +23,7 @@ export default function EncryptionNotice({
     <div className={`space-y-1 rounded-md border p-3 text-sm ${WARNING_TONE}`} role="alert">
       {!crypto_ready && (
         <p>
-          Saved API keys, cookie jars and the Culvert address cannot be stored until secret encryption is set up.
+          Saved API keys, cookie jars, and the Culvert address cannot be stored until secret encryption is set up.
         </p>
       )}
       {plaintext_secrets > 0 && (
@@ -36,18 +36,19 @@ export default function EncryptionNotice({
         <p>
           {secrets(unreadable_secrets)} cannot be read with the current key. Restore the
           previous passphrase or key file, or enter them again.
+          {crypto_ready && (
+            <>
+              {" "}
+              <a href={SECRET_ENCRYPTION_LOST_KEY_DOCS_URL} target="_blank" rel="noreferrer" className={NOTICE_LINK}>
+                What losing the key means
+              </a>
+            </>
+          )}
         </p>
       )}
       {!crypto_ready && (
         <p>
           <EncryptionHint />
-        </p>
-      )}
-      {crypto_ready && unreadable_secrets > 0 && (
-        <p>
-          <a href={SECRET_ENCRYPTION_LOST_KEY_DOCS_URL} target="_blank" rel="noreferrer" className={NOTICE_LINK}>
-            What losing the key means
-          </a>
         </p>
       )}
       {keyUnconfirmed && (
