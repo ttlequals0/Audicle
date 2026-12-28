@@ -24,6 +24,23 @@ enum PrefetchModels {
         (model ? repos.map { PrefetchStep.model(repo: $0) } : []) + (browser ? [PrefetchStep.browser] : [])
     }
 
+    // The pin "<build> <sha256>" from server.env, or nil when either value is missing.
+    static func browserPin(_ env: [String: String]) -> String? {
+        guard let build = env["CAMOUFOX_BROWSER"], !build.isEmpty,
+              let sha256 = env["CAMOUFOX_BROWSER_SHA256"], !sha256.isEmpty else { return nil }
+        return "\(build) \(sha256)"
+    }
+
+    // Done only for the exact build and digest that were fetched, so a new pin in a new app version fetches again.
+    static func browserDone(prefetched: String?, pin: String?) -> Bool {
+        pin != nil && prefetched == pin
+    }
+
+    // The automatic prefetch leaves the browser out once that pin has failed permanently; the menu item retries.
+    static func includeBrowserAutomatically(prefetched: String?, failed: String?, pin: String?) -> Bool {
+        pin != nil && !browserDone(prefetched: prefetched, pin: pin) && failed != pin
+    }
+
     // Reads the repo from argv; prints one JSON object per line: progress (done, total bytes) or error.
     static let script = """
     import json, sys
@@ -52,38 +69,12 @@ enum PrefetchModels {
         print(json.dumps({"event": "error", "message": str(exc)}), flush=True)
         sys.exit(1)
     """
-
-    // Reads the browser build from argv and runs `camoufox fetch <build>` with the same output events.
-    // The fetch exits 0 even when unpacking fails, so the browser path is checked afterward.
-    static let browserScript = """
-    import json, os, runpy, sys
-
-    def fail(message):
-        print(json.dumps({"event": "error", "message": str(message)}), flush=True)
-        sys.exit(1)
-
-    sys.argv = ["camoufox", "fetch", sys.argv[1]]
-    try:
-        runpy.run_module("camoufox", run_name="__main__")
-    except SystemExit as exc:
-        if exc.code not in (0, None):
-            fail(exc.code)
-    except Exception as exc:
-        fail(exc)
-    try:
-        from camoufox.pkgman import launch_path
-        path = launch_path()
-        if not (os.path.isfile(path) and os.access(path, os.X_OK)):
-            fail("the browser is missing after the download")
-    except Exception as exc:
-        fail(exc)
-    """
 }
 
 // Progress events from the download script, one JSON object per line.
 enum PrefetchEvent: Equatable {
     case progress(percent: Int)
-    case error(String)
+    case error(String, permanent: Bool)
 
     static func parse(line: Data) -> PrefetchEvent? {
         guard let obj = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
@@ -94,7 +85,7 @@ enum PrefetchEvent: Equatable {
                   let total = (obj["total"] as? NSNumber)?.doubleValue, total > 0 else { return nil }
             return .progress(percent: max(0, min(100, Int(done * 100 / total))))
         case "error":
-            return .error((obj["message"] as? String) ?? "unknown")
+            return .error((obj["message"] as? String) ?? "unknown", permanent: (obj["permanent"] as? Bool) ?? false)
         default:
             return nil
         }
@@ -106,6 +97,8 @@ enum PrefetchEvent: Equatable {
 final class ModelPrefetch {
     var onProgress: ((Int?) -> Void)?
     var onFinish: ((Bool) -> Void)?
+    // A step failed; the flag is true when retrying cannot help (the browser digest or build is wrong).
+    var onStepFailed: ((PrefetchStep, Bool) -> Void)?
     // One step completed, so the caller can record it before the next one runs.
     var onStepFinish: ((PrefetchStep) -> Void)?
     private(set) var currentStep: PrefetchStep?
@@ -118,6 +111,7 @@ final class ModelPrefetch {
     private var cancelled = false
     private var queue: [PrefetchStep] = []
     private var highWater = 0
+    private var permanentFailure = false
 
     init(layout: BundleLayout = .standard, paths: AppPaths = .standard, environment: @escaping () -> [String: String]) {
         self.layout = layout
@@ -131,7 +125,6 @@ final class ModelPrefetch {
         guard process == nil else { return }
         queue = PrefetchModels.steps(model: model, browser: browser)
         cancelled = false
-        highWater = 0
         next()
     }
 
@@ -142,14 +135,17 @@ final class ModelPrefetch {
             onFinish?(true)
             return
         }
+        highWater = 0
+        permanentFailure = false
         var env = environment()
         let arguments: [String]
         switch step {
         case .model(let repo):
             arguments = ["-c", PrefetchModels.script, repo]
         case .browser:
-            guard let build = env["CAMOUFOX_BROWSER"], !build.isEmpty else {
-                NSLog("Audicle: browser download could not start: CAMOUFOX_BROWSER is missing from server.env")
+            guard PrefetchModels.browserPin(env) != nil,
+                  let build = env["CAMOUFOX_BROWSER"], let sha256 = env["CAMOUFOX_BROWSER_SHA256"] else {
+                NSLog("Audicle: browser download could not start: CAMOUFOX_BROWSER or CAMOUFOX_BROWSER_SHA256 is missing from server.env")
                 currentStep = nil
                 onProgress?(nil)
                 onFinish?(false)
@@ -157,7 +153,7 @@ final class ModelPrefetch {
             }
             // Camoufox keeps its browser under XDG_CACHE_HOME; the render service reads the same folder.
             env["XDG_CACHE_HOME"] = paths.browserCache.path
-            arguments = ["-c", PrefetchModels.browserScript, build]
+            arguments = [layout.renderDir.appendingPathComponent("fetch_browser.py").path, build, sha256]
         }
         let p = Process()
         p.executableURL = layout.python
@@ -179,7 +175,8 @@ final class ModelPrefetch {
         }
         p.terminationHandler = { [weak self] proc in
             let ok = proc.terminationStatus == 0 && proc.terminationReason == .exit
-            Task { @MainActor in self?.finished(ok) }
+            let status = proc.terminationStatus
+            Task { @MainActor in self?.finished(ok, status: status) }
         }
 
         do {
@@ -202,7 +199,7 @@ final class ModelPrefetch {
         process?.terminate()
     }
 
-    private func finished(_ ok: Bool) {
+    private func finished(_ ok: Bool, status: Int32) {
         process = nil
         buffer.removeAll()
         if cancelled { currentStep = nil; onProgress?(nil); return }
@@ -210,6 +207,8 @@ final class ModelPrefetch {
             onStepFinish?(queue.removeFirst())
             next()
         } else {
+            // The browser script exits 2 for a permanent failure; the error event may arrive after the exit.
+            if let step = queue.first { onStepFailed?(step, permanentFailure || status == 2) }
             currentStep = nil
             onProgress?(nil)
             onFinish?(false)
@@ -231,7 +230,8 @@ final class ModelPrefetch {
             // Totals grow as files start, so the raw percentage can dip; the bar only moves forward.
             highWater = max(highWater, percent)
             onProgress?(highWater)
-        case .error(let message):
+        case .error(let message, let permanent):
+            if permanent { permanentFailure = true }
             NSLog("Audicle: download error: %@", message)
         case nil:
             break

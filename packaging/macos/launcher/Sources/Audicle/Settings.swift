@@ -36,9 +36,16 @@ struct SettingsStore {
         nonmutating set { defaults.set(newValue, forKey: "didPrefetchModel") }
     }
 
-    var didPrefetchBrowser: Bool {
-        get { defaults.bool(forKey: "didPrefetchBrowser") }
-        nonmutating set { defaults.set(newValue, forKey: "didPrefetchBrowser") }
+    // "<build> <sha256>" of the browser that was fetched, from the pin in server.env.
+    var prefetchedBrowser: String? {
+        get { defaults.string(forKey: "prefetchedBrowser") }
+        nonmutating set { defaults.set(newValue, forKey: "prefetchedBrowser") }
+    }
+
+    // The same form, set when a fetch of that pin failed permanently.
+    var failedBrowser: String? {
+        get { defaults.string(forKey: "failedBrowser") }
+        nonmutating set { defaults.set(newValue, forKey: "failedBrowser") }
     }
 
     var lastNotifiedUpdateVersion: String? {
