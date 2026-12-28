@@ -458,9 +458,9 @@ export default function Feed() {
 }
 
 /**
- * Per-episode artwork: the episode's own JPG when present, else the seeded
- * default podcast art. Falls back to a green tile only
- * if that image fails to load (e.g. default not seeded yet).
+ * Per-episode artwork, from the URL the API returns (the episode's own JPG, or
+ * the seeded default). Falls back to a green tile only if the image fails to
+ * load (for example, the default is not seeded yet).
  */
 function EpisodeArtwork({ ep }: { ep: Episode }) {
   const [failed, setFailed] = useState(false);

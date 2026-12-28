@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
-import AudioPlayer from "./AudioPlayer";
+import AudioPlayer, { purgeLegacyPlayerEntries } from "./AudioPlayer";
 
 afterEach(() => {
   cleanup();
@@ -16,8 +16,8 @@ beforeEach(() => {
   });
 });
 
-function keyFor(src: string, revision: string): string {
-  return `audicle:player:${encodeURIComponent(revision || src)}`;
+function keyFor(revision: string): string {
+  return `audicle:player:${encodeURIComponent(revision)}`;
 }
 
 function setMetadata(audio: HTMLAudioElement, duration: number): void {
@@ -32,7 +32,7 @@ describe("AudioPlayer", () => {
     const user = userEvent.setup();
     const src = "/media/42.mp3";
     const revision = "42:updated-at-1";
-    localStorage.setItem(keyFor(src, revision), JSON.stringify({ rate: 1.5, current: 20 }));
+    localStorage.setItem(keyFor(revision), JSON.stringify({ rate: 1.5, current: 20 }));
     const { container, unmount } = render(
       <AudioPlayer src={src} context="Morning news" persistenceKey={revision} />
     );
@@ -42,24 +42,24 @@ describe("AudioPlayer", () => {
 
     await user.click(screen.getByRole("button", { name: "Playback speed 1.5 times Morning news. Change speed" }));
     expect(audio.playbackRate).toBe(2);
-    expect(JSON.parse(localStorage.getItem(keyFor(src, revision))!).rate).toBe(2);
+    expect(JSON.parse(localStorage.getItem(keyFor(revision))!).rate).toBe(2);
 
     await user.click(screen.getByRole("button", { name: "Forward 15 seconds Morning news" }));
     expect(audio.currentTime).toBe(35);
-    expect(JSON.parse(localStorage.getItem(keyFor(src, revision))!).current).toBe(35);
+    expect(JSON.parse(localStorage.getItem(keyFor(revision))!).current).toBe(35);
 
     fireEvent.ended(audio);
-    expect(JSON.parse(localStorage.getItem(keyFor(src, revision))!).current).toBe(0);
+    expect(JSON.parse(localStorage.getItem(keyFor(revision))!).current).toBe(0);
     unmount();
-    expect(JSON.parse(localStorage.getItem(keyFor(src, revision))!).current).toBe(0);
+    expect(JSON.parse(localStorage.getItem(keyFor(revision))!).current).toBe(0);
   });
 
   it("uses separate playback state for a new episode revision", () => {
     const src = "/media/42.mp3";
     const firstRevision = "42:updated-at-1";
     const secondRevision = "42:updated-at-2";
-    localStorage.setItem(keyFor(src, firstRevision), JSON.stringify({ rate: 1.5, current: 20 }));
-    localStorage.setItem(keyFor(src, secondRevision), JSON.stringify({ rate: 0.75, current: 55 }));
+    localStorage.setItem(keyFor(firstRevision), JSON.stringify({ rate: 1.5, current: 20 }));
+    localStorage.setItem(keyFor(secondRevision), JSON.stringify({ rate: 0.75, current: 55 }));
     const { container, rerender } = render(
       <AudioPlayer src={src} persistenceKey={firstRevision} />
     );
@@ -98,15 +98,15 @@ describe("AudioPlayer", () => {
     const user = userEvent.setup();
     const src = "/media/42.mp3";
     const revision = "42:updated-at-1";
-    localStorage.setItem(keyFor(src, revision), JSON.stringify({ rate: 1, current: 32 }));
+    localStorage.setItem(keyFor(revision), JSON.stringify({ rate: 1, current: 32 }));
     const { unmount } = render(
       <AudioPlayer src={src} persistenceKey={revision} />
     );
 
     await user.click(screen.getByRole("button", { name: /Playback speed/ }));
-    expect(JSON.parse(localStorage.getItem(keyFor(src, revision))!).current).toBe(32);
+    expect(JSON.parse(localStorage.getItem(keyFor(revision))!).current).toBe(32);
     unmount();
-    expect(JSON.parse(localStorage.getItem(keyFor(src, revision))!).current).toBe(32);
+    expect(JSON.parse(localStorage.getItem(keyFor(revision))!).current).toBe(32);
   });
 
   it("throttles slider storage writes and flushes the final seek on blur", () => {
@@ -125,7 +125,7 @@ describe("AudioPlayer", () => {
     fireEvent.blur(seek);
 
     expect(writes).toHaveBeenCalledTimes(2);
-    expect(JSON.parse(localStorage.getItem(keyFor(src, revision))!).current).toBe(51);
+    expect(JSON.parse(localStorage.getItem(keyFor(revision))!).current).toBe(51);
   });
 
   it("does not flush a pending seek into the next revision's storage", async () => {
@@ -133,8 +133,8 @@ describe("AudioPlayer", () => {
     const src = "/media/42.mp3";
     const firstRevision = "42:updated-at-1";
     const secondRevision = "42:updated-at-2";
-    localStorage.setItem(keyFor(src, firstRevision), JSON.stringify({ rate: 1, current: 20 }));
-    localStorage.setItem(keyFor(src, secondRevision), JSON.stringify({ rate: 1, current: 10 }));
+    localStorage.setItem(keyFor(firstRevision), JSON.stringify({ rate: 1, current: 20 }));
+    localStorage.setItem(keyFor(secondRevision), JSON.stringify({ rate: 1, current: 10 }));
     const { container, rerender } = render(
       <AudioPlayer src={src} persistenceKey={firstRevision} />
     );
@@ -148,7 +148,7 @@ describe("AudioPlayer", () => {
     setMetadata(audio, 120);
     fireEvent.blur(screen.getByRole("slider"));
 
-    expect(JSON.parse(localStorage.getItem(keyFor(src, secondRevision))!).current).toBe(10);
+    expect(JSON.parse(localStorage.getItem(keyFor(secondRevision))!).current).toBe(10);
   });
 
   it("announces play rejection and keeps working if browser storage is blocked", async () => {
@@ -157,7 +157,7 @@ describe("AudioPlayer", () => {
     vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
       throw new DOMException("Storage disabled", "SecurityError");
     });
-    render(<AudioPlayer src="/media/42.mp3" context="Morning news" />);
+    render(<AudioPlayer src="/media/42.mp3" context="Morning news" persistenceKey="42:updated" />);
 
     await user.click(screen.getByRole("button", { name: "Play Morning news" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Unable to play Morning news.");
@@ -168,22 +168,18 @@ describe("AudioPlayer", () => {
   it("never puts the feed key in a storage key or value", async () => {
     const user = userEvent.setup();
     const feedKey = "a".repeat(64);
-    for (const persistenceKey of ["ep1:updated", ""]) {
-      localStorage.clear();
-      const { container, unmount } = render(
-        <AudioPlayer src={`/media/ep1.mp3?key=${feedKey}`} persistenceKey={persistenceKey} />
-      );
-      const audio = container.querySelector("audio")!;
-      setMetadata(audio, 120);
-      audio.currentTime = 30;
-      fireEvent.pause(audio);
-      await user.click(screen.getByRole("button", { name: /1x|speed/i }));
-      const dump = Object.keys(localStorage).concat(Object.values(localStorage)).join("\n");
-      expect(Object.keys(localStorage).length).toBeGreaterThan(0);
-      expect(dump).not.toContain(feedKey);
-      expect(dump).not.toMatch(/key(=|%3D)/i);
-      unmount();
-    }
+    const { container } = render(
+      <AudioPlayer src={`/media/ep1.mp3?key=${feedKey}`} persistenceKey="ep1:updated" />
+    );
+    const audio = container.querySelector("audio")!;
+    setMetadata(audio, 120);
+    audio.currentTime = 30;
+    fireEvent.pause(audio);
+    await user.click(screen.getByRole("button", { name: /1x|speed/i }));
+    const dump = Object.keys(localStorage).concat(Object.values(localStorage)).join("\n");
+    expect(Object.keys(localStorage).length).toBeGreaterThan(0);
+    expect(dump).not.toContain(feedKey);
+    expect(dump).not.toMatch(/key(=|%3D)/i);
   });
 
   it("removes stored entries from older versions that contain a feed key", () => {
@@ -192,7 +188,7 @@ describe("AudioPlayer", () => {
     localStorage.setItem(old, JSON.stringify({ rate: 1, current: 5 }));
     localStorage.setItem("audicle:player:ep2%3Aupdated", JSON.stringify({ rate: 1, current: 9 }));
     localStorage.setItem("unrelated", "keep");
-    render(<AudioPlayer src="/media/ep2.mp3" persistenceKey="ep2:updated" />);
+    purgeLegacyPlayerEntries();
     expect(localStorage.getItem(old)).toBeNull();
     expect(localStorage.getItem("audicle:player:ep2%3Aupdated")).not.toBeNull();
     expect(localStorage.getItem("unrelated")).toBe("keep");

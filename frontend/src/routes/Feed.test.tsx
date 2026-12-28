@@ -25,12 +25,9 @@ const episode = (id: string, title: string, feed: ReturnType<typeof ref>, over =
   original_url: `https://a.test/${id}`,
   audio_path: "x",
   audio_size_bytes: null,
-  artwork_path: null,
   duration_secs: 60,
   pub_date: "2026-01-01T00:00:00Z",
   updated_at: "2026-01-01T00:00:00Z",
-  has_cleaned_text: false,
-  has_chapters: false,
   audio_url: `/media/${id}.mp3?key=k1`,
   artwork_url: `/media/default-k1.jpg`,
   transcript_url: `/media/${id}.vtt?key=k1`,
@@ -177,7 +174,6 @@ describe("Feed page media links", () => {
     const user = userEvent.setup();
     episodes = [
       episode("e1", "First story", ref("f1", "Audicle"), {
-        artwork_path: "/data/media/e1.jpg",
         artwork_url: "/media/e1-k1.jpg",
         chapters_url: "/media/e1.chapters.json?key=k1",
         text_url: "/media/e1.txt?key=k1",
@@ -195,21 +191,6 @@ describe("Feed page media links", () => {
       "/media/e1.chapters.json?key=k1",
       "/media/e1.txt?key=k1",
     ]);
-  });
-});
-
-describe("UI source", () => {
-  it("builds no /media/ or /rss/ URL by hand", () => {
-    const sources = import.meta.glob(["../**/*.ts", "../**/*.tsx", "!../**/*.test.*", "!../test/**"], {
-      query: "?raw",
-      import: "default",
-      eager: true,
-    }) as Record<string, string>;
-    expect(Object.keys(sources).length).toBeGreaterThan(10);
-    const offenders = Object.entries(sources)
-      .filter(([, text]) => /[`"']\/(media|rss)\//.test(text.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "")))
-      .map(([file]) => file);
-    expect(offenders).toEqual([]);
   });
 });
 

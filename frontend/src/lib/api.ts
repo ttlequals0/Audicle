@@ -259,12 +259,9 @@ export interface Episode {
   original_url: string;
   audio_path: string | null;
   audio_size_bytes: number | null;
-  artwork_path: string | null;
   duration_secs: number | null;
   pub_date: string;
   updated_at: string;
-  has_cleaned_text: boolean;
-  has_chapters: boolean;
   // Links to load as returned: they carry the feed key when the feed has keys on.
   audio_url: string;
   artwork_url: string;

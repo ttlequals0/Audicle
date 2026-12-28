@@ -5,23 +5,12 @@ const SPEEDS = [0.75, 1, 1.25, 1.5, 2];
 const POSITION_SAVE_INTERVAL_MS = 5000;
 
 const STORAGE_PREFIX = "audicle:player:";
-const FEED_KEY_RE = /[0-9a-f]{64}/;
-
-// Playback state is stored under a key that never contains a feed key.
-function stripFeedKey(url: string): string {
-  const parsed = new URL(url, "http://local");
-  parsed.searchParams.delete("key");
-  return parsed.pathname.replace(/-[0-9a-f]{64}(?=\.\w+$)/, "") + parsed.search;
-}
-
-// Older versions keyed storage by the full URL, feed key included.
-function purgeKeyedEntries() {
+// Entries from older versions were named by the media URL, which can hold a feed key.
+export function purgeLegacyPlayerEntries() {
   try {
     for (let i = localStorage.length - 1; i >= 0; i--) {
       const name = localStorage.key(i);
-      if (name?.startsWith(STORAGE_PREFIX) && (/key(=|%3D)/i.test(name) || FEED_KEY_RE.test(name))) {
-        localStorage.removeItem(name);
-      }
+      if (name?.startsWith(STORAGE_PREFIX) && name.includes("%2Fmedia%2F")) localStorage.removeItem(name);
     }
   } catch {
     // Storage can be disabled.
@@ -36,11 +25,11 @@ interface SavedPlayback {
 export default function AudioPlayer({
   src,
   context,
-  persistenceKey = "",
+  persistenceKey,
 }: {
   src: string;
   context?: string;
-  persistenceKey?: string;
+  persistenceKey: string;
 }) {
   const audioRef = useRef<HTMLAudioElement>(null);
   const lastSavedAt = useRef(0);
@@ -52,9 +41,7 @@ export default function AudioPlayer({
   const [duration, setDuration] = useState(0);
   const [rate, setRate] = useState(1);
   const [error, setError] = useState<string | null>(null);
-  const storageKey = `${STORAGE_PREFIX}${encodeURIComponent(persistenceKey || stripFeedKey(src))}`;
-
-  useEffect(purgeKeyedEntries, []);
+  const storageKey = `${STORAGE_PREFIX}${encodeURIComponent(persistenceKey)}`;
 
   useEffect(() => {
     const el = audioRef.current;
