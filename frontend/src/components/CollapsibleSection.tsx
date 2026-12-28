@@ -1,4 +1,5 @@
 import { useState, useEffect, useId, type ReactNode } from "react";
+import { SectionVisibleContext } from "./SectionVisibleContext";
 import { useSettingsSearch } from "./SettingsSearchContext";
 
 interface CollapsibleSectionProps {
@@ -98,7 +99,9 @@ export default function CollapsibleSection({
         </button>
       </h3>
       <div id={`${id}-body`} hidden={!expanded} className="px-5 pb-5 space-y-3">
-        {(visited || shouldMount) && children}
+        {(visited || shouldMount) && (
+          <SectionVisibleContext.Provider value={shouldMount}>{children}</SectionVisibleContext.Provider>
+        )}
       </div>
     </section>
   );

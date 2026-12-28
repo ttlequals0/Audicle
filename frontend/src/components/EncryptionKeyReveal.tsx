@@ -1,14 +1,28 @@
+import { useEffect } from "react";
 import { SECRET_ENCRYPTION_DOCS_URL } from "../lib/docs";
 import { useEncryptionKey } from "../lib/encryptionKey";
 import { useSetupState } from "../lib/setup";
 import { WARNING_TONE } from "../lib/tones";
 import EncryptionKeyDisplay from "./EncryptionKeyDisplay";
+import { useSectionVisible } from "./SectionVisibleContext";
 
-// For a generated key: shows it on request and clears it from memory on Hide or unmount.
+// For a generated key: shows it on request. The key is cleared on Hide, when its section collapses or its
+// Settings category is left, when the browser tab becomes hidden, and on unmount.
 export default function EncryptionKeyReveal({ passwordSet }: { passwordSet: boolean }) {
   // The server refuses the setup state without a session and the key without a password.
   const { data } = useSetupState(passwordSet);
   const { key, error, loading, load, hide } = useEncryptionKey();
+  const sectionVisible = useSectionVisible();
+  useEffect(() => {
+    if (!sectionVisible) hide();
+  }, [sectionVisible, hide]);
+  useEffect(() => {
+    const onChange = () => {
+      if (document.visibilityState === "hidden") hide();
+    };
+    document.addEventListener("visibilitychange", onChange);
+    return () => document.removeEventListener("visibilitychange", onChange);
+  }, [hide]);
   if (!passwordSet || data?.key_source !== "generated") return null;
   return (
     <section className="space-y-3 pt-3 border-t border-line" aria-label="Encryption key">

@@ -437,6 +437,40 @@ describe("SettingsRoute secret encryption", () => {
       expect(screen.queryByText(/plain text|cannot be read|cannot be stored/)).not.toBeInTheDocument();
     });
 
+    async function showKey() {
+      withKey({});
+      await openAdminAccess();
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole("button", { name: "Show encryption key" }));
+      await screen.findByText(SECRET);
+      return user;
+    }
+
+    it("clears a shown key when the Admin access section is collapsed", async () => {
+      const user = await showKey();
+      await user.click(screen.getByRole("button", { name: /^Admin access/ }));
+      expect(screen.queryByText(SECRET)).not.toBeInTheDocument();
+      expect(document.body.textContent).not.toContain(SECRET);
+    });
+
+    it("clears a shown key when another Settings category is chosen", async () => {
+      const user = await showKey();
+      await user.click(within(screen.getByRole("navigation", { name: "Settings categories" })).getAllByRole("button")[0]);
+      expect(screen.queryByText(SECRET)).not.toBeInTheDocument();
+      expect(document.body.textContent).not.toContain(SECRET);
+    });
+
+    it("clears a shown key when the tab becomes hidden", async () => {
+      await showKey();
+      const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+      act(() => {
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      visibility.mockRestore();
+      expect(screen.queryByText(SECRET)).not.toBeInTheDocument();
+      expect(document.body.textContent).not.toContain(SECRET);
+    });
+
     it("drops the reminder once the key is acknowledged but still offers the key", async () => {
       withKey({ key_acknowledged: true });
       await openAdminAccess();
