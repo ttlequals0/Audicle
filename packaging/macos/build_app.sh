@@ -2,6 +2,7 @@
 # Assembles an unsigned dist/Audicle.app. Run build_ffmpeg.sh first; sign_and_package.sh comes after.
 # INCLUDE_RENDER=0|1 (default 0): 1 runs the render packaging hook, which does not exist yet.
 set -euo pipefail
+# shellcheck disable=SC1091
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 require_mac_arm64

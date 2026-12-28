@@ -5,6 +5,7 @@
 #   SMOKE_REFERENCE_WAV  path to a reference voice (WAV, a few seconds of clean speech); enables the /generate call
 #   SMOKE_HF_HOME        Hugging Face cache to use; default is the real ~/.cache/huggingface, so the model is kept
 set -euo pipefail
+# shellcheck disable=SC1091
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 require_mac_arm64
@@ -70,7 +71,10 @@ check_macho_minos "$APP_PATH"
 # The environment the launcher builds: static defaults, then per-launch values.
 SUPPORT=$TMP/support
 mkdir -p "$SUPPORT" "$TMP/home"
-set -a; . "$R/server.env"; set +a
+set -a
+# shellcheck disable=SC1091
+. "$R/server.env"
+set +a
 export HOME=$TMP/home
 export PATH=$R/bin:/usr/bin:/bin:/usr/sbin:/sbin
 export DATA_DIR=$SUPPORT/data REFERENCE_DIR=$SUPPORT/reference PROMPTS_DIR=$SUPPORT/prompts CORRECTIONS_DIR=$SUPPORT/corrections
@@ -221,7 +225,9 @@ if [ "${SMOKE_SKIP_TTS:-0}" != 1 ]; then
 fi
 
 exec 9<&-
+# shellcheck disable=SC2086  # PIDS is a space-separated list
 kill $PIDS 2>/dev/null || true
+# shellcheck disable=SC2086
 wait $PIDS 2>/dev/null || true
 PIDS=
 

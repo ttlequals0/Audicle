@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Builds a static LGPL ffmpeg + ffprobe (with libmp3lame) into $CACHE/prefix and checks what Audicle needs.
 set -euo pipefail
+# shellcheck disable=SC1091
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 require_mac_arm64

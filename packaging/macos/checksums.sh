@@ -3,6 +3,7 @@
 # Usage: checksums.sh pbs      the python-build-standalone archive, from the release's own SHA256SUMS
 #        checksums.sh ffmpeg   the ffmpeg and LAME tarballs, hashed after download
 set -euo pipefail
+# shellcheck disable=SC1091
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 require_cmd curl shasum awk
 

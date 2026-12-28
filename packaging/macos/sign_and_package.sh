@@ -5,6 +5,7 @@
 #                   or NOTARY_KEY_ID + NOTARY_ISSUER_ID + NOTARY_KEY_P8_BASE64 (App Store Connect API key)
 # Nothing is read from files in the repo.
 set -euo pipefail
+# shellcheck disable=SC1091
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 require_mac_arm64

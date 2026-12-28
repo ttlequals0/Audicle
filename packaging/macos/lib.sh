@@ -1,8 +1,9 @@
+# shellcheck shell=bash
 # Shared helpers, sourced by the other scripts in this directory. Written for the bash 3.2 that ships with macOS.
 # shellcheck disable=SC2034  # variables here are used by the scripts that source this file
 MAC_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 ROOT=$(cd "$MAC_DIR/../.." && pwd)
-# shellcheck source=versions.env
+# shellcheck disable=SC1091
 . "$MAC_DIR/versions.env"
 CACHE=${AUDICLE_MAC_CACHE:-$ROOT/dist/macos-cache}
 DEPS_PREFIX=$CACHE/prefix

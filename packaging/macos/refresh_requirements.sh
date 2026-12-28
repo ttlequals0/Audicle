@@ -4,6 +4,7 @@
 #   no argument  rewrite requirements-macos.txt
 #   --check      fail when the pins in requirements-macos.txt are stale (build_app.sh runs this)
 set -euo pipefail
+# shellcheck disable=SC1091
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 MODE=${1:-write}

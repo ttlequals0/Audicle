@@ -2,7 +2,38 @@
 
 These scripts build a self-contained Apple silicon app (arm64, macOS 15.0 or later) and a DMG. They run on a Mac only. Nothing in this directory has been run on a Mac yet: every "expected" line below describes what the script is written to do, not something observed.
 
-The app bundles Python from python-build-standalone, the backend, the TTS wrapper, the built web UI, a static LGPL ffmpeg, and a Swift launcher. The launcher lives in `packaging/macos/launcher` and is written on branch `mac/launcher`. `build_app.sh` stops with a message until that directory exists.
+The app bundles Python from python-build-standalone, the backend, the TTS wrapper, the built web UI, a static LGPL ffmpeg, and a Swift launcher. The launcher lives in `packaging/macos/launcher`; see its README for what it does.
+
+## First build on a Mac: exact steps
+
+No Apple credentials are needed for any step here. Signing is ad-hoc, and the result runs on the build Mac only. Run every command from the repo root unless a step says otherwise.
+
+1. Check the prerequisites.
+   - `uname -sm` prints `Darwin arm64`, and `sw_vers -productVersion` prints 15.0 or later.
+   - `xcode-select -p` prints a path. If not, run `xcode-select --install`.
+   - `swift --version` prints 6.0 or later. If not, install a full Xcode.
+   - `uv --version` prints 0.13.10 or later, and `node --version` prints 26.x.
+   - `df -h /` shows at least 30 GB free. This is an estimate, not a measurement: torch, MLX, the ffmpeg sources, and the bundle are large, and the DMG adds a second copy of the bundle.
+2. Fill the Python checksum. Run `packaging/macos/checksums.sh pbs`, read the output, and paste the `PBS_SHA256=...` line into `packaging/macos/versions.env`, replacing the empty `PBS_SHA256=` line.
+3. Compile and test the launcher first, because it has never been compiled:
+   ```
+   cd packaging/macos/launcher
+   swift build -c release 2>&1 | tee ~/audicle-swift-build.log
+   swift test 2>&1 | tee ~/audicle-swift-test.log
+   cd ../../..
+   ```
+   Compile errors are expected on the first try. The riskiest files are the ones that use AppKit and WebKit, which no test exercises: `FirstRunBridge.swift` (its WebKit parts have never been compiled), `MainWindowController.swift`, `AppDelegate.swift`, `ServerController.swift`, and `NetworkExposure.swift`. Swift 6 toolchain strictness (the package builds in Swift 5 language mode) and the `lsof` listener check in `ServerGate.swift` are the next suspects. Fix the build before moving on.
+4. Build ffmpeg with `packaging/macos/build_ffmpeg.sh`. It ends with `built ffmpeg 9.1 into dist/macos-cache/prefix`.
+5. Build the app with `packaging/macos/build_app.sh`. It ends with `built dist/Audicle.app (<VERSION>)`, needs network, and takes the longest.
+6. Sign and package with `SIGN_IDENTITY=- packaging/macos/sign_and_package.sh`. The smoke test requires a valid signature, and ad-hoc is enough.
+7. Run the smoke test with `SMOKE_REFERENCE_WAV=/path/to/voice.wav packaging/macos/smoke_test.sh`. The WAV is a few seconds of clean speech you own. Without it the `/generate` call is skipped. The first run downloads the MLX model, which can take a long time. Add `SMOKE_SKIP_TTS=1` to skip the wrapper.
+8. Launch the app by hand with `open dist/Audicle.app`. If macOS blocks it, use right-click, then Open. Look for:
+   - a Dock icon and a menu bar item, then a window that shows the Audicle setup page within about a minute;
+   - the status line moving from starting to running, and Download speech model offering the model download;
+   - three processes in `ps aux | grep -E 'listen.py|app.listen|app.worker'`, and none left after Quit;
+   - an admin password set in the window without a setup token prompt;
+   - with no admin password set, a request to the app from another device gets 403 with code `mac_open_mode_remote`, and the launcher keeps the web process on 127.0.0.1 until a password is set.
+9. Logs: the launcher writes `tts-wrapper.log`, `web.log`, and `worker.log` under `~/Library/Application Support/Audicle/logs`. The alert shown on a startup failure has an Open log folder button. The terminal output from steps 3 to 7 is the only other log, so keep it. Report the first compile error or the first `error:` line.
 
 ## Prerequisites
 
@@ -15,7 +46,7 @@ The app bundles Python from python-build-standalone, the backend, the TTS wrappe
 | Network | PyPI, GitHub, ffmpeg.org, SourceForge, npm. |
 | Free disk | Not measured. Expect several GB for the cache and the bundle (torch and MLX are the bulk). |
 
-The scripts are written for the bash 3.2 that ships with macOS. `shellcheck` was run on a Linux machine; `bash -n` passes.
+The scripts are written for the bash 3.2 that ships with macOS. `shellcheck` and `bash -n` were run on a Linux machine only.
 
 ## Build order
 
@@ -43,7 +74,7 @@ packaging/macos/smoke_test.sh
 
 Every script stops at the first problem with a line that starts with `error:`. Read that line before anything else.
 
-The smoke test requires port 8000 free. `app/listen.py`, `tts-wrapper/listen.py`, and `render/listen.py` all bind 8000 and have no port setting yet, so the test starts the web process and worker, stops them, and only then optionally starts the wrapper.
+The smoke test picks two free loopback ports and passes them through `APP_PORT` and `TTS_PORT`, as the launcher does, so it needs no fixed port. It starts the TTS wrapper, the web process, and the worker together. The wrapper loads the MLX model at startup, so the first run downloads it to `~/.cache/huggingface` (`SMOKE_HF_HOME` overrides the location) and can take a long time.
 
 ### Environment variables
 
@@ -58,7 +89,9 @@ The smoke test requires port 8000 free. `app/listen.py`, `tts-wrapper/listen.py`
 | `NOTARY_PROFILE` | `sign_and_package.sh` | A `notarytool` keychain profile name. |
 | `NOTARY_KEY_ID`, `NOTARY_ISSUER_ID`, `NOTARY_KEY_P8_BASE64` | `sign_and_package.sh` | App Store Connect API key, as an alternative to `NOTARY_PROFILE`. |
 | `SMOKE_NO_GPU` | `smoke_test.sh` | `1` skips the MPS and MLX tensor checks (a Mac VM with no GPU). |
-| `SMOKE_TTS_START` | `smoke_test.sh` | `1` also starts the TTS wrapper and waits for its model. The first run downloads gigabytes. |
+| `SMOKE_SKIP_TTS` | `smoke_test.sh` | `1` does not start the TTS wrapper, so no model is downloaded. |
+| `SMOKE_REFERENCE_WAV` | `smoke_test.sh` | Path to a WAV of a few seconds of clean speech. When set, the test copies it to the wrapper's reference path and makes one short `/generate` call. Without it the call is skipped with a message. |
+| `SMOKE_HF_HOME` | `smoke_test.sh` | Hugging Face cache for the test. Default `~/.cache/huggingface`. |
 
 ## Unsigned local build, then a signed one
 
@@ -85,7 +118,7 @@ packaging/macos/sign_and_package.sh
 | `refresh_requirements.sh` | Regenerates `requirements-macos.txt` from `requirements-macos.in`. With `--check` it fails if the pins are stale. Requires uv and network, not a Mac. |
 | `build_app.sh` | Builds the frontend, lays out the bundle, installs everything, then runs the checks listed after this table. |
 | `sign_and_package.sh` | Signs every Mach-O inside-out with the hardened runtime, then the bundle. Builds the DMG. Notarizes and staples when credentials are set. |
-| `smoke_test.sh` | Checks the bundle shape, `Info.plist`, the signature, load commands, and the minimum-OS rule. Runs Audicle's real ffmpeg commands, imports the stacks, runs an MPS and an MLX matrix multiply, starts the web process and worker, and fails if anything in the bundle changed while they ran. |
+| `smoke_test.sh` | Checks the bundle shape, `Info.plist`, the signature, load commands, and the minimum-OS rule. Runs Audicle's real ffmpeg commands, imports the stacks, runs an MPS and an MLX matrix multiply, then starts the wrapper (`TTS_DEVICE=mlx`), the web process, and the worker the way the launcher does. It checks `/health/live` on both servers, that the wrapper's `/health` reports `device: "mlx"`, one short `/generate` call when a reference voice is supplied, and that nothing in the bundle changed while they ran. |
 | `entitlements.plist`, `entitlements-jit.plist` | See Entitlements. |
 | `server.env` | Static defaults for the bundled processes. |
 
@@ -93,7 +126,7 @@ packaging/macos/sign_and_package.sh
 
 1. `requirements-macos.txt` matches the lockfiles (`refresh_requirements.sh --check`).
 2. The `mlx` and `mlx-metal` wheels it downloaded are tagged `macosx_15_0_arm64`.
-3. Every package imports from the bundled Python, `torch` has no `+cpu` local version and has MPS built in, and the installed versions of the Mac-only packages equal the pins.
+3. Every package imports from the bundled Python, `torch` has no `+cpu` local version and has MPS built in, the installed versions of the Mac-only packages equal the pins, the wrapper modules `listen` and `mlx_engine` import with `TTS_DEVICE=mlx`, and `perth.PerthImplicitWatermarker` is not `None` (the MLX engine applies the watermark by default and refuses to load without it).
 4. After the launcher is built, no Mach-O file in the bundle has a minimum OS above 15.0. This is a hard failure with no override. It reads `LC_BUILD_VERSION` and `LC_VERSION_MIN_MACOSX` with `otool -l`.
 
 ## Bundle layout
@@ -105,7 +138,8 @@ The launcher and the scripts agree on these paths. Treat them as a contract.
 | `MacOS/Audicle` | The Swift launcher. The executable target must be named `Audicle`. |
 | `Resources/python` | python-build-standalone 3.14.11, with all dependencies in its `site-packages`. |
 | `Resources/app` | Backend working directory: `app/`, `static/ui/` (the built UI), `VERSION`, `scripts/`. |
-| `Resources/tts-wrapper` | Wrapper modules. Its working directory. |
+| `Resources/tts-wrapper` | Wrapper modules, including `listen.py` and `mlx_engine.py`. Its working directory. |
+| `Resources/parent_guard.py` | The stub that starts every child and ends it when the launcher dies. Copied from `launcher/Resources`. |
 | `Resources/bin` | `ffmpeg`, `ffprobe`. |
 | `Resources/server.env` | Static defaults. |
 | `Resources/licenses` | Audicle, ffmpeg, LAME, Python, and third-party notices. |
@@ -117,11 +151,11 @@ Commands the launcher runs, with `Resources` as `R` and `python3.14` meaning `R/
 
 | Process | Working directory | Command |
 |---|---|---|
-| Web | `R/app` | `python3.14 -m app.listen` |
-| Worker | `R/app` | `python3.14 -m app.worker` |
-| TTS wrapper | `R/tts-wrapper` | `python3.14 listen.py` |
+| Web | `R/app` | `python3.14 R/parent_guard.py app.listen` |
+| Worker | `R/app` | `python3.14 R/parent_guard.py app.worker` |
+| TTS wrapper | `R/tts-wrapper` | `python3.14 R/parent_guard.py listen.py` (`TTS_DEVICE=mlx` from `server.env` selects the MLX engine) |
 
-Run the wrapper as a script, not with `-I`: `uvicorn` imports `main` through the script directory. Set `PYTHONDONTWRITEBYTECODE=1` (it is in `server.env`); the bytecode is precompiled so the signed bundle never changes. The launcher sets the per-launch values that `server.env` leaves out: `DATA_DIR`, `REFERENCE_DIR`, `PROMPTS_DIR`, and `CORRECTIONS_DIR` under `~/Library/Application Support/Audicle`, the bind hosts, `TTS_URL`, the three secrets, the cache locations, and `PATH` starting with `R/bin`. `smoke_test.sh` sets the same list, so it is a working example.
+Run the wrapper as a script, not with `-I`: `uvicorn` imports `main` through the script directory. Set `PYTHONDONTWRITEBYTECODE=1` (it is in `server.env`); the bytecode is precompiled so the signed bundle never changes. The launcher sets the per-launch values that `server.env` leaves out: `DATA_DIR`, `REFERENCE_DIR`, `PROMPTS_DIR`, and `CORRECTIONS_DIR` under `~/Library/Application Support/Audicle`, `APP_PORT` and `TTS_PORT` (free loopback ports), the bind hosts, `TTS_URL`, `BASE_URL`, the two secrets, and `PATH` starting with `R/bin`. `smoke_test.sh` sets the same values, so it is a working example. The launcher does not set `HF_HOME`, `XDG_CACHE_HOME`, `NUMBA_CACHE_DIR`, or `MPLCONFIGDIR`; the smoke test points the last three at its temporary folder.
 
 ## How the dependencies are installed
 
@@ -176,22 +210,20 @@ The MinusPod `allow-dyld-environment-variables` entitlement is left out because 
 
 ## Known gaps
 
-The first build lacks the following.
+Still missing or unproven:
 
 | Gap | State |
 |---|---|
-| Launcher | Not on this branch. `build_app.sh` stops until `packaging/macos/launcher` exists. |
-| Ports | All three Python servers bind port 8000 and read no port variable, so the launcher cannot run the web process and the TTS wrapper side by side yet. The smoke test runs them one after the other. |
 | Render sidecar | Not bundled. `INCLUDE_RENDER=1` calls a hook that does not exist. The sandbox profile, the egress proxy, and the Camoufox packaging are designed separately. The app runs with `RENDER_URL` unset, which the backend supports. |
-| MLX TTS engine | The MLX packages are installed and import, but the wrapper has no MLX engine. It runs Chatterbox on torch MPS (`TTS_DEVICE=mps`). |
 | MLX Whisper | Not installed. Verification uses faster-whisper on CPU, and only when enabled. |
 | Local LLM | None. Cleanup requires a remote or user-run provider. |
-| Model prefetch | Nothing is bundled or prefetched. The first TTS start downloads the Chatterbox weights to the Hugging Face cache under Application Support. |
-| CI | No workflow builds or checks this directory. |
+| CI app build | `.github/workflows/macos-tests.yml` builds and tests the launcher only. No workflow runs these scripts or builds the bundle. |
+| Dependency licenses | The bundle includes Audicle, ffmpeg, LAME, Python, and `THIRD_PARTY_NOTICES.md`. It has no inventory of every Python dependency license. |
+| 8 GB Macs | The spike Mac had 32 GB. Nothing here shows the app runs on 8 GB. |
+| Everything on a Mac | No script here and no launcher source has run on a Mac. The Swift code has never been compiled. |
+| Model prefetch | Nothing is bundled. The launcher's Download speech model action, or the first wrapper start, downloads the MLX weights to the Hugging Face cache in the home folder. |
 | Source builds | `antlr4-python3-runtime`, `feedgen`, `spacy-pkuseg`, and the Perth git pin build from source. Their build backends are fetched without hashes. |
 | One environment | The two locks are installed one after the other, not resolved together. Spike 1 ran both test suites on a freshly resolved combined environment, not this exact install. `uv pip check` output is printed as information only. |
 | Python build | Spike 1 never ran 3.14.11 from python-build-standalone; this is its first run. |
 | Checksums | The Python archive checksum is yours to fill. The ffmpeg 9.1 checksum was computed from one download; its `.asc` signature was not checked. |
-| Licenses | The bundle includes Audicle, ffmpeg, LAME, Python, and `THIRD_PARTY_NOTICES.md`. It has no inventory of every Python dependency license. |
 | Icon | A placeholder: the podcast artwork, scaled. |
-| Memory floor | The spike Mac had 32 GB. Nothing here shows the app runs on 8 GB. |
