@@ -126,11 +126,17 @@ final class ServerController {
             onGaveUp?("No free port was available for the speech service.")
             return
         }
+        guard let renderPort = PortFinder.freeLoopbackPort(avoiding: [port, ttsPort]) else {
+            setState(.stopped)
+            onGaveUp?("No free port was available for the render service.")
+            return
+        }
         let exposed = pendingExposed
         isExposed = exposed
         let config = LaunchConfig(
             webPort: port,
             ttsPort: ttsPort,
+            renderPort: renderPort,
             exposed: exposed,
             baseURL: LaunchEnvironment.baseURL(
                 exposed: exposed, port: port,
@@ -161,12 +167,17 @@ final class ServerController {
         guard let port = spec.port, let config = launchConfig else { return true }
         if PortFinder.isFree(port) { return true }
         guard spec.repickablePort,
-              let fresh = PortFinder.freeLoopbackPort(avoiding: [config.webPort, config.ttsPort]) else {
+              let fresh = PortFinder.freeLoopbackPort(
+                avoiding: [config.webPort, config.ttsPort, config.renderPort]) else {
             giveUp("Another program is using port \(port), so Audicle stopped.")
             return false
         }
+        // Only the spec that found its port busy gets a new one.
         let updated = LaunchConfig(
-            webPort: config.webPort, ttsPort: fresh, exposed: config.exposed, baseURL: config.baseURL)
+            webPort: config.webPort,
+            ttsPort: port == config.ttsPort ? fresh : config.ttsPort,
+            renderPort: port == config.renderPort ? fresh : config.renderPort,
+            exposed: config.exposed, baseURL: config.baseURL)
         launchConfig = updated
         specs = makeSpecs(updated)
         return true
@@ -184,7 +195,7 @@ final class ServerController {
         // A restarted web child always comes back on loopback; exposure is earned again by the next evaluation.
         if respawn, specs[index].name == Self.uiProcess, let config = launchConfig, config.exposed {
             let loopback = LaunchConfig(
-                webPort: config.webPort, ttsPort: config.ttsPort, exposed: false,
+                webPort: config.webPort, ttsPort: config.ttsPort, renderPort: config.renderPort, exposed: false,
                 baseURL: Endpoints(port: config.webPort).localBase)
             launchConfig = loopback
             isExposed = false

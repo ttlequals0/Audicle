@@ -4,12 +4,13 @@ import XCTest
 final class LaunchEnvironmentTests: XCTestCase {
     private let layout = BundleLayout(resources: URL(fileURLWithPath: "/Applications/Audicle.app/Contents/Resources"))
     private let paths = AppPaths(root: URL(fileURLWithPath: "/Users/test/Library/Application Support/Audicle"))
-    private let secrets = LaunchSecrets(launcher: "launcher-secret-value", tts: "tts-secret-value")
+    private let secrets = LaunchSecrets(launcher: "launcher-secret-value", tts: "tts-secret-value",
+                                                       render: "render-secret-value")
     private let parent = ["HOME": "/Users/test", "USER": "test", "TMPDIR": "/tmp/x/", "LANG": "en_US.UTF-8",
                           "SOME_OTHER": "must-not-leak"]
 
     private func config(allowNetwork: Bool = false) -> LaunchConfig {
-        LaunchConfig(webPort: 8000, ttsPort: 51234, exposed: allowNetwork,
+        LaunchConfig(webPort: 8000, ttsPort: 51234, renderPort: 51235, exposed: allowNetwork,
                      baseURL: allowNetwork ? "http://mac.local:8000" : "http://127.0.0.1:8000")
     }
 
@@ -74,7 +75,21 @@ final class LaunchEnvironmentTests: XCTestCase {
         XCTAssertEqual(env["APP_BIND_HOST"], "127.0.0.1")
         XCTAssertEqual(env["APP_PORT"], "8000")
         XCTAssertEqual(env["PYTORCH_ENABLE_MPS_FALLBACK"], "1")
-        XCTAssertNil(env["RENDER_URL"])
+        XCTAssertEqual(env["RENDER_URL"], "http://127.0.0.1:51235")
+        XCTAssertEqual(env["RENDER_SERVICE_SECRET"], "render-secret-value")
+    }
+
+    func testRenderEnvironment() {
+        let env = LaunchEnvironment.render(base: base(), paths: paths, config: config(), secrets: secrets)
+        XCTAssertEqual(env["RENDER_BIND_HOST"], "127.0.0.1")
+        XCTAssertEqual(env["RENDER_PORT"], "51235")
+        XCTAssertEqual(env["RENDER_SERVICE_SECRET"], "render-secret-value")
+        XCTAssertEqual(env["RENDER_HEADLESS"], "true")
+        XCTAssertEqual(env["RENDER_EGRESS_FILTER"], "true")
+        XCTAssertEqual(env["XDG_CACHE_HOME"], paths.root.path + "/cache/browser")
+        XCTAssertNil(env["AUDICLE_APP_LAUNCHER_SECRET"])
+        XCTAssertNil(env["TTS_SERVICE_SECRET"])
+        XCTAssertNil(env["APP_BIND_HOST"])
     }
 
     func testWorkerGetsNoLauncherSecretAndNoBindHost() {
@@ -84,6 +99,8 @@ final class LaunchEnvironmentTests: XCTestCase {
         XCTAssertEqual(env["TTS_SERVICE_SECRET"], "tts-secret-value")
         XCTAssertEqual(env["AUDICLE_MAC_APP"], "true")
         XCTAssertEqual(env["WEB_WORKERS"], "1")
+        XCTAssertEqual(env["RENDER_URL"], "http://127.0.0.1:51235")
+        XCTAssertEqual(env["RENDER_SERVICE_SECRET"], "render-secret-value")
     }
 
     func testNetworkSettingChangesBindHostAndBaseURL() {

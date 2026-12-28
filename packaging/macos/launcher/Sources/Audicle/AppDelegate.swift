@@ -15,7 +15,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         launcherSecret: { [unowned self] in self.server.secrets.launcher },
         isServing: { [unowned self] in self.isServing },
         isFirstRun: { [unowned self] in await self.passwordState() == .unset })
-    private lazy var prefetch = ModelPrefetch(environment: {
+    private lazy var prefetch = ModelPrefetch(paths: paths, environment: {
         let layout = BundleLayout.standard
         return LaunchEnvironment.base(
             layout: layout, paths: .standard,
@@ -143,10 +143,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.prefetchPercent = pct
             self?.refreshStatus()
         }
-        prefetch.onFinish = { [weak self] ok in
-            self?.settings.didPrefetchModel = ok
-            self?.refreshStatus()
+        prefetch.onStepFinish = { [weak self] step in
+            switch step {
+            case .model: self?.settings.didPrefetchModel = true
+            case .browser: self?.settings.didPrefetchBrowser = true
+            }
         }
+        prefetch.onFinish = { [weak self] _ in self?.refreshStatus() }
     }
 
     private func buildMainMenu() {
@@ -224,7 +227,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(makeTrackedItem("Keep Mac awake while Audicle is working", #selector(toggleKeepAwakeJobs), into: &awakeJobItems))
         menu.addItem(makeTrackedItem("Keep Mac awake for Culvert", #selector(toggleKeepAwakeCulvert), into: &awakeCulvertItems))
         menu.addItem(.separator())
-        menu.addItem(makeTrackedItem("Download speech model", #selector(downloadModel), into: &modelItems))
+        menu.addItem(makeTrackedItem("Download speech model and browser", #selector(downloadModel), into: &modelItems))
         menu.addItem(makeItem("Show logs", #selector(showLogs)))
         menu.addItem(makeItem("Open data folder", #selector(openDataFolder)))
         menu.addItem(makeItem("Restart Audicle", #selector(restartServer)))
@@ -384,8 +387,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if let update = updates.notice { item.title = "Update available: \(update.version)" }
         }
         var title: String
-        if let pct = prefetchPercent {
-            title = "Downloading speech model \(pct)%"
+        if let text = prefetch.currentStep?.statusText(percent: prefetchPercent) {
+            title = text
         } else {
             switch server.state {
             case .starting: title = "Starting"
@@ -409,6 +412,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if mainWindow.hasLoadedOnce { mainWindow.reload() }
     }
 
+    private var prefetchDone: Bool { settings.didPrefetchModel && settings.didPrefetchBrowser }
+
+    // Downloads only what has not completed: the model and the browser are recorded separately.
+    private func startPrefetch() {
+        guard !prefetchDone, !prefetch.isRunning else { return }
+        prefetch.start(model: !settings.didPrefetchModel, browser: !settings.didPrefetchBrowser)
+    }
+
     private func serverBecameReady() {
         if openWhenReady {
             mainWindow.show()
@@ -420,7 +431,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             Task { [self] in await showReturnedToLoopback(reason) }
         }
         evaluateExposure()
-        if !settings.didPrefetchModel && !prefetch.isRunning { prefetch.start() }
+        startPrefetch()
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
@@ -433,7 +444,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         for item in loginItems { item.state = loginEnabled ? .on : .off }
         for item in awakeJobItems { item.state = settings.keepAwakeForJobs ? .on : .off }
         for item in awakeCulvertItems { item.state = settings.keepAwakeForCulvert ? .on : .off }
-        for item in modelItems { item.isHidden = settings.didPrefetchModel || prefetch.isRunning }
+        for item in modelItems { item.isHidden = prefetchDone || prefetch.isRunning }
     }
 
     // MARK: actions
@@ -524,7 +535,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func downloadModel() {
-        if !prefetch.isRunning { prefetch.start() }
+        startPrefetch()
     }
 
     @objc private func showLogs() {

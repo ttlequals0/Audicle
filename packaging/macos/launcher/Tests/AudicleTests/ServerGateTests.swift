@@ -39,11 +39,12 @@ final class ListenerCheckTests: XCTestCase {
         XCTAssertFalse(ListenerCheck.ownsPort(listeners: [42, 7], child: 42))
     }
 
-    func testRotatingTheLauncherSecretKeepsTheSpeechSecret() {
-        let old = LaunchSecrets(launcher: "old", tts: "tts")
+    func testRotatingTheLauncherSecretKeepsTheServiceSecrets() {
+        let old = LaunchSecrets(launcher: "old", tts: "tts", render: "render")
         let new = old.rotatingLauncher { "new" }
         XCTAssertEqual(new.launcher, "new")
         XCTAssertEqual(new.tts, "tts")
+        XCTAssertEqual(new.render, "render")
         XCTAssertNotEqual(old.rotatingLauncher().launcher, old.launcher)
     }
 }

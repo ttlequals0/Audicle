@@ -36,6 +36,11 @@ struct SettingsStore {
         nonmutating set { defaults.set(newValue, forKey: "didPrefetchModel") }
     }
 
+    var didPrefetchBrowser: Bool {
+        get { defaults.bool(forKey: "didPrefetchBrowser") }
+        nonmutating set { defaults.set(newValue, forKey: "didPrefetchBrowser") }
+    }
+
     var lastNotifiedUpdateVersion: String? {
         get { defaults.string(forKey: "lastNotifiedUpdateVersion") }
         nonmutating set { defaults.set(newValue, forKey: "lastNotifiedUpdateVersion") }
@@ -62,10 +67,12 @@ struct AppPaths: Equatable {
     var cache: URL { root.appendingPathComponent("cache", isDirectory: true) }
     var numbaCache: URL { cache.appendingPathComponent("numba", isDirectory: true) }
     var matplotlibCache: URL { cache.appendingPathComponent("matplotlib", isDirectory: true) }
+    // XDG_CACHE_HOME for the render service and the browser download; Camoufox uses <this>/camoufox.
+    var browserCache: URL { cache.appendingPathComponent("browser", isDirectory: true) }
 
     func logFile(for name: String) -> URL { logs.appendingPathComponent("\(name).log") }
 
-    var all: [URL] { [data, reference, prompts, corrections, logs, cache, numbaCache, matplotlibCache] }
+    var all: [URL] { [data, reference, prompts, corrections, logs, cache, numbaCache, matplotlibCache, browserCache] }
 
     func createDirectories() {
         for dir in all {
@@ -84,6 +91,7 @@ struct BundleLayout: Equatable {
     var python: URL { resources.appendingPathComponent("python/bin/python3.14") }
     var backendDir: URL { resources.appendingPathComponent("app", isDirectory: true) }
     var ttsDir: URL { resources.appendingPathComponent("tts-wrapper", isDirectory: true) }
+    var renderDir: URL { resources.appendingPathComponent("render", isDirectory: true) }
     var parentGuard: URL { resources.appendingPathComponent("parent_guard.py") }
     var serverEnv: URL { resources.appendingPathComponent("server.env") }
     var bin: URL { resources.appendingPathComponent("bin", isDirectory: true) }

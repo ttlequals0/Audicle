@@ -1,6 +1,6 @@
 import Foundation
 
-// One child process the launcher runs. Adding the render service or a local LLM later is one more spec.
+// One child process the launcher runs. Adding a local LLM later is one more spec.
 struct ProcessSpec: Equatable {
     enum Readiness: Equatable {
         case none
@@ -53,6 +53,7 @@ enum ProcessPlan {
         let python = layout.python.path
         let guardScript = layout.parentGuard.path
         let ttsHealth = URL(string: "http://\(Endpoints.loopbackHost):\(config.ttsPort)/health/live")!
+        let renderHealth = URL(string: "http://\(Endpoints.loopbackHost):\(config.renderPort)/health/live")!
         let webHealth = Endpoints(port: config.webPort).healthURL
 
         let tts = ProcessSpec(
@@ -65,6 +66,19 @@ enum ProcessPlan {
             readiness: .httpOK(ttsHealth),
             logFile: paths.logFile(for: "tts-wrapper").path,
             port: config.ttsPort,
+            repickablePort: true,
+            restartsStack: true
+        )
+        let render = ProcessSpec(
+            name: "render",
+            executable: python,
+            // listen.py reads RENDER_PORT and RENDER_BIND_HOST from the environment.
+            arguments: ParentGuard.arguments(script: guardScript, module: "listen.py", args: []),
+            workingDirectory: layout.renderDir.path,
+            environment: LaunchEnvironment.render(base: base, paths: paths, config: config, secrets: secrets),
+            readiness: .httpOK(renderHealth),
+            logFile: paths.logFile(for: "render").path,
+            port: config.renderPort,
             repickablePort: true,
             restartsStack: true
         )
@@ -93,6 +107,6 @@ enum ProcessPlan {
             repickablePort: false,
             restartsStack: false
         )
-        return [tts, web, worker]
+        return [tts, render, web, worker]
     }
 }

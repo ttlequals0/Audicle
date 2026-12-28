@@ -5,14 +5,15 @@ import Security
 struct LaunchSecrets: Equatable {
     let launcher: String
     let tts: String
+    let render: String
 
-    // A new launcher secret for each web process start; the speech service secret stays.
+    // A new launcher secret for each web process start; the speech and render service secrets stay.
     func rotatingLauncher(_ generate: () -> String = { LaunchSecrets.randomHex() }) -> LaunchSecrets {
-        LaunchSecrets(launcher: generate(), tts: tts)
+        LaunchSecrets(launcher: generate(), tts: tts, render: render)
     }
 
     static func generate() -> LaunchSecrets {
-        LaunchSecrets(launcher: randomHex(), tts: randomHex())
+        LaunchSecrets(launcher: randomHex(), tts: randomHex(), render: randomHex())
     }
 
     static func randomHex(bytes count: Int = 32) -> String {
