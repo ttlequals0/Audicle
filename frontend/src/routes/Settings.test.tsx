@@ -469,7 +469,7 @@ describe("SettingsRoute secret encryption", () => {
         document.dispatchEvent(new Event("visibilitychange"));
       });
       visibility.mockRestore();
-      expect(screen.queryByText(SECRET)).not.toBeInTheDocument();
+      await waitFor(() => expect(screen.queryByText(SECRET)).not.toBeInTheDocument());
       expect(document.body.textContent).not.toContain(SECRET);
     });
 
