@@ -451,7 +451,7 @@ const ARTWORK_SOURCE_LABEL: Record<ArtworkSource, string> = {
   url: "Artwork URL",
   default_feed_upload: "Default feed's uploaded image",
   default_feed_url: "Default feed's artwork URL",
-  builtin: "Built-in cover",
+  builtin: "Fallback cover",
 };
 
 // Preview of the image the feed uses, plus upload and remove for the feed's own file.

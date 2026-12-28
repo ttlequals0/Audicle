@@ -370,7 +370,7 @@ def test_artless_episode_in_an_artless_feed_gets_the_podcast_app_fallback(
 
 
 def test_artless_fallback_follows_the_runtime_default_artwork_setting(env: Path) -> None:
-    _seed(env)
+    _, second = _seed(env)
     conn = database.connect(database.db_path(env))
     try:
         conn.execute(
@@ -382,3 +382,4 @@ def test_artless_fallback_follows_the_runtime_default_artwork_setting(env: Path)
         conn.close()
     with _client(env) as client:
         assert _artless_cover(client) == "https://img.example.test/runtime.jpg"
+        assert _feed_cover(client, second.id) == "https://img.example.test/runtime.jpg"
