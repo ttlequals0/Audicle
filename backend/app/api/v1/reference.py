@@ -253,8 +253,10 @@ async def upload_slot(
     voice: Annotated[UploadFile, File(description="voice clip for this slot (WAV/MP3/M4A/FLAC/OGG)")],
     label: Annotated[str | None, Form()] = None,
 ) -> dict[str, Any]:
-    """Install or replace the clip in slot ``slot``. No /reload -- slots are
-    selected per job via /select-voice."""
+    """Install or replace the clip in slot ``slot``.
+
+    Each job selects its voice through /select-voice. No /reload is needed.
+    """
 
     candidate = await _read_upload_capped(voice)
     candidate, sample_rate, duration_secs = await asyncio.to_thread(

@@ -162,6 +162,14 @@ def test_login_returns_200_and_csrf_token_on_success(auth_env) -> None:
     assert "audicle_csrf" in cookies
 
 
+def test_validation_failure_omits_the_submitted_password(auth_env) -> None:
+    with _client() as client:
+        response = client.post("/api/v1/auth/login", json={"password": ["private-password"]})
+    assert response.status_code == 400
+    assert response.json()["details"]["errors"][0]["loc"] == ["body", "password"]
+    assert "private-password" not in response.text
+
+
 def test_login_returns_401_on_wrong_password(auth_env) -> None:
     with _client() as client:
         response = client.post("/api/v1/auth/login", json={"password": "wrong"})

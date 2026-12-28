@@ -260,12 +260,14 @@ Login protection and cookie policy are runtime settings. Only the signing key an
 | `AUDICLE_SETUP_TOKEN_REQUIRED` | `False` | env-only |
 | `AUDICLE_APP_LAUNCHER_SECRET` | `` | env-only |
 | `AUDICLE_MAC_APP` | `False` | env-only |
-| `TTS_SERVICE_SECRET` | `` | env-only. Sent only to the `TTS_URL` set in the environment, so changing the URL in Settings stops it being sent |
-| `RENDER_SERVICE_SECRET` | `` | env-only. Sent only to the `RENDER_URL` set in the environment, so changing the URL in Settings stops it being sent |
+| `TTS_SERVICE_SECRET` | `` | env-only. Restricted to the origin of `TTS_URL` |
+| `RENDER_SERVICE_SECRET` | `` | env-only. Restricted to the origin of `RENDER_URL` |
 
-`TTS_SERVICE_SECRET` and `RENDER_SERVICE_SECRET` are shared secrets for the TTS wrapper and the render sidecar. Set the same value on the sidecar and on the app. The sidecar then answers 401 to any request without it in the `X-Audicle-Service-Secret` header, except `GET /health/live`. The app sends the header on every call to that sidecar and never returns the value. If the URL in Settings differs from the environment value, the app withholds the secret and the sidecar answers 401. `GET /health/ingestion` and the sidecar settings in Settings then say so, naming only the hosts. Empty on both sides means no check, which is how the Docker network setup runs. Use them when the sidecar listens on a machine other local programs can reach.
+Set `TTS_SERVICE_SECRET` and `RENDER_SERVICE_SECRET` in `.env` if other programs can reach the sidecars. Use a different secret for each service. Compose gives each secret to the app and its matching sidecar. If you run them separately, set the same value on both ends. Leave a secret empty to turn off that check.
 
-`AUDICLE_SETUP_TOKEN` is your own token for setting the first admin password, sent as `X-Audicle-Setup-Token`. Empty means Audicle generates one and logs it once at startup. A value shorter than 16 characters stops startup with an error. `AUDICLE_SETUP_TOKEN_REQUIRED=true` asks for the token from every caller, including this machine. `AUDICLE_APP_LAUNCHER_SECRET` is the per-launch secret the Mac app sends as `X-Audicle-Launcher-Secret`; a loopback request that presents it needs no token. `AUDICLE_MAC_APP=true` makes the setup state report `is_mac_app`. See [Installation](installation.md#first-start).
+A protected sidecar returns 401 without a valid `X-Audicle-Service-Secret` header. Only `GET /health/live` skips this check. Audicle sends the secret when the scheme, host, and port match the URL in the environment. Changing only the path still sends it. If Audicle withholds a secret, `GET /health/ingestion` and Settings show the hosts and ports. The API never returns the secret.
+
+`AUDICLE_SETUP_TOKEN` sets the token for the first admin password. API clients send it in `X-Audicle-Setup-Token`. Leave it empty to generate a token and log it once per process at startup. A token shorter than 16 characters stops startup. `AUDICLE_SETUP_TOKEN_REQUIRED=true` requires the token even on loopback. The Mac app can send its per-launch `AUDICLE_APP_LAUNCHER_SECRET` in `X-Audicle-Launcher-Secret` over loopback instead. `AUDICLE_MAC_APP=true` sets `is_mac_app` in the setup state. See [Installation](installation.md#first-start).
 
 `AUDICLE_MASTER_PASSPHRASE` unlocks the encrypted store for API keys, cookie jars and the Culvert address. It is optional. A fresh install with no admin password and no stored secrets generates a key file named `.encryption_key` in the data directory instead. When the variable is set, it always wins over that file. Setting it on an install that ran without one encrypts the existing plain-text secrets at the next start, after a database snapshot. Without any key, saving an API key or a cookie jar returns `409`. Setting it on an install that already encrypted with the generated key file makes those secrets unreadable. To fix that, run `scripts/rotate_master_passphrase.py` with the variable unset. `GET /api/v1/settings` counts the affected secrets as `encryption.unreadable_secrets`. Losing the passphrase or the key file makes the stored secrets unrecoverable, and values given through environment variables still work. See [Secret encryption](secret-encryption.md).
 
@@ -282,7 +284,7 @@ Use the TTS wrapper controls in Settings or `PUT /api/v1/settings/sidecars`. The
 | `TTS_SAMPLE_RATE` | `24000` | Provisional; the model's own rate replaces it at load |
 | `TTS_REQUEST_TIMEOUT_SECONDS` | `120` | Per-request inference budget |
 | `WHISPER_ENABLED` | `false` | Enable lazy loading of faster-whisper for verification |
-| `WHISPER_DEVICE` | follows `TTS_DEVICE` | Verification device: `cuda`, `cuda:N` or `cpu`. Not `mps`; with `TTS_DEVICE=mps` it follows `cpu` |
+| `WHISPER_DEVICE` | follows `TTS_DEVICE` | Choose `cuda`, `cuda:N`, or `cpu` for verification. With `TTS_DEVICE=mps`, Whisper defaults to `cpu` |
 | `WHISPER_COMPUTE_TYPE` | `float16` on CUDA, `int8` on CPU | Verification model compute type |
 | `WHISPER_MODEL` | `base` | faster-whisper model size |
 | `TTS_MEMORY_SOFT_LIMIT_MB` | `8000` | RSS above this runs cleanup after a chunk; 0 disables |

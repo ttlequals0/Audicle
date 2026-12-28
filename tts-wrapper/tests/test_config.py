@@ -11,7 +11,7 @@ def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv(name, raising=False)
 
 
-def test_defaults_are_cuda(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_defaults_are_cuda() -> None:
     cfg = Config.from_env()
     assert (cfg.device, cfg.whisper_device, cfg.whisper_compute_type) == ("cuda", "cuda", "float16")
 
@@ -31,7 +31,8 @@ def test_tts_device_rejects_unknown_values(monkeypatch: pytest.MonkeyPatch, devi
 
 def test_whisper_follows_tts_device_except_mps(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("TTS_DEVICE", "cuda:1")
-    assert Config.from_env().whisper_device == "cuda:1"
+    cfg = Config.from_env()
+    assert (cfg.whisper_device, cfg.whisper_compute_type) == ("cuda:1", "float16")
     monkeypatch.setenv("TTS_DEVICE", "mps")
     cfg = Config.from_env()
     assert (cfg.whisper_device, cfg.whisper_compute_type) == ("cpu", "int8")

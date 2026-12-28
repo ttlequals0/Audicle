@@ -39,6 +39,7 @@ podcast.db.backup-*
 # Node (Phase 11)
 node_modules/
 frontend/dist/
+*.tsbuildinfo
 
 # Editor / OS
 .DS_Store

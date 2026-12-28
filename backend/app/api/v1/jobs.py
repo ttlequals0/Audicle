@@ -209,8 +209,10 @@ async def delete_job(
     job_id: str,
     conn: Annotated[sqlite3.Connection, Depends(get_conn)],
 ) -> Response:
-    """Removes the job row only; the episode a done run produced stays in the
-    feed. A queued or processing job is rejected -- cancel it first."""
+    """Delete the job record and keep its published episode in the feed.
+
+    Cancel a staging, queued, or processing job before deleting it.
+    """
 
     job = jobs_service.get_job(conn, job_id)
     if job is None:

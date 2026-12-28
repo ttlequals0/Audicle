@@ -118,7 +118,8 @@ describe("Setup", () => {
     cleanup();
     setState({ token_required: true });
     renderSetup();
-    expect(await screen.findByLabelText("Setup token")).toBeInTheDocument();
+    expect(await screen.findByLabelText("Setup token")).toHaveAttribute("type", "password");
+    expect(screen.queryByRole("button", { name: "Continue without a password" })).not.toBeInTheDocument();
     expect(screen.getByText(/AUDICLE_SETUP_TOKEN/)).toBeInTheDocument();
   });
 
@@ -249,6 +250,8 @@ describe("Setup", () => {
     const user = userEvent.setup();
     renderSetup();
     await user.type(await screen.findByLabelText(/Password \(minimum/), "longpassword");
+    expect(screen.getByRole("button", { name: "Set password" })).toBeDisabled();
+    await user.type(screen.getByLabelText("Setup token"), "tok123");
     await user.click(screen.getByRole("button", { name: "Set password" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(message);
   });
@@ -459,13 +462,6 @@ describe("Setup", () => {
     await user.click(screen.getByRole("button", { name: "Continue without a password" }));
     expect(await screen.findByRole("heading", { name: "AI provider" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /3\. Voice/ })).toBeEnabled();
-  });
-
-  it("hides continue without a password when a token is required", async () => {
-    setState({ token_required: true });
-    renderSetup();
-    await screen.findByLabelText("Setup token");
-    expect(screen.queryByRole("button", { name: "Continue without a password" })).not.toBeInTheDocument();
   });
 
   it("redirects home when setup is complete", async () => {

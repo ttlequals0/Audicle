@@ -16,6 +16,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.api.access_log import safe_path
+from app.services.books import BookBusyError
 from app.services.feeds import CulvertAuthRequiredError, UnknownFeedError
 from app.services.jobs import FeedConflictError
 from app.services.secrets_crypto import SecretWriteRejected
@@ -56,14 +58,15 @@ def register(app: FastAPI) -> None:
 
     @app.exception_handler(RequestValidationError)
     async def _validation_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
-        # exc.errors() can carry non-JSON-safe ctx values (Pattern, Enum,
-        # exception instances) depending on the validator. jsonable_encoder
-        # coerces those into primitives so json.dumps doesn't fall through to
-        # the catch-all 500 handler.
+        # Raw input and validator context can contain passwords or API keys.
+        errors = [
+            {key: issue[key] for key in ("type", "loc", "msg") if key in issue}
+            for issue in exc.errors()
+        ]
         return envelope(
             status=400,
             error="Validation failed",
-            details={"errors": jsonable_encoder(exc.errors())},
+            details={"errors": jsonable_encoder(errors)},
         )
 
     @app.exception_handler(FeedConflictError)
@@ -85,6 +88,10 @@ def register(app: FastAPI) -> None:
     ) -> JSONResponse:
         return envelope(status=409, error=str(exc))
 
+    @app.exception_handler(BookBusyError)
+    async def _book_busy_handler(request: Request, exc: BookBusyError) -> JSONResponse:
+        return envelope(status=409, error=str(exc))
+
     @app.exception_handler(UnknownFeedError)
     async def _unknown_feed_handler(request: Request, exc: UnknownFeedError) -> JSONResponse:
         return envelope(status=404, error="feed not found")
@@ -95,7 +102,7 @@ def register(app: FastAPI) -> None:
             "Unhandled exception",
             extra={
                 "event": "unhandled_exception",
-                "path": str(request.url.path),
+                "path": safe_path(request.url.path),
                 "method": request.method,
             },
         )

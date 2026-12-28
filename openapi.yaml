@@ -791,15 +791,12 @@ paths:
       tags:
       - source-fallbacks
       summary: Test the bypass config against one URL
-      description: 'Run the stored bypass config against ``url`` once and report what
-        came back, so
+      description: 'Fetch ``url`` once with the saved rules and cookies.
 
-        the operator can confirm a rule (and its cookie jar) actually fetches the
-        article.
 
-        Uses the real stored cookies but never echoes them -- only a char count, the
+        The response includes the matching strategy, character count, and a short
 
-        strategy that matched, and a short text sample of the extracted article.'
+        sample of the article. It omits the cookies.'
       operationId: test_source_fallback_api_v1_source_fallbacks_test_post
       requestBody:
         content:
@@ -1805,13 +1802,11 @@ paths:
       description: 'Rebuild chapters for a finished episode from its stored transcript.
 
 
-        Cues are one per TTS chunk, so the transcript already carries the timeline
+        Each cue marks one TTS chunk. Audicle uses those timestamps to rebuild
 
-        the chapter stage used; no TTS or re-encode is needed. Existing chapters
+        chapters without generating or encoding audio again. The episode keeps
 
-        survive a failed run, and the episode GUID is left alone because the audio
-
-        does not change.'
+        its GUID. If the rebuild fails, the existing chapters stay in place.'
       operationId: regenerate_chapters_api_v1_episodes__episode_id__chapters_post
       parameters:
       - name: episode_id
@@ -1996,10 +1991,10 @@ paths:
       tags:
       - jobs
       summary: Remove a finished run from Recents
-      description: 'Removes the job row only; the episode a done run produced stays
-        in the
+      description: 'Delete the job record and keep its published episode in the feed.
 
-        feed. A queued or processing job is rejected -- cancel it first.'
+
+        Cancel a staging, queued, or processing job before deleting it.'
       operationId: delete_job_api_v1_jobs__job_id__delete
       parameters:
       - name: job_id
@@ -2045,10 +2040,10 @@ paths:
       tags:
       - reference
       summary: Upload Slot
-      description: 'Install or replace the clip in slot ``slot``. No /reload -- slots
-        are
+      description: 'Install or replace the clip in slot ``slot``.
 
-        selected per job via /select-voice.'
+
+        Each job selects its voice through /select-voice. No /reload is needed.'
       operationId: upload_slot_api_v1_reference_slots__slot__post
       parameters:
       - name: slot
@@ -3713,9 +3708,8 @@ components:
         artwork_image_url:
           type: string
           title: Artwork Image Url
-          description: The image in use, for the admin preview. It carries the feed's
-            key when the feed requires one and no admin password is set; with a password
-            it is keyless (a logged-in session loads it without a key).
+          description: The admin preview URL includes the feed key only when the feed
+            requires a key and no admin password is set.
         explicit:
           type: boolean
           title: Explicit
@@ -3737,7 +3731,8 @@ components:
         feed_url:
           type: string
           title: Feed Url
-          description: Subscribe URL; carries the key when auth is on.
+          description: The subscription URL includes the key when feed authentication
+            is enabled.
         remote_feed_url:
           anyOf:
           - type: string
@@ -4658,6 +4653,10 @@ components:
         setup_needed:
           type: boolean
           title: Setup Needed
+          default: false
+        setup_token_required:
+          type: boolean
+          title: Setup Token Required
           default: false
       additionalProperties: false
       type: object

@@ -9,7 +9,7 @@ from app.culvert import identity, status
 from app.culvert.slug import slug_hash
 from app.culvert.state import settings_db
 from app.main import create_app
-from app.services import auth, feeds, runtime_settings
+from app.services import feeds, runtime_settings
 from fastapi.testclient import TestClient
 from pydantic import BaseModel, ValidationError
 
@@ -68,17 +68,6 @@ def _connected() -> None:
     db = settings_db(get_settings())
     snapshot = status.Snapshot(status.State.CONNECTED, None, status.utc_now_iso(), 30)
     status.StatusPublisher(db).publish(snapshot, status.fingerprint(_ident()))
-
-
-@pytest.fixture
-def locked(env: Path) -> TestClient:
-    database.run_migrations(env)
-    conn = database.connect(database.db_path(env))
-    try:
-        auth.set_password(conn, "s3cret-pass")
-    finally:
-        conn.close()
-    return TestClient(create_app())
 
 
 @pytest.mark.parametrize(("method", "url", "body"), _ROUTES)
@@ -468,7 +457,7 @@ def test_the_backstop_rolls_back_a_state_the_app_cannot_load(
     with _bad_env_client(env, monkeypatch) as client:
         monkeypatch.setattr(culvert_api, "valid_setting_url", lambda value: True)
         refused = client.put(CULVERT, json={"enabled": True})
-        assert refused.status_code == 400
+        assert refused.status_code == 400 and "https URL" in refused.json()["error"]
         assert client.get(CULVERT).json()["enabled"] is False
         assert not identity.identity_exists(settings_db(get_settings()))
 
@@ -497,17 +486,6 @@ def test_the_backstop_names_an_unrelated_failing_setting(
     assert refused.status_code == 400
     detail = refused.json()["error"]
     assert "UPLOAD_MAX_MB" in detail and "https URL" not in detail and "not-a-number" not in detail
-
-
-def test_the_backstop_reports_the_server_url_when_that_is_what_fails(
-    env: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from app.culvert import control as culvert_api
-
-    with _bad_env_client(env, monkeypatch) as client:
-        monkeypatch.setattr(culvert_api, "valid_setting_url", lambda value: True)
-        refused = client.put(CULVERT, json={"enabled": True})
-        assert refused.status_code == 400 and "https URL" in refused.json()["error"]
 
 
 def test_the_generic_settings_route_cannot_write_the_culvert_keys(env: Path) -> None:

@@ -151,19 +151,13 @@ def _store_password(
         if password_hash is None:
             conn.execute("DELETE FROM settings WHERE key = ?", (settings_store.APP_PASSWORD_KEY,))
         else:
-            conn.execute(
-                "INSERT INTO settings (key, value, updated_at) VALUES (?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now')) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",
-                (settings_store.APP_PASSWORD_KEY, password_hash),
-            )
-        conn.execute(
-            "INSERT INTO settings (key, value, updated_at) VALUES (?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now')) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",
-            (AUTH_GENERATION_KEY, str(generation)),
-        )
-        if password_hash is not None:
-            # Same transaction as the password, so no live setup token outlives it.
+            settings_store.set_without_commit(conn, settings_store.APP_PASSWORD_KEY, password_hash)
+            if expected is not None and expected[0] is None:
+                settings_store.set_without_commit(conn, settings_store.SETUP_STARTED_KEY, "1")
             conn.execute(
                 "DELETE FROM settings WHERE key = ?", (settings_store.GENERATED_SETUP_TOKEN_KEY,)
             )
+        settings_store.set_without_commit(conn, AUTH_GENERATION_KEY, str(generation))
         conn.commit()
         return generation
     except Exception:

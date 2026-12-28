@@ -1,25 +1,26 @@
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useState, type FormEvent } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { api, ApiError } from "../lib/api";
+import { errorMessage, useInvalidateFeedData } from "../lib/feeds";
 import StatusMessage, { type Msg } from "./StatusMessage";
 
 export default function SecuritySection({
   passwordSet,
   onChanged,
-  setupToken,
-  children,
+  tokenRequired = false,
   hideOpenWarning = false,
 }: {
   passwordSet: boolean;
   onChanged: () => void;
-  setupToken?: string;
-  // Fields shown above the password, inside the form so Enter in them submits it too.
-  children?: ReactNode;
+  tokenRequired?: boolean;
   hideOpenWarning?: boolean;
 }) {
+  const invalidateFeedData = useInvalidateFeedData();
+  const [token, setToken] = useState("");
+  const setupToken = !passwordSet && tokenRequired ? token.trim() : "";
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
-  const [msg, setMsg] = useState<Msg | string | null>(null);
+  const [msg, setMsg] = useState<Msg | null>(null);
 
   const m = useMutation({
     mutationFn: (clear: boolean) => {
@@ -32,41 +33,50 @@ export default function SecuritySection({
       });
     },
     onSuccess: (_data, clear) => {
-      setMsg(clear ? "Password removed" : "Password saved");
+      setMsg({ ok: true, text: clear ? "Password removed" : "Password saved" });
+      setToken("");
+      if (clear || !passwordSet) invalidateFeedData();
       setCurrent("");
       setNext("");
       onChanged();
       setTimeout(() => setMsg(null), 2500);
     },
     onError: (e) => {
-      if (e instanceof ApiError) {
-        if (e.status === 401) setMsg("Current password is incorrect");
-        else if (e.status === 403 || e.status === 423) setMsg({ ok: false, text: e.reason ?? `error ${e.status}` });
-        else if (e.status === 400)
-          setMsg(
-            typeof e.detail === "object" && e.detail && "detail" in e.detail
-              ? String((e.detail as { detail: unknown }).detail)
-              : "Invalid request"
-          );
-        else setMsg(`error ${e.status}`);
-      } else {
-        setMsg((e as Error).message);
-      }
+      const text = e instanceof ApiError && e.status === 401
+        ? "Current password is incorrect"
+        : errorMessage(e, "Could not save the password.");
+      setMsg({ ok: false, text });
     },
   });
 
+  const canSave = !m.isPending && next.length >= 8 && (!tokenRequired || passwordSet || !!setupToken);
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (!m.isPending && next.length >= 8) m.mutate(false);
+    if (canSave) m.mutate(false);
   };
 
   return (
     <form className="space-y-3" onSubmit={submit} noValidate>
-      {children}
       {!passwordSet && !hideOpenWarning && (
         <p className="text-danger text-sm">
           No password is set. Set one below to restrict admin access.
         </p>
+      )}
+      {!passwordSet && tokenRequired && (
+        <div>
+          <label className="label" htmlFor="setup-token">Setup token</label>
+          <input
+            id="setup-token"
+            className="field"
+            type="password"
+            autoComplete="off"
+            value={token}
+            onChange={(e) => setToken(e.target.value)}
+          />
+          <p className="text-sm text-mute mt-1">
+            Enter the token from the app log or the AUDICLE_SETUP_TOKEN environment variable.
+          </p>
+        </div>
       )}
       {passwordSet && (
         <div>
@@ -97,7 +107,7 @@ export default function SecuritySection({
         />
       </div>
       <div className="flex items-center gap-3 flex-wrap">
-        <button type="submit" className="btn-primary" disabled={m.isPending || next.length < 8}>
+        <button type="submit" className="btn-primary" disabled={!canSave}>
           {passwordSet ? "Change password" : "Set password"}
         </button>
         {passwordSet && (
@@ -113,7 +123,7 @@ export default function SecuritySection({
             Remove password
           </button>
         )}
-      <StatusMessage msg={msg} />
+        <StatusMessage msg={msg} />
       </div>
     </form>
   );

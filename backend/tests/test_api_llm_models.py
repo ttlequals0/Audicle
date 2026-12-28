@@ -10,6 +10,8 @@ from app.core import database
 from app.main import create_app
 from fastapi.testclient import TestClient
 
+from tests.conftest import _patch_async_client
+
 
 @pytest.fixture(autouse=True)
 def _clear_model_cache(monkeypatch: pytest.MonkeyPatch):
@@ -18,16 +20,6 @@ def _clear_model_cache(monkeypatch: pytest.MonkeyPatch):
     yield
     llm._model_cache.clear()
     get_settings.cache_clear()
-
-
-def _patch_async_client(monkeypatch: pytest.MonkeyPatch, transport: httpx.MockTransport) -> None:
-    original = httpx.AsyncClient
-
-    def factory(*args, **kwargs):
-        kwargs.setdefault("transport", transport)
-        return original(*args, **kwargs)
-
-    monkeypatch.setattr(httpx, "AsyncClient", factory)
 
 
 def _transport(*responses) -> httpx.MockTransport:

@@ -953,7 +953,11 @@ export default function SettingsRoute() {
     "Feed rules": <FeedRulesWidget />,
     "Admin access": authStatus ? (
       <>
-        <SecuritySection passwordSet={authStatus.password_set} onChanged={refreshAuth} />
+        <SecuritySection
+          passwordSet={authStatus.password_set}
+          tokenRequired={authStatus.setup_token_required}
+          onChanged={refreshAuth}
+        />
         <EncryptionKeyReveal encryption={encryption} passwordSet={authStatus.password_set} isMacApp={!!authStatus.is_mac_app} />
       </>
     ) : null,

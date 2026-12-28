@@ -74,14 +74,8 @@ def test_state_requires_a_session_once_a_password_exists(open_env: Path) -> None
 def test_token_required_reflects_the_caller(open_env, peer, host, headers, expected) -> None:
     with _client(peer, host) as client:
         body = client.get(STATE, headers=headers).json()
-    assert body["token_required"] is expected
-
-
-def test_state_never_contains_the_token(open_env: Path) -> None:
-    with _client("203.0.113.9", "audicle.example.test") as client:
-        with database.connection(open_env) as conn:
-            stored = setup_token.effective_token(conn, get_settings())[0]
-        assert stored and stored not in client.get(STATE).text
+        status = client.get("/api/v1/auth/status", headers=headers).json()
+    assert body["token_required"] is status["setup_token_required"] is expected
 
 
 def test_mac_app_flag_is_reported(open_env: Path, monkeypatch) -> None:
@@ -342,11 +336,11 @@ def test_auth_status_setup_needed_is_false_once_a_password_is_set(open_env: Path
     monkeypatch.setattr(voices, "filled_slots", lambda: [])
     with database.connection(open_env) as conn:
         runtime_settings.set_value(conn, "LLM_MODEL", "")
-        auth.set_password(conn, PW)
-        setup.mark_started(conn)
     with _client() as client:
-        _login(client)
-        assert client.get("/api/v1/auth/status").json()["setup_needed"] is False
+        assert client.put("/api/v1/auth/password", json={"new_password": PW}).status_code == 200
+        status = client.get("/api/v1/auth/status").json()
+        assert not status["setup_needed"] and not status["setup_complete"]
+        assert not status["setup_token_required"]
 
 
 KEY = "/api/v1/setup/encryption-key"

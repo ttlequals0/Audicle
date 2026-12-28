@@ -10,7 +10,7 @@ volume.
 - **Code**: Audicle ships this wrapper under MIT, matching the root application.
 - **Model weights**: Chatterbox is MIT-licensed. The wrapper downloads the
   weights from Hugging Face on first run; Audicle does not redistribute them.
-- **Watermark**: every output carries Resemble's inaudible PerTh watermark.
+- **Watermark**: every output includes Resemble's inaudible PerTh watermark.
   The library has no flag to disable it.
 
 Personal self-hosted use is fine. Check the model license before redistributing

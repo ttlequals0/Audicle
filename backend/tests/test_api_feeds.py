@@ -10,7 +10,6 @@ from app.core import database
 from app.core.paths import media_dir
 from app.main import create_app
 from app.services import (
-    auth,
     books,
     episodes,
     feed_revision,
@@ -98,17 +97,6 @@ _ROUTES = [
 ]
 
 
-@pytest.fixture
-def locked(env: Path) -> TestClient:
-    database.run_migrations(env)
-    conn = database.connect(database.db_path(env))
-    try:
-        auth.set_password(conn, "s3cret-pass")
-    finally:
-        conn.close()
-    return TestClient(create_app())
-
-
 @pytest.mark.parametrize(("method", "url", "body"), _ROUTES)
 def test_feed_routes_require_a_session(locked: TestClient, method, url, body) -> None:
     assert locked.request(method, url, json=body).status_code == 401
@@ -152,6 +140,19 @@ def test_feed_url_is_keyed_only_when_auth_is_on(env: Path) -> None:
     assert keyed["feed_url"].endswith(f"?key={key}")
     assert "auth_key" not in keyed
     assert key not in [v for k, v in keyed.items() if k != "feed_url" and isinstance(v, str)]
+
+
+def test_patch_default_auth_creates_a_key_and_preserves_it_on_reenable(env: Path) -> None:
+    with _client(env) as client:
+        default = client.get(f"{API}/feeds").json()[0]
+        url = f"{API}/feeds/{default['id']}"
+        keyed = client.patch(url, json={"auth_enabled": True}).json()
+        key = client.get(f"{url}/auth").json()["key"]
+        assert key and keyed["feed_url"].endswith(f"?key={key}")
+        assert client.get(f"/rss/{default['slug']}.xml").status_code == 401
+        assert client.get(f"/rss/{default['slug']}.xml?key={key}").status_code == 200
+        assert client.patch(url, json={"auth_enabled": False}).status_code == 200
+        assert client.put(f"{url}/auth", json={"enabled": True}).json()["key"] == key
 
 
 def test_create_needs_only_a_title_and_rejects_the_rest(env: Path) -> None:
@@ -198,6 +199,10 @@ def test_artwork_url_accepts_absolute_http_and_https(env: Path, url: str) -> Non
         "   ",
         " https://img.test/a.jpg",
         "https://img.test/a b.jpg",
+        "https://img.test:invalid/a.jpg",
+        "https://img.test:65536/a.jpg",
+        "https://user:password@img.test/a.jpg",
+        "https://img.test/a\x00.jpg",
     ],
 )
 def test_artwork_url_rejects_anything_but_an_absolute_http_url(env: Path, url: str) -> None:

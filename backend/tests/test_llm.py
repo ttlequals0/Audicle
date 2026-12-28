@@ -8,28 +8,7 @@ import pytest
 from app.config import get_settings
 from app.services import llm
 
-
-def _patch_async_client(monkeypatch: pytest.MonkeyPatch, transport: httpx.MockTransport) -> None:
-    original = httpx.AsyncClient
-
-    def factory(*args, **kwargs):
-        kwargs.setdefault("transport", transport)
-        return original(*args, **kwargs)
-
-    monkeypatch.setattr(httpx, "AsyncClient", factory)
-
-
-def _capture_transport(*, response: httpx.Response):
-    """A MockTransport that records the request it sees so the test can assert
-    the wire format the LLM client sent."""
-
-    captured: dict[str, httpx.Request] = {}
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        captured["request"] = request
-        return response
-
-    return httpx.MockTransport(handler), captured
+from tests.conftest import _capture_transport, _patch_async_client
 
 
 def _openai_ok(text: str = "cleaned") -> httpx.Response:

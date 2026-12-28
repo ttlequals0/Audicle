@@ -6,7 +6,7 @@ Audicle ships one channel. Every release publishes four stack images under its v
 
 | Docker tags | What they are |
 |---|---|
-| `<version>` | An immutable release: `ttlequals0/audicle`, `ttlequals0/audicle-tts`, `ttlequals0/audicle-render`, and `ttlequals0/audicle-render-egress` all carry it |
+| `<version>` | An immutable release: `ttlequals0/audicle`, `ttlequals0/audicle-tts`, `ttlequals0/audicle-render`, and `ttlequals0/audicle-render-egress` all use it |
 | `<version>-cpu` | The CPU-only wrapper build (`ttlequals0/audicle-tts` only), for deployments without a CUDA GPU |
 | `latest-cpu` | The CPU-only wrapper build of the newest released version on main (`ttlequals0/audicle-tts` only); repointed with `latest` |
 | `latest` | The newest released version on main; repointed after merge, never from an unmerged branch |

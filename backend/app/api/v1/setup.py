@@ -15,10 +15,10 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict
 
 from app.api.deps import check_session_and_csrf, get_conn
-from app.api.v1.auth import _LOGIN_LIMITER
+from app.api.v1.auth import _LOGIN_LIMITER, setup_token_required
 from app.config import Settings, get_settings
 from app.culvert import control
-from app.services import auth, runtime_settings, secrets_crypto, setup, setup_token
+from app.services import auth, runtime_settings, secrets_crypto, setup
 
 router = APIRouter(prefix="/setup", tags=["setup"])
 
@@ -57,22 +57,14 @@ class FeedAccessRequest(BaseModel):
 
 def _state(request: Request, conn: sqlite3.Connection, base: Settings) -> SetupState:
     password_set = auth.is_password_set(conn)
-    token_required = False
-    if not password_set:
-        decision = setup_token.decision_for(
-            conn,
-            base,
-            peer=request.client.host if request.client else None,
-            host=request.headers.get("host", ""),
-            headers=dict(request.headers),
-        )
-        token_required = decision.access != setup_token.SETUP_NONE
-    effective = runtime_settings.overlay_from_conn(base, conn)
+    effective = getattr(request.state, "effective_settings", None) or runtime_settings.overlay_from_conn(
+        base, conn
+    )
     _, key_source = secrets_crypto.master_passphrase()
     return SetupState(
         complete=setup.is_complete(conn, password_set),
         password_set=password_set,
-        token_required=token_required,
+        token_required=setup_token_required(request, conn, password_set),
         steps=SetupSteps(**setup.steps(conn, effective, password_set)),
         is_mac_app=base.AUDICLE_MAC_APP,
         crypto_ready=key_source != secrets_crypto.SOURCE_NONE,
@@ -114,10 +106,9 @@ async def put_feed_access(
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> SetupState:
     try:
-        await control.update(settings, enabled=payload.choice == "culvert")
+        await control.update(settings, feed_access=payload.choice)
     except control.CulvertUpdateError as exc:
         raise exc.to_http() from exc
-    setup.set_feed_access(conn, payload.choice)
     return _state(request, conn, settings)
 
 

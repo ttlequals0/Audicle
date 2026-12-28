@@ -35,7 +35,7 @@ A relay operator could learn what you listen to. They cannot get into your Audic
 
 ### What a relay can never reach
 
-- The Audicle web interface, the API and your password. Culvert only carries what a podcast app fetches: feeds, audio, artwork, transcripts and chapters.
+- The Audicle web interface, the API and your password. Culvert forwards only the feeds, audio, artwork, transcripts, and chapters that podcast apps request.
 - Your LLM and other service API keys. They never travel through the relay.
 - Anything else on your network.
 
@@ -87,7 +87,7 @@ Run your own relay, or use a tunnel or VPN you control to reach the server, in t
 - You use local feeds made from your own audio files.
 - You do not want anyone outside your home to have a record of what you listen to.
 
-A relay you run yourself removes the operator from the list above. Cloudflare still carries the traffic.
+A relay you run yourself removes the operator from the list above. The traffic still passes through Cloudflare.
 
 ### Rules for the official relay
 
@@ -132,7 +132,7 @@ The address token is the same for every feed on this server and is created on fi
 - **Both addresses work.** A request that arrives directly gets the local address in its links. A request that arrives through Culvert gets the remote address in its links, so the audio and artwork follow the address the feed was fetched through.
 - **Moving a subscription means re-adding it.** A podcast app subscription is one URL. To move a show between local and remote, add it again in the app.
 - **Feed keys.** Remote requests always need the feed's key. A request without a valid key is refused with 401.
-- **API.** Feeds carry `remote_feed_url` beside the local URL. See [API](#api).
+- **API.** Feed responses include `remote_feed_url` alongside the local URL. See [API](#api).
 
 ## Turn it off
 
@@ -169,9 +169,9 @@ Local URLs gain a key too, so a subscription made before you turned Culvert on n
 
 ## Change the relay server
 
-Settings > Services > Culvert > Relay server takes an HTTPS URL with a host and no path, such as `https://relay.example.com`.
+Settings > Services > Culvert > Relay server takes an HTTPS URL with a host and no path, such as `https://relay.example.com`. Use the final address. Audicle rejects redirects to keep the relay credentials on the server you chose.
 
-A different relay needs a new address. If you already have an address, Audicle shows a warning first: every remote feed URL changes, and podcast apps that use a remote URL stop updating until you add the feeds again. The old server forgets the old address on its own. It changes the server only after you confirm. The API behaves the same way: `PUT /api/v1/culvert` with a new `server_url` returns 409 unless `confirm` is `true`.
+A different relay needs a new address. If you already have an address, Audicle warns you before switching. Every remote feed URL changes. Add the new URLs to your podcast apps to keep receiving updates. The old server forgets the old address on its own. Audicle switches servers only after you confirm. `PUT /api/v1/culvert` with a new `server_url` returns 409 unless `confirm` is `true`.
 
 ## Limits
 

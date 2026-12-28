@@ -11,6 +11,7 @@ from contextlib import contextmanager
 from enum import StrEnum
 from typing import NamedTuple
 
+from app.core import database
 from app.services import secrets_crypto, settings_store
 
 ROUTE_TOKEN_KEY = "culvert_route_token"
@@ -20,11 +21,6 @@ PENDING_SECRET_KEY = "culvert_pending_secret"
 IDENTITY_KEYS = (ROUTE_TOKEN_KEY, INSTANCE_SECRET_KEY, SLUG_KEY_KEY)
 KEY_PREFIX = "culvert_"
 HEX64 = re.compile(r"[0-9a-f]{64}")
-
-_UPSERT = (
-    "INSERT INTO settings(key,value,updated_at) VALUES(?,?,strftime('%Y-%m-%dT%H:%M:%SZ','now')) "
-    "ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at"
-)
 
 
 class SettingsDb:
@@ -59,15 +55,9 @@ class SettingsDb:
             return
         conn = self._open()
         try:
-            conn.execute("BEGIN IMMEDIATE")
-            self._local.conn = conn
-            try:
+            with database.write_transaction(conn):
+                self._local.conn = conn
                 yield conn
-            except BaseException:
-                conn.rollback()
-                raise
-            else:
-                conn.commit()
         finally:
             self._local.conn = None
             conn.close()
@@ -116,7 +106,7 @@ class SettingsDb:
 
     def set_setting(self, key: str, value: str) -> None:
         with self._write() as conn:
-            conn.execute(_UPSERT, (key, value))
+            settings_store.set_without_commit(conn, key, value)
 
     def clear_setting(self, key: str) -> None:
         with self._write() as conn:
@@ -132,7 +122,7 @@ class SettingsDb:
         with self._write() as conn:
             row = conn.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
             if row is not None and row["value"] == expected:
-                conn.execute(_UPSERT, (key, value))
+                settings_store.set_without_commit(conn, key, value)
                 return value
             return row["value"] if row is not None else ""
 
@@ -141,7 +131,7 @@ class SettingsDb:
         with self._write() as conn:
             row = conn.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
             merged = merge_fn(row["value"] if row else None)
-            conn.execute(_UPSERT, (key, merged))
+            settings_store.set_without_commit(conn, key, merged)
         return merged
 
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ctypes
 import os
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -19,7 +20,7 @@ def test_rss_mb_reports_a_plausible_size() -> None:
     this returns a constant."""
 
     value = memory.rss_mb()
-    if not Path("/proc/self/statm").exists():
+    if sys.platform != "darwin" and not Path("/proc/self/statm").exists():
         assert value == 0
         return
     assert value > 0

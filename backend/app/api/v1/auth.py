@@ -16,7 +16,13 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 from slowapi import Limiter
 
-from app.api.deps import SESSION_KEY_USER, get_conn, limiter_key, require_admin
+from app.api.deps import (
+    SESSION_KEY_USER,
+    get_conn,
+    get_effective_settings,
+    limiter_key,
+    require_admin,
+)
 from app.config import Settings, get_settings
 from app.services import auth, csrf, runtime_settings, setup, setup_token
 
@@ -85,6 +91,7 @@ class StatusResponse(BaseModel):
     is_mac_app: bool = False
     setup_complete: bool = False
     setup_needed: bool = False
+    setup_token_required: bool = False
 
 
 class AuthActionResponse(BaseModel):
@@ -92,6 +99,19 @@ class AuthActionResponse(BaseModel):
     authenticated: bool
     password_set: bool
     csrf_token: str | None = None
+
+
+def setup_token_required(request: Request, conn: sqlite3.Connection, password_set: bool) -> bool:
+    if password_set:
+        return False
+    decision = setup_token.decision_for(
+        conn,
+        get_settings(),
+        peer=request.client.host if request.client else None,
+        host=request.headers.get("host", ""),
+        headers=dict(request.headers),
+    )
+    return decision.access != setup_token.SETUP_NONE
 
 
 def _enforce_setup_token(request: Request, conn: sqlite3.Connection) -> None:
@@ -123,6 +143,7 @@ def _enforce_setup_token(request: Request, conn: sqlite3.Connection) -> None:
 @router.get("/status", response_model=StatusResponse)
 async def get_status(
     request: Request,
+    effective: Annotated[Settings, Depends(get_effective_settings)],
     conn: Annotated[sqlite3.Connection, Depends(get_conn)],
 ) -> StatusResponse:
     password_set = auth.is_password_set(conn)
@@ -131,15 +152,15 @@ async def get_status(
         conn, request.session.get(SESSION_KEY_USER)
     )
     csrf_token = request.cookies.get(csrf.CSRF_COOKIE_NAME) if authenticated else None
+    complete = setup.is_complete(conn, password_set)
     return StatusResponse(
         password_set=password_set,
         authenticated=authenticated,
         csrf_token=csrf_token,
-        is_mac_app=get_settings().AUDICLE_MAC_APP,
-        setup_complete=setup.is_complete(conn, password_set),
-        setup_needed=setup.needs_setup(
-            conn, runtime_settings.overlay_from_conn(get_settings(), conn), password_set
-        ),
+        is_mac_app=effective.AUDICLE_MAC_APP,
+        setup_complete=complete,
+        setup_needed=setup.needs_setup(conn, effective, password_set, complete),
+        setup_token_required=setup_token_required(request, conn, password_set),
     )
 
 
@@ -241,8 +262,6 @@ async def put_password(
     except auth.CredentialsChangedError as exc:
         raise HTTPException(status_code=409, detail="credentials changed; try again") from exc
 
-    if not already_set:
-        setup.mark_started(conn)
     # Setting a password logs this session in.
     request.session[SESSION_KEY_USER] = {"user": "admin", "generation": generation}
     token = _set_csrf_cookie(response, getattr(request.state, "effective_settings", settings))

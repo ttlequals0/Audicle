@@ -217,10 +217,9 @@ async def regenerate_chapters(
 ) -> ChaptersRegenResponse:
     """Rebuild chapters for a finished episode from its stored transcript.
 
-    Cues are one per TTS chunk, so the transcript already carries the timeline
-    the chapter stage used; no TTS or re-encode is needed. Existing chapters
-    survive a failed run, and the episode GUID is left alone because the audio
-    does not change."""
+    Each cue marks one TTS chunk. Audicle uses those timestamps to rebuild
+    chapters without generating or encoding audio again. The episode keeps
+    its GUID. If the rebuild fails, the existing chapters stay in place."""
 
     if not _EPISODE_ID_RE.fullmatch(episode_id):
         raise HTTPException(status_code=404, detail="episode not found")

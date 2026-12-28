@@ -174,6 +174,7 @@ export interface AuthStatus {
   setup_complete?: boolean;
   // A fresh install the app sends to /setup, so the shell never fetches /setup/state.
   setup_needed?: boolean;
+  setup_token_required?: boolean;
   is_mac_app?: boolean;
 }
 

@@ -86,7 +86,10 @@ def serve(config: uvicorn.Config, sock: socket.socket) -> None:
 
 
 def main() -> None:
-    config = uvicorn.Config("app.main:app", workers=max(1, int(os.environ.get("WEB_WORKERS") or "2")))
+    # Only client_ip resolves trusted proxies. Setup checks the socket peer.
+    config = uvicorn.Config(
+        "app.main:app", workers=max(1, int(os.environ.get("WEB_WORKERS") or "2")), proxy_headers=False
+    )
     sock, host = listen_socket(8000, bind_host())
     print(f"audicle: listening on {host}", file=sys.stderr, flush=True)
     serve(config, sock)

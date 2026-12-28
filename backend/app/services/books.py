@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from app.config import Settings
+from app.core import database
 from app.core.paths import book_dir
 from app.services import feed_revision, jobs, settings_store
 from app.services.book_chapters import DetectedBook, DetectedChapter
@@ -160,6 +161,7 @@ def create_book(
     title = (detected.title or "").strip() or Path(filename).stem
     conn.execute("BEGIN IMMEDIATE")
     try:
+        jobs.require_feed_id(conn, feed_id)
         # High-water mark in settings so a deleted book's season is never reused.
         mark = settings_store.get(conn, SEASON_HIGH_WATER_KEY)
         live = conn.execute("SELECT COALESCE(MAX(season_number), 0) FROM books").fetchone()[0]
@@ -484,16 +486,25 @@ def has_published_chapter(conn: sqlite3.Connection, book_id: str) -> bool:
     return row is not None
 
 
-def delete_book(conn: sqlite3.Connection, settings: Settings, book_id: str) -> None:
-    conn.execute("BEGIN IMMEDIATE")
-    try:
+class BookBusyError(Exception):
+    pass
+
+
+def delete_book(
+    conn: sqlite3.Connection, settings: Settings, book_id: str, *, feed_id: str | None = None
+) -> None:
+    with database.write_transaction(conn):
+        book = get_book(conn, book_id)
+        if feed_id is not None and (book is None or book.feed_id != feed_id):
+            return
+        if has_in_flight(conn, book_id):
+            raise BookBusyError("Wait for chapter jobs to finish before deleting this book.")
+        if conn.execute(
+            "SELECT 1 FROM book_m4b WHERE book_id = ? AND state = 'building'", (book_id,)
+        ).fetchone():
+            raise BookBusyError("Wait for the audiobook to finish building before deleting this book.")
         conn.execute("DELETE FROM book_m4b WHERE book_id = ?", (book_id,))
         conn.execute("DELETE FROM book_chapters WHERE book_id = ?", (book_id,))
         conn.execute("DELETE FROM books WHERE id = ?", (book_id,))
-        conn.execute("COMMIT")
-    except Exception:
-        with suppress(sqlite3.OperationalError):
-            conn.execute("ROLLBACK")
-        raise
     with suppress(FileNotFoundError):
         shutil.rmtree(book_dir(settings, book_id))

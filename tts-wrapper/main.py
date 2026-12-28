@@ -36,7 +36,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from config import NUM_SLOTS, Config
+from config import NUM_SLOTS, WHISPER_DEVICE_RE, Config
 from engine import (
     GENERATION_BOUNDS,
     Engine,
@@ -443,7 +443,7 @@ def create_app(
     app.state.engine = chosen_engine
 
     def _vram() -> dict[str, int]:
-        return vram_stats(getattr(app.state.engine, "torch_module", None))
+        return vram_stats(getattr(app.state.engine, "torch_module", None), cfg.device)
 
     # asyncio.Lock can be constructed outside an event loop; it binds on first
     # acquire. Setting it here means ordering between app.state.engine and
@@ -1047,8 +1047,8 @@ def _validate_runtime_setting(key: str, value: Any) -> None:
         if not isinstance(value, bool):
             raise HTTPException(status_code=400, detail="WHISPER_ENABLED must be boolean")
     elif key == "WHISPER_DEVICE":
-        if not isinstance(value, str) or value not in {"cuda", "cpu"}:
-            raise HTTPException(status_code=400, detail="WHISPER_DEVICE must be cuda or cpu")
+        if not isinstance(value, str) or not WHISPER_DEVICE_RE.fullmatch(value):
+            raise HTTPException(status_code=400, detail="WHISPER_DEVICE must be cuda, cuda:N, or cpu.")
     elif key == "LOG_LEVEL":
         if not isinstance(value, str) or value not in {
             "DEBUG",

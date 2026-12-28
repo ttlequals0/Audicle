@@ -11,9 +11,9 @@ from pydantic import ValidationError
 
 from app.config import Settings
 from app.culvert import identity, status
-from app.culvert.state import culvert_state, settings_db
+from app.culvert.state import settings_db
 from app.culvert.urls import valid_setting_url
-from app.services import feeds, runtime_settings, secrets_crypto
+from app.services import feeds, runtime_settings, secrets_crypto, setup
 
 logger = logging.getLogger("app.culvert.control")
 
@@ -82,26 +82,32 @@ async def update(
     enabled: bool | None = None,
     server_url: str | None = None,
     confirm: bool | None = None,
+    feed_access: str | None = None,
 ) -> None:
     """Apply the change in one settings transaction."""
     db = settings_db(settings)
-    current = culvert_state(settings, db)
-    want_enabled = current.enabled if enabled is None else enabled
-    supplied = server_url is not None
-    if not want_enabled and not current.enabled and not supplied:
-        # Intentional no-op: nothing is written, so the validated_overlay check below is skipped.
-        return
-    new_url = current.server_url if server_url is None else server_url
-    if (supplied or want_enabled) and not valid_setting_url(new_url):
-        raise CulvertUpdateError(400, _BAD_SERVER_URL)
-    current_valid = valid_setting_url(current.server_url)
-    # An unreadable current URL cannot be compared, so a replacement counts as a move.
-    moved = supplied and (not current_valid or not _same_server(new_url, current.server_url))
-    store_url = supplied and (server_url != current.server_url or not current_valid)
-
-    await warm_crypto(db)
-    # One transaction: a failed settings write must not leave the address rotated.
+    if feed_access is not None:
+        enabled = feed_access == "culvert"
+    if enabled is not False or server_url is not None:
+        await warm_crypto(db)
     with db.settings_transaction() as txn:
+        current = runtime_settings.overlay_from_conn(settings, txn)
+        if feed_access is not None:
+            setup.set_feed_access(txn, feed_access)
+        was_enabled = current.CULVERT_ENABLED
+        want_enabled = was_enabled if enabled is None else enabled
+        supplied = server_url is not None
+        if not want_enabled and not was_enabled and not supplied:
+            return
+
+        old_url = current.CULVERT_SERVER_URL
+        new_url = old_url if server_url is None else server_url
+        if (supplied or want_enabled) and not valid_setting_url(new_url):
+            raise CulvertUpdateError(400, _BAD_SERVER_URL)
+        current_valid = valid_setting_url(old_url)
+        # An unreadable current URL cannot be compared, so a replacement counts as a move.
+        moved = supplied and (not current_valid or not _same_server(new_url, old_url))
+        store_url = supplied and (server_url != old_url or not current_valid)
         if moved and identity.identity_exists(db):
             if confirm is not True:
                 raise CulvertUpdateError(
@@ -127,6 +133,6 @@ async def update(
             runtime_settings.validated_overlay(settings, runtime_settings.get_all(txn))
         except ValidationError as exc:
             raise CulvertUpdateError(400, _backstop_message(exc)) from exc
-    if want_enabled or moved or current.enabled:
+    if want_enabled or moved or was_enabled:
         status.request_reconnect(db)
     logger.info("culvert updated", extra={"enabled": want_enabled, "relay_moved": moved})

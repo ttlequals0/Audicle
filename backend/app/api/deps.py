@@ -242,8 +242,7 @@ def media_cache_control(request: Request, public_max_age: int) -> str:
 
 
 def require_voice_loaded(
-    conn: Annotated[sqlite3.Connection, Depends(get_conn)],
-    settings: Annotated[Settings, Depends(get_settings)],
+    settings: Annotated[Settings, Depends(get_effective_settings)],
 ) -> None:
     """Reject a new job when no reference voice is loaded. Slots-only model: a job
     has nothing to narrate with until at least one slot is filled, so submit/upload
@@ -254,7 +253,7 @@ def require_voice_loaded(
     name (``TTS_API_VOICE``), so this gate would block every submission on a
     deployment that has no local slots and does not need any."""
 
-    if not voices.is_ready(conn, settings):
+    if not voices.is_ready(settings):
         raise HTTPException(
             status_code=400,
             detail="no reference voice is loaded; add at least one voice slot in Settings first",
