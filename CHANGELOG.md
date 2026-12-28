@@ -48,6 +48,7 @@ work lives under `[Unreleased]`.
 
 ### Fixed
 
+- The audiobook export failed in the Docker image with "ffprobe could not run" because the app image included ffmpeg but not ffprobe. The image now includes both from the same checksum-verified static build, and a test verifies that every program the backend runs is installed by the Dockerfile.
 - A job that failed or stopped in the TTS stage left its per-chunk WAV files in the media folder. They are now deleted, and the chunk cache is untouched.
 - The `render` image build failed at the browser install step. Upstream renamed the Camoufox browser to Camoucat and its builds from 159.0-beta.45 ship `camoucat-bin`, which the locked Camoufox 0.5.6 package cannot launch, so the image now installs the pinned browser build 159.0-beta.43 (the one in 0.64.6) instead of the latest. The build check now asks the package where the executable should be rather than looking for a fixed file name.
 - With ASR verification on, text full of numbers failed the check on correct audio. The narration spells numbers out ("zero point zero nine") and Whisper writes digits ("0.09"), and the two were compared as different words. Each chunk was then synthesized three times. On one 412-chunk article this stretched the job to 8 hours and ended in a GPU out-of-memory failure. Numbers are now compared digit by digit on both sides.
