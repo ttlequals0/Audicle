@@ -16,7 +16,7 @@ swift build -c release
 swift test
 ```
 
-The tests cover everything that does not need AppKit: environment construction, the process plan, port selection, the restart policy, settings, update parsing, the exposure rules, the server gate, the first-run bridge's pure parts, and the parent-death guard. `.github/workflows/macos-tests.yml` runs the same two commands on a macOS runner when files in this directory change.
+The tests cover everything that does not require AppKit: environment construction, the process plan, port selection, the restart policy, settings, update parsing, the exposure rules, the server gate, the first-run bridge's pure parts, and the parent-death guard. `.github/workflows/macos-tests.yml` runs the same two commands on a macOS runner when files in this directory change.
 
 ## Bundle layout the launcher expects
 
@@ -61,7 +61,7 @@ Below, `python` means `python/bin/python3.14`, and `guard` means `parent_guard.p
 
 ### Parent-death guard
 
-A force-killed launcher cannot run cleanup, so each child watches for it. The launcher creates a pipe per child, passes the read end as the child's stdin, and retains the write end. The write end is marked close-on-exec, so no other child inherits it. `parent_guard.py` starts a daemon thread that blocks on `sys.stdin` and calls `os._exit(0)` at end of file. It then runs the real module with `runpy`, or the script when the first argument ends in `.py`. The kernel closes the write end when the launcher dies by any means, so the children exit within moments. The stub also puts the working directory on `sys.path`, as `python -m` does. The tests run the stub with the system Python.
+A force-killed launcher cannot run cleanup, so each child watches for it. The launcher creates a pipe per child, passes the read end as the child's stdin, and retains the write end. The write end is marked close-on-exec, so no other child inherits it. `parent_guard.py` starts a daemon thread that waits on stdin, checks again every second, and calls `os._exit(0)` at end of file or when its parent process is no longer the launcher. It then runs the real module with `runpy`, or the script when the first argument ends in `.py`. The kernel closes the write end when the launcher dies by any means, so the children exit within moments. The stub also puts the working directory on `sys.path`, as `python -m` does. The tests run the stub with the system Python.
 
 ## Where things live
 
