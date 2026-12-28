@@ -173,6 +173,34 @@ describe("Setup", () => {
     await waitFor(() => expect(callsTo("/api/v1/settings").filter((c) => c[1]?.method === "PUT")).toHaveLength(1));
   });
 
+  it("says what is missing when the provider saves but the step is still not done", async () => {
+    setState({ password_set: true, steps: { ...allUndone, password: true } });
+    const user = userEvent.setup();
+    renderSetup();
+    await user.type(await screen.findByLabelText("API key"), "sk-test{Enter}");
+    expect(await screen.findByText("Saved")).toBeInTheDocument();
+    expect(await screen.findByText("Choose a model to finish this step.")).toBeInTheDocument();
+    await user.type(screen.getByLabelText("API key"), "x");
+    expect(screen.queryByText("Choose a model to finish this step.")).not.toBeInTheDocument();
+  });
+
+  it("shows no missing-piece line when the saved provider completes the step", async () => {
+    setState({ password_set: true, steps: { ...allUndone, password: true } });
+    const base = apiMock.getMockImplementation()!;
+    apiMock.mockImplementation((path: string, init?: { method?: string }) => {
+      if (path === "/api/v1/settings" && init?.method === "PUT") {
+        setState({ password_set: true, steps: { ...allUndone, password: true, ai_provider: true } });
+      }
+      return base(path, init);
+    });
+    const user = userEvent.setup();
+    renderSetup();
+    await user.type(await screen.findByLabelText("API key"), "sk-test{Enter}");
+    expect(await screen.findByText("Saved")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("button", { name: /2\. AI provider \(done\)/ })).toBeInTheDocument());
+    expect(screen.queryByText(/to finish this step/)).not.toBeInTheDocument();
+  });
+
   it("saves the feed with Enter in a text field", async () => {
     setState({ password_set: true, steps: { ...allUndone, password: true, ai_provider: true, voice: true } });
     const user = userEvent.setup();

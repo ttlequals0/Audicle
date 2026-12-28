@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, SettingsPayload } from "../../lib/api";
 import { PASSWORD_MANAGER_IGNORE, PROVIDER_FIELDS, PROVIDER_OPTIONS, SECRET_INPUT_TYPE } from "../../lib/llmProviders";
-import { SETUP_STATE_KEY } from "../../lib/setup";
+import { SETUP_STATE_KEY, useSetupState } from "../../lib/setup";
 import ModelField from "../ModelField";
 import StatusMessage, { useStatusMessage } from "../StatusMessage";
 
@@ -19,6 +19,7 @@ export default function AiProviderStep() {
   const saved = settingsQ.data?.values as Record<string, string> | undefined;
   const [edits, setEdits] = useState<Record<string, string>>({});
   const status = useStatusMessage();
+  const setupQ = useSetupState();
 
   const value = (key: string) => edits[key] ?? saved?.[key] ?? "";
   const provider = value("LLM_PROVIDER") || PROVIDER_OPTIONS[0];
@@ -57,6 +58,9 @@ export default function AiProviderStep() {
     e.preventDefault();
     if (!saveM.isPending) saveM.mutate();
   };
+
+  // The server decides when the step is done, so the hint waits for the refetch after the save.
+  const unfinished = !!status.msg?.ok && !setupQ.isFetching && setupQ.data?.steps.ai_provider === false;
 
   return (
     <form className="space-y-3" onSubmit={submit} noValidate>
@@ -122,6 +126,11 @@ export default function AiProviderStep() {
         </button>
         <StatusMessage msg={status.msg} />
       </div>
+      {unfinished && (
+        <p className="text-sm text-mute">
+          {value("LLM_MODEL") ? "Add the API key or base URL to finish this step." : "Choose a model to finish this step."}
+        </p>
+      )}
     </form>
   );
 }
