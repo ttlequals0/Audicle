@@ -238,11 +238,11 @@ The quality gates. WHISPER_BACKEND selects where ASR runs.
 | `PROMPTS_DIR` | `` | env-only |
 | `CORRECTIONS_DIR` | `` | env-only |
 
-`REFERENCE_DIR`, `PROMPTS_DIR` and `CORRECTIONS_DIR` move the voice clips (`voices/slot1.wav` to `slot5.wav`), the cleanup prompts and the pronunciation file. Empty keeps the folders inside the app, which is what Docker uses. Set them when the app folder is read-only.
+`REFERENCE_DIR`, `PROMPTS_DIR`, and `CORRECTIONS_DIR` move the voice clips (`voices/slot1.wav` to `slot5.wav`), the cleanup prompts, and the pronunciation file. Empty retains the folders inside the app, which is what Docker uses. Set them when the app folder is read-only.
 
-`APP_BIND_HOST` makes the app listen on one IPv4 or IPv6 address (for example `127.0.0.1`) instead of every interface. Empty keeps the current dual-stack bind. A value that is not an IP address stops startup with an error.
+`APP_BIND_HOST` makes the app listen on one IPv4 or IPv6 address (for example, `127.0.0.1`) instead of every interface. Empty retains the current dual-stack bind. A value that is not an IP address stops startup with an error.
 
-`APP_PORT` sets the TCP port the app listens on. It must be an integer from 1 to 65535, and surrounding spaces are ignored. Empty or unset keeps 8000, which is what Docker uses. Any other value stops startup with an error that names the variable. The container health check reads the same variable.
+`APP_PORT` sets the TCP port that the app listens on. It must be an integer from 1 to 65535, and surrounding spaces are ignored. Empty or unset retains 8000, which is what Docker uses. Any other value stops startup with an error that names the variable. The container health check reads the same variable.
 
 ## Security
 
@@ -263,48 +263,48 @@ Login protection and cookie policy are runtime settings. Only the signing key an
 | `AUDICLE_SETUP_TOKEN_REQUIRED` | `False` | env-only |
 | `AUDICLE_APP_LAUNCHER_SECRET` | `` | env-only |
 | `AUDICLE_MAC_APP` | `False` | env-only |
-| `TTS_SERVICE_SECRET` | `` | env-only. Sent only to the `TTS_URL` set in the environment, so changing the URL in Settings stops it being sent |
-| `RENDER_SERVICE_SECRET` | `` | env-only. Sent only to the `RENDER_URL` set in the environment, so changing the URL in Settings stops it being sent |
+| `TTS_SERVICE_SECRET` | `` | env-only. Sent only to the `TTS_URL` set in the environment, so changing the URL in Settings prevents it from being sent |
+| `RENDER_SERVICE_SECRET` | `` | env-only. Sent only to the `RENDER_URL` set in the environment, so changing the URL in Settings prevents it from being sent |
 
-`TTS_SERVICE_SECRET` and `RENDER_SERVICE_SECRET` are shared secrets for the TTS wrapper and the render sidecar. Set the same value on the sidecar and on the app. The sidecar then answers 401 to any request without it in the `X-Audicle-Service-Secret` header, except `GET /health/live`. The app sends the header on every call to that sidecar and never returns the value. If the URL in Settings differs from the environment value, the app withholds the secret and the sidecar answers 401. `GET /health/ingestion` and the sidecar settings in Settings then say so, naming only the hosts. Empty on both sides means no check, which is how the Docker network setup runs. Use them when the sidecar listens on a machine other local programs can reach.
+`TTS_SERVICE_SECRET` and `RENDER_SERVICE_SECRET` are shared secrets for the TTS wrapper and the render sidecar. Set the same value on the sidecar and on the app. The sidecar then responds with 401 to any request that lacks the secret in the `X-Audicle-Service-Secret` header, except `GET /health/live`. The app sends the header on every call to that sidecar and never returns the value. If the URL in Settings differs from the environment value, the app withholds the secret and the sidecar responds with 401. `GET /health/ingestion` and the sidecar settings in Settings then report the mismatch, naming only the hosts. Empty on both sides means no check, which is how the Docker network setup runs. Use them when the sidecar listens on a machine that other local programs can reach.
 
-`AUDICLE_SETUP_TOKEN` is your own token for setting the first admin password, sent as `X-Audicle-Setup-Token`. Empty means Audicle generates one and logs it once at startup. A value shorter than 16 characters stops startup with an error. `AUDICLE_SETUP_TOKEN_REQUIRED=true` asks for the token from every caller, including this machine. `AUDICLE_APP_LAUNCHER_SECRET` is the per-launch secret the Mac app sends as `X-Audicle-Launcher-Secret`; a loopback request that presents it needs no token. `AUDICLE_MAC_APP=true` makes the setup state report `is_mac_app`. It also limits open mode: while no admin password is set, a request from a non-loopback address receives `403` with `details.code` `mac_open_mode_remote` on every admin route, and cannot set the first password, even with a setup token. See [Installation](installation.md#first-start).
+`AUDICLE_SETUP_TOKEN` is your own token for setting the first admin password. Send it as `X-Audicle-Setup-Token`. Empty means Audicle generates one and logs it once at startup. A value shorter than 16 characters stops startup with an error. `AUDICLE_SETUP_TOKEN_REQUIRED=true` requires the token from every caller, including this machine. `AUDICLE_APP_LAUNCHER_SECRET` is the per-launch secret the Mac app sends as `X-Audicle-Launcher-Secret`; a loopback request that presents it requires no token. `AUDICLE_MAC_APP=true` sets `is_mac_app` to true in the setup state. It also limits open mode: while no admin password is set, a request from a non-loopback address receives `403` with `details.code` `mac_open_mode_remote` on every admin route, and cannot set the first password, even with a setup token. See [Installation](installation.md#first-start).
 
 `AUDICLE_MASTER_PASSPHRASE` unlocks the encrypted store for API keys, cookie jars and the Culvert address. It is optional. A fresh install with no admin password and no stored secrets generates a key file named `.encryption_key` in the data directory instead. When the variable is set, it always wins over that file. Setting it on an install that ran without one encrypts the existing plain-text secrets at the next start, after a database snapshot. Without any key, saving an API key or a cookie jar returns `409`. Setting it on an install that already encrypted with the generated key file makes those secrets unreadable. To fix that, run `scripts/rotate_master_passphrase.py` with the variable unset. `GET /api/v1/settings` counts the affected secrets as `encryption.unreadable_secrets`. Losing the passphrase or the key file makes the stored secrets unrecoverable, and values given through environment variables still work. See [Secret encryption](secret-encryption.md).
 
 ## TTS wrapper settings
 
-Use the TTS wrapper controls in Settings or `PUT /api/v1/settings/sidecars`. The app stores these values in its database and reapplies them before claiming the next queued job. For wrapper TTS, jobs with saved settings stay queued until those settings can be applied. A wrapper restart during an active job restores its environment defaults until the next job sync. Keep intentional startup values such as `WHISPER_ENABLED` in Compose. Every variable below is editable this way except `TTS_DEVICE`, `TTS_LANGUAGE`, `TTS_REFERENCE_PATH`, `TTS_SAMPLE_RATE`, `TTS_MLX_TURBO_REPO`, `TTS_MLX_MULTILINGUAL_REPO`, `TTS_MLX_WATERMARK`, and `MALLOC_ARENA_MAX`, which stay deployment settings. `TTS_MEMORY_SOFT_LIMIT_MB` must not exceed `TTS_MEMORY_HARD_LIMIT_MB` unless one is 0.
+Use the TTS wrapper controls in Settings or `PUT /api/v1/settings/sidecars`. The app stores these values in its database and reapplies them before claiming the next queued job. For wrapper TTS, jobs with saved settings stay queued until those settings can be applied. A wrapper restart during an active job restores its environment defaults until the next job sync. Keep intentional startup values such as `WHISPER_ENABLED` in Compose. Every variable below is editable this way except `TTS_DEVICE`, `TTS_LANGUAGE`, `TTS_REFERENCE_PATH`, `TTS_SAMPLE_RATE`, `TTS_MLX_TURBO_REPO`, `TTS_MLX_MULTILINGUAL_REPO`, `TTS_MLX_WATERMARK`, `TTS_BIND_HOST`, `TTS_PORT`, and `MALLOC_ARENA_MAX`, which remain deployment settings. `TTS_MEMORY_SOFT_LIMIT_MB` must not exceed `TTS_MEMORY_HARD_LIMIT_MB` unless one is 0.
 
 | Variable | Default | What it does |
 |---|---|---|
-| `TTS_DEVICE` | `cuda` | `cuda`, `cuda:N`, `cpu`, `mps` or `mlx`. Anything else stops startup with an error |
+| `TTS_DEVICE` | `cuda` | `cuda`, `cuda:N`, `cpu`, `mps`, or `mlx`. Anything else stops startup with an error |
 | `TTS_IDLE_UNLOAD_SECONDS` | `300` | Unload idle GPU models after this many seconds; `0` disables unloading |
 | `TTS_LANGUAGE` | `en` | Default narration language |
 | `TTS_REFERENCE_PATH` | `/app/reference/voice.wav` | Anchor for the voice slots directory |
 | `TTS_SAMPLE_RATE` | `24000` | Provisional; the model's own rate replaces it at load |
 | `TTS_REQUEST_TIMEOUT_SECONDS` | `120` | Per-request inference budget |
 | `WHISPER_ENABLED` | `false` | Enable lazy loading of faster-whisper for verification |
-| `WHISPER_DEVICE` | follows `TTS_DEVICE` | Verification device: `cuda`, `cuda:N` or `cpu`. Not `mps` or `mlx`; with either as `TTS_DEVICE` it follows `cpu` |
+| `WHISPER_DEVICE` | follows `TTS_DEVICE` | Verification device: `cuda`, `cuda:N`, or `cpu`. Does not accept `mps` or `mlx`; with either as `TTS_DEVICE`, it follows `cpu` |
 | `WHISPER_COMPUTE_TYPE` | `float16` on CUDA, `int8` on CPU | Verification model compute type |
 | `WHISPER_MODEL` | `base` | faster-whisper model size |
 | `TTS_MEMORY_SOFT_LIMIT_MB` | `8000` | RSS above this runs cleanup after a chunk; 0 disables |
 | `TTS_MEMORY_HARD_LIMIT_MB` | `14000` | Still above this after cleanup restarts the wrapper between chunks; 0 disables |
 | `TTS_VRAM_LIMIT_PERCENT` | `90` | Device VRAM use at or above this percent after cleanup restarts the wrapper between chunks. Use must also have grown by at least 5 percent of the card since the wrapper started. 0 disables |
-| `TTS_MLX_TURBO_REPO` | `mlx-community/chatterbox-turbo-8bit` | Hugging Face repository the `chatterbox` model loads with `TTS_DEVICE=mlx` |
-| `TTS_MLX_MULTILINGUAL_REPO` | `mlx-community/chatterbox-multilingual-v3` | Repository the `chatterbox-multilingual` model loads with `TTS_DEVICE=mlx` |
-| `TTS_MLX_WATERMARK` | `true` | With `TTS_DEVICE=mlx`, apply the PerTh watermark that the MLX ports skip. Requires `resemble-perth`; loading fails without it unless this is `false` |
-| `TTS_BIND_HOST` | `` | Bind only this IPv4 or IPv6 address instead of every interface; empty keeps today's dual-stack bind. Anything that is not an IP address stops startup |
-| `TTS_PORT` | `8000` | TCP port the wrapper listens on, an integer from 1 to 65535; empty keeps 8000. Anything else stops startup. Set `TTS_URL` on the app to match |
+| `TTS_MLX_TURBO_REPO` | `mlx-community/chatterbox-turbo-8bit` | Hugging Face repository that the `chatterbox` model loads when `TTS_DEVICE=mlx` |
+| `TTS_MLX_MULTILINGUAL_REPO` | `mlx-community/chatterbox-multilingual-v3` | Repository that the `chatterbox-multilingual` model loads when `TTS_DEVICE=mlx` |
+| `TTS_MLX_WATERMARK` | `true` | Applies the PerTh watermark that the MLX ports skip, when `TTS_DEVICE=mlx`. Requires `resemble-perth`; loading fails without it unless this setting is `false` |
+| `TTS_BIND_HOST` | `` | Binds only this IPv4 or IPv6 address instead of every interface; empty retains the current dual-stack bind. Any value that is not an IP address stops startup |
+| `TTS_PORT` | `8000` | TCP port that the wrapper listens on, an integer from 1 to 65535; empty retains 8000. Any other value stops startup. Set `TTS_URL` on the app to match |
 | `MALLOC_ARENA_MAX` | `2` (compose) | Caps glibc arenas, bounding allocator growth |
 
 The memory limits are the [memory ladder](how-it-works.md#the-wrappers-memory-ladder). The VRAM limit reads device-wide use, so it counts other processes on the GPU. On a GPU out-of-memory error the wrapper returns 503 and restarts itself.
 
-### MLX on Apple silicon
+### MLX on Apple Silicon
 
 `TTS_DEVICE=mlx` runs Chatterbox Turbo and Multilingual on the Apple GPU through MLX instead of PyTorch. It requires macOS and the `mlx==0.33.0` and `mlx-audio==0.6.13` packages, which the Mac build installs separately; Linux and Docker installs never import them. On any other host, or without those packages, the wrapper stops at startup with one error that names the cause. The model names remain `chatterbox` and `chatterbox-multilingual`, so the app needs no change.
 
-The MLX ports do not apply the PerTh watermark, so the wrapper applies it itself, as upstream Chatterbox does. Generation uses the same parameters as the PyTorch engine. Multilingual has no `top_k` and retains the library's 1000-token cap, as on PyTorch. The memory limits apply to unified memory: `vram_allocated_mb` reports MLX active memory, `vram_reserved_mb` its cache, `vram_used_mb` the same active memory, and `vram_total_mb` the recommended working-set size. `vram_peak_mb` is reported only on MLX. The cache is released with the soft clean and when a model unloads.
+The MLX ports do not apply the PerTh watermark, so the wrapper applies it, as upstream Chatterbox does. Generation uses the same parameters as the PyTorch engine. Multilingual has no `top_k` and retains the library's 1000-token cap, as on PyTorch. The memory limits apply to unified memory: `vram_allocated_mb` is MLX active memory, `vram_reserved_mb` is its cache, `vram_used_mb` is the same active memory, and `vram_total_mb` is the recommended working-set size. `vram_peak_mb` is reported only on MLX. The cache is released with the soft clean and when a model unloads.
 
 ## Renderer settings
 
@@ -331,8 +331,8 @@ The renderer network and firewall settings remain deployment configuration:
 | `RENDER_PROXY_PORT` | `3128` | Port the renderer's firewall allows to the proxy; the bundled proxy always listens on 3128 and Compose does not pass this variable, so leave it unset |
 | `RENDER_NETWORK_SUBNET` | `172.30.0.0/24` | Dedicated internal renderer-control subnet |
 | `RENDER_CLIENT_IP` | `172.30.0.2` | Fixed renderer IPv4 address allowed by the proxy |
-| `RENDER_BIND_HOST` | `` | Bind only this IPv4 or IPv6 address instead of every interface; empty keeps today's dual-stack bind. Anything that is not an IP address stops startup |
-| `RENDER_PORT` | `8000` | TCP port the sidecar listens on, an integer from 1 to 65535; empty keeps 8000. Anything else stops startup. Set `RENDER_URL` on the app to match |
+| `RENDER_BIND_HOST` | `` | Binds only this IPv4 or IPv6 address instead of every interface; empty retains the current dual-stack bind. Any value that is not an IP address stops startup |
+| `RENDER_PORT` | `8000` | TCP port that the sidecar listens on, an integer from 1 to 65535; empty retains 8000. Any other value stops startup. Set `RENDER_URL` on the app to match |
 
 Choose an unused private subnet if the default overlaps another Docker network. Keep all four values consistent; startup fails closed when an address or port is invalid.
 
