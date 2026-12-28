@@ -90,9 +90,21 @@ A chunk that clears the quality gates is also stored under `data/tts_cache`, key
 
 Some articles fight the model: dense punctuation, code, unusual names. When 2 of a job's first 20 chunks need a regeneration, the rest of that job synthesizes at 75% of `CHATTERBOX_MAX_CHARS`. That is cheaper than paying a regen on most chunks. The reduction is per job, never raised back mid-job, and `TTS_ADAPTIVE_MAX_CHARS_ENABLED` turns it off.
 
+### Early stop
+
+Some text the speech model cannot read at all, such as a page of benchmark tables. Every chunk then fails its checks, is regenerated, and fails again. One such article ran the TTS stage for 8 hours and ended in a GPU out-of-memory error.
+
+The TTS stage counts chunks that are still degraded after every regeneration. The guard waits for `TTS_ABORT_MIN_CHUNKS` chunks (default 30) to be tried. After that, it stops the job when the degraded share reaches `TTS_ABORT_UNRESOLVED_RATIO` (default 0.3). The error reads like "Narration stopped: 12 of the first 30 sections could not be read clearly." The failure webhook fires, no episode is published, and the log carries a `tts_aborted_unresolved` event with the counts and thresholds.
+
+Chunks that failed once but passed on a regeneration do not count. A chunk served from the chunk cache counts as tried, and as degraded only if it fails the current checks. Jobs shorter than the minimum never stop this way. Normal jobs sit far below the ratio: in one, 5 of 348 chunks (1.4%) stayed degraded. A ratio of 0 disables the guard.
+
+Chunks that passed are already in the chunk cache, so a retry after changing a setting does not repeat them. A reprocess runs the guard again from the start. The rule is the same for book chapters, because each chapter runs through the same TTS stage.
+
 ## The quality gates
 
 Every chunk passes a gate before the audio stage. A chunk that still fails after `AUDIO_ANALYSIS_MAX_REGEN` regenerations (default 2) does not fail the job: the last take is kept (or, for a pitch-only failure, the take closest to the reference pitch) and a warning is logged.
+
+If too many chunks end that way, the job stops instead. See [Early stop](#early-stop).
 
 The wrapper trims each generated piece's edge silence at the source. Chatterbox sometimes fails to stop after the text completes and pads to its 40 s generation cap with dead air. Trimming there means the gate, the ASR check, and the published audio all see speech rather than padding.
 
