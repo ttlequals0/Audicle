@@ -1,14 +1,14 @@
-import { useEffect } from "react";
+import { useContext, useEffect } from "react";
 import { SECRET_ENCRYPTION_DOCS_URL } from "../lib/docs";
 import { useAcknowledgeKey, useEncryptionKey } from "../lib/encryptionKey";
 import type { SecretEncryption } from "../lib/api";
 import { WARNING_TONE } from "../lib/tones";
 import EncryptionKeyDisplay from "./EncryptionKeyDisplay";
 import SavedKeyTick from "./SavedKeyTick";
-import { useSectionVisible } from "./SectionVisibleContext";
+import { SectionVisibleContext } from "./SectionVisibleContext";
+import StatusMessage from "./StatusMessage";
 
-// For a generated key: shows it on request. The key is cleared on Hide, when its section collapses or its
-// Settings category is left, when the browser tab becomes hidden, and on unmount.
+// Shows a generated key on request; cleared on Hide, section collapse, category change, tab hidden and unmount.
 export default function EncryptionKeyReveal({
   encryption,
   passwordSet,
@@ -20,7 +20,7 @@ export default function EncryptionKeyReveal({
 }) {
   const { key, error, loading, load, hide } = useEncryptionKey();
   const ack = useAcknowledgeKey();
-  const sectionVisible = useSectionVisible();
+  const sectionVisible = useContext(SectionVisibleContext);
   useEffect(() => {
     if (!sectionVisible) hide();
   }, [sectionVisible, hide]);
@@ -67,11 +67,7 @@ export default function EncryptionKeyReveal({
           {loading ? "Loading..." : "Show encryption key"}
         </button>
       )}
-      {error && (
-        <p role="alert" className="text-sm text-danger">
-          {error}
-        </p>
-      )}
+      <StatusMessage as="p" msg={error ? { ok: false, text: error } : null} />
     </section>
   );
 }

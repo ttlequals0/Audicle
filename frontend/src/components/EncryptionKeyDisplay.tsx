@@ -1,4 +1,5 @@
 import { useCopy } from "../lib/useCopy";
+import StatusMessage from "./StatusMessage";
 
 // The key in a read-only monospace box that wraps on a narrow screen, with a copy button.
 export default function EncryptionKeyDisplay({ keyText }: { keyText: string }) {
@@ -22,11 +23,7 @@ export default function EncryptionKeyDisplay({ keyText }: { keyText: string }) {
       <span role="status" className="sr-only">
         {copied ? "Key copied" : ""}
       </span>
-      {failed && (
-        <p className="text-sm text-danger" role="alert">
-          Could not copy the key.
-        </p>
-      )}
+      <StatusMessage as="p" msg={failed ? { ok: false, text: "Could not copy the key." } : null} />
     </div>
   );
 }

@@ -3,6 +3,7 @@ import { SECRET_ENCRYPTION_DOCS_URL, SECRET_ENCRYPTION_LOST_KEY_DOCS_URL } from 
 import { NO_PASSWORD_KEY_MESSAGE, useAcknowledgeKey, useEncryptionKey } from "../../lib/encryptionKey";
 import EncryptionKeyDisplay from "../EncryptionKeyDisplay";
 import SavedKeyTick from "../SavedKeyTick";
+import StatusMessage from "../StatusMessage";
 
 export default function KeyStep({
   passwordSet,
@@ -58,11 +59,7 @@ export default function KeyStep({
           Loading the encryption key...
         </p>
       )}
-      {keyError && (
-        <p role="alert" className="text-sm text-danger">
-          {keyError}
-        </p>
-      )}
+      <StatusMessage as="p" msg={keyError ? { ok: false, text: keyError } : null} />
       {passwordSet && (
         <SavedKeyTick checked={saved} disabled={!key || ack.isPending} onChange={setSaved} error={ack.error} />
       )}

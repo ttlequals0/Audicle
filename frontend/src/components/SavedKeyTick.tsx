@@ -1,4 +1,5 @@
 import { errorMessage } from "../lib/feeds";
+import StatusMessage from "./StatusMessage";
 
 // The "I saved this key" tick with the text shown when recording it fails.
 export default function SavedKeyTick({
@@ -18,11 +19,10 @@ export default function SavedKeyTick({
         <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
         I saved this key
       </label>
-      {!!error && (
-        <p role="alert" className="text-sm text-danger">
-          {errorMessage(error, "Could not save your confirmation. Try again.")}
-        </p>
-      )}
+      <StatusMessage
+        as="p"
+        msg={error ? { ok: false, text: errorMessage(error, "Could not save your confirmation. Try again.") } : null}
+      />
     </>
   );
 }
