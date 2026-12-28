@@ -357,7 +357,7 @@ describe("Feeds settings", () => {
       ["url", "Artwork URL"],
       ["default_feed_upload", "Default feed's uploaded image"],
       ["default_feed_url", "Default feed's artwork URL"],
-      ["builtin", "Built-in cover"],
+      ["builtin", "Fallback cover"],
     ] as const)("says where a %s image comes from", async (source, text) => {
       const user = userEvent.setup();
       feeds = [defaultFeed, { ...tech, artwork_source: source }];

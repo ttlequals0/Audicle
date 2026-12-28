@@ -335,6 +335,8 @@ The renderer network and firewall settings remain deployment configuration:
 | `RENDER_CLIENT_IP` | `172.30.0.2` | Fixed renderer IPv4 address allowed by the proxy |
 | `RENDER_BIND_HOST` | `` | Binds only this IPv4 or IPv6 address instead of every interface; empty retains the current dual-stack bind. Any value that is not an IP address stops startup |
 | `RENDER_PORT` | `8000` | TCP port that the sidecar listens on, an integer from 1 to 65535; empty retains 8000. Any other value stops startup. Set `RENDER_URL` on the app to match |
+| `RENDER_HEADLESS` | `false` | Runs the browser headless, for a host without xvfb, such as the Mac app. Any value other than `true`, `false`, `1`, `0`, `yes`, `no`, `on`, or `off` stops startup |
+| `RENDER_EGRESS_FILTER` | `false` | Starts a proxy within the sidecar on loopback and sends the browser through it, for a host without the egress proxy container. The proxy tunnels `CONNECT` on port 443 only if every address of the host is public, redirects plain HTTP on port 80 to HTTPS, and rejects everything else. Setting it together with `RENDER_PROXY_URL` stops startup |
 
 Choose an unused private subnet if the default overlaps another Docker network. Keep all four values consistent; startup fails closed when an address or port is invalid.
 

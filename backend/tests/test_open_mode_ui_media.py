@@ -23,6 +23,14 @@ _EPISODE_URLS = ("audio_url", "artwork_url", "transcript_url", "chapters_url", "
 _PASSWORD = "s3cret-pass"
 
 
+@pytest.fixture(autouse=True)
+def _builtin_cover(env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Most tests here cover the built-in cover link, so start with no DEFAULT_ARTWORK_URL."""
+
+    monkeypatch.setenv("DEFAULT_ARTWORK_URL", "")
+    get_settings.cache_clear()
+
+
 def _seed(env: Path, *, password: bool = False) -> tuple[feeds.Feed, feeds.Feed]:
     """A default feed and a second feed, both keyed, one episode each."""
 
@@ -348,3 +356,30 @@ def test_episode_with_artwork_keeps_its_own_cover_next_to_a_feed_cover(env: Path
         _upload_cover(client, second.id, (10, 20, 30))
         listing = _episode_covers(client)
         assert listing["0000000000a2"] == f"/media/0000000000a2-{second.auth_key}.jpg"
+
+
+def test_artless_episode_in_an_artless_feed_gets_the_podcast_app_fallback(
+    env: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("DEFAULT_ARTWORK_URL", "https://img.example.test/brand.jpg")
+    get_settings.cache_clear()
+    _, second = _seed(env)
+    with _client(env) as client:
+        assert _artless_cover(client) == "https://img.example.test/brand.jpg"
+        assert _feed_cover(client, second.id) == "https://img.example.test/brand.jpg"
+
+
+def test_artless_fallback_follows_the_runtime_default_artwork_setting(env: Path) -> None:
+    _, second = _seed(env)
+    conn = database.connect(database.db_path(env))
+    try:
+        conn.execute(
+            "INSERT INTO runtime_settings (key, value) VALUES ('DEFAULT_ARTWORK_URL', ?)",
+            ("https://img.example.test/runtime.jpg",),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    with _client(env) as client:
+        assert _artless_cover(client) == "https://img.example.test/runtime.jpg"
+        assert _feed_cover(client, second.id) == "https://img.example.test/runtime.jpg"

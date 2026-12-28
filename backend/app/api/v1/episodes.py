@@ -22,7 +22,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.api.deps import get_conn
+from app.api.deps import get_conn, get_effective_settings
 from app.api.v1.feed_ref import FeedRef, refs_by_id, require_feed, to_ref
 from app.config import Settings, get_settings
 from app.core import database
@@ -80,10 +80,17 @@ class EpisodeListItem(BaseModel):
 
 
 def _media_links(
-    ep: episodes_service.Episode, media: feeds.UiMedia | None, has_text: bool
+    ep: episodes_service.Episode,
+    media: feeds.UiMedia | None,
+    has_text: bool,
+    default_artwork_url: str,
 ) -> dict[str, str | None]:
     key = media.key if media else None
-    cover = media.cover_url if media else feed.default_cover_url("", ep.feed_id, key)
+    cover = (
+        media.cover_url
+        if media
+        else feed.fallback_cover_url(default_artwork_url, "", ep.feed_id, key)
+    )
 
     def link(ext: str) -> str:
         return feed.media_url("", ep.id, ext, key=key)
@@ -104,6 +111,7 @@ def _media_links(
 async def list_episodes(
     response: Response,
     conn: Annotated[sqlite3.Connection, Depends(get_conn)],
+    effective: Annotated[Settings, Depends(get_effective_settings)],
     page: Annotated[int, Query(ge=1)] = 1,
     per_page: Annotated[int, Query(ge=1, le=500)] = 25,
     q: Annotated[str | None, Query(max_length=200)] = None,
@@ -112,12 +120,13 @@ async def list_episodes(
     ] = None,
 ) -> list[EpisodeListItem]:
     feed_id = require_feed(conn, feed).id if feed else None
+    default_artwork_url = effective.DEFAULT_ARTWORK_URL
     total = episodes_service.count_published(conn, q=q, feed_id=feed_id)
     page_rows = episodes_service.list_published_page(
         conn, limit=per_page, offset=(page - 1) * per_page, q=q, feed_id=feed_id
     )
     feed_refs = refs_by_id(conn)
-    feed_media = feeds.ui_media_by_id(conn)
+    feed_media = feeds.ui_media_by_id(conn, default_artwork_url)
     page_ids = [ep.id for ep in page_rows]
     with_text = episodes_service.ids_with_cleaned_text(conn, page_ids)
     book_ids = episodes_service.book_ids_for(conn, page_ids)
@@ -143,7 +152,7 @@ async def list_episodes(
             episode_number=ep.episode_number,
             book_id=book_ids.get(ep.id),
             feed=feed_refs.get(ep.feed_id or ""),
-            **_media_links(ep, feed_media.get(ep.feed_id or ""), ep.id in with_text),
+            **_media_links(ep, feed_media.get(ep.feed_id or ""), ep.id in with_text, default_artwork_url),
         )
         for ep in page_rows
     ]

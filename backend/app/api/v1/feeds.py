@@ -160,7 +160,7 @@ def _feed_out(
         artwork_url=str(resolved.artwork_url),
         artwork_uploaded=bool(row.artwork_version),
         artwork_source=image.source,  # type: ignore[arg-type]
-        artwork_image_url=feeds.ui_cover_url(row.id, image, media_key),
+        artwork_image_url=feeds.ui_cover_url(row.id, image, media_key, base.DEFAULT_ARTWORK_URL),
         explicit=bool(resolved.explicit),
         auth_enabled=bool(resolved.auth_enabled),
         retention_days=int(resolved.retention_days or 0),

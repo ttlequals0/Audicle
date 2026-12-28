@@ -460,9 +460,9 @@ export default function Feed() {
 }
 
 /**
- * Per-episode artwork, from the URL the API returns (the episode's own JPG, or
- * the seeded default). Falls back to a green tile only if the image fails to
- * load (for example, the default is not seeded yet).
+ * Per-episode artwork, from the URL the API returns (the episode's own JPG, else
+ * the feed's cover or the same fallback podcast apps get). Falls back to a green
+ * tile only if no image loads.
  */
 function EpisodeArtwork({ ep, fallbackUrl }: { ep: Episode; fallbackUrl: string | undefined }) {
   const [stage, setStage] = useState<"episode" | "default" | "fallback">("episode");
