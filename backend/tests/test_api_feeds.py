@@ -176,6 +176,47 @@ def test_slug_collision_on_create_and_rename_is_409(env: Path) -> None:
         assert client.get(f"{API}/feeds/{other['id']}").json()["slug"] == "other"
 
 
+@pytest.mark.parametrize("url", ["https://img.test/a.jpg", "http://img.test:8080/a.png"])
+def test_artwork_url_accepts_absolute_http_and_https(env: Path, url: str) -> None:
+    with _client(env) as client:
+        fid = _make_feed(client)["id"]
+        patched = client.patch(f"{API}/feeds/{fid}", json={"artwork_url": url})
+        assert patched.status_code == 200
+        assert patched.json()["artwork_url"] == url
+        assert client.post(f"{API}/feeds", json={"title": "Third", "artwork_url": url}).status_code == 201
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "example.com/a.jpg",
+        "javascript:alert(1)",
+        "data:image/png;base64,AAAA",
+        "ftp://img.test/a.jpg",
+        "https://",
+        "//img.test/a.jpg",
+        "   ",
+        " https://img.test/a.jpg",
+        "https://img.test/a b.jpg",
+    ],
+)
+def test_artwork_url_rejects_anything_but_an_absolute_http_url(env: Path, url: str) -> None:
+    with _client(env) as client:
+        fid = _make_feed(client)["id"]
+        refused = client.patch(f"{API}/feeds/{fid}", json={"artwork_url": url})
+        assert refused.status_code == 400
+        assert refused.json()["error"] == "artwork_url must be an absolute http or https URL with a host"
+        assert client.post(f"{API}/feeds", json={"title": "Third", "artwork_url": url}).status_code == 400
+        assert client.get(f"{API}/feeds/{fid}").json()["artwork_url"] != url
+
+
+def test_artwork_url_empty_or_null_still_clears_it(env: Path) -> None:
+    with _client(env) as client:
+        fid = _make_feed(client, artwork_url="https://img.test/a.jpg")["id"]
+        assert client.patch(f"{API}/feeds/{fid}", json={"artwork_url": ""}).status_code == 200
+        assert client.patch(f"{API}/feeds/{fid}", json={"artwork_url": None}).status_code == 200
+
+
 def test_patch_inherit_override_reset(env: Path) -> None:
     with _client(env) as client:
         feed = _make_feed(client)

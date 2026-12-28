@@ -176,6 +176,19 @@ describe("Setup", () => {
     expect(JSON.parse(callsTo("/api/v1/feeds/default")[0][1].body)).toEqual({ artwork_url: "example.com/cover.png" });
   });
 
+  it("shows the server's message when the artwork URL is refused", async () => {
+    setState({ password_set: true, steps: { ...allUndone, password: true, ai_provider: true, voice: true } });
+    const base = apiMock.getMockImplementation()!;
+    apiMock.mockImplementation((path: string, init?: { method?: string }) =>
+      init?.method === "PATCH" ? Promise.reject(new ApiErrorMock(400, "artwork_url must be an absolute http or https URL with a host")) : base(path, init)
+    );
+    const user = userEvent.setup();
+    renderSetup();
+    await user.type(await screen.findByLabelText("Artwork URL (optional)"), "example.com/cover.png");
+    await user.click(screen.getByRole("button", { name: "Save feed" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("artwork_url must be an absolute http or https URL with a host");
+  });
+
   it.each([
     [403, "setup token required"],
     [423, "account locked until later"],

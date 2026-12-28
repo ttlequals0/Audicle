@@ -333,6 +333,24 @@ describe("Feeds settings", () => {
     expect(alert).toHaveTextContent("another feed already uses that address");
   });
 
+  it("shows the server's message when the artwork URL is refused", async () => {
+    const user = userEvent.setup();
+    apiMock.mockImplementation((path: string, init?: { method?: string }) => {
+      if (init?.method === "PATCH") {
+        return Promise.reject(new ApiError(400, { error: "artwork_url must be an absolute http or https URL with a host", status: 400 }));
+      }
+      if (path === "/api/v1/feeds") return Promise.resolve(feeds);
+      return Promise.resolve(auth);
+    });
+    renderWidget();
+    await openFeed(user, "Tech Reads");
+    await user.clear(screen.getByLabelText("Artwork URL"));
+    await user.type(screen.getByLabelText("Artwork URL"), "example.com/a.jpg");
+    await user.click(screen.getByRole("button", { name: "Save feed" }));
+    const alert = await within(screen.getByRole("button", { name: "Save feed" }).parentElement!).findByRole("alert");
+    expect(alert).toHaveTextContent("artwork_url must be an absolute http or https URL with a host");
+  });
+
   describe("artwork", () => {
     it.each([
       ["upload", "Uploaded image"],

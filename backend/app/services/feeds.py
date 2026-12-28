@@ -426,6 +426,24 @@ def _clean_title(title: object) -> str:
     return title.strip()
 
 
+def _clean_artwork_url(value: str) -> str:
+    """Empty clears the URL; anything else must be an absolute http(s) URL with a host."""
+
+    if not value:
+        return value
+    problem = InvalidFeedValueError("artwork_url must be an absolute http or https URL with a host")
+    if any(ch.isspace() for ch in value):
+        raise problem
+    try:
+        parts = urlsplit(value)
+        host = parts.hostname
+    except ValueError as exc:
+        raise problem from exc
+    if parts.scheme not in ("http", "https") or not host:
+        raise problem
+    return value
+
+
 def _clean_field(field: str, value: object) -> object:
     if value is None:
         return None
@@ -434,7 +452,7 @@ def _clean_field(field: str, value: object) -> object:
     if field in _TEXT_FIELDS:
         if not isinstance(value, str):
             raise InvalidFeedValueError(f"{field} must be a string")
-        return value
+        return _clean_artwork_url(value) if field == "artwork_url" else value
     if isinstance(value, bool) or not isinstance(value, int):
         raise InvalidFeedValueError("retention_days must be an integer")
     bounds = RUNTIME_SETTING_BOUNDS.get("RETENTION_DAYS", {})
