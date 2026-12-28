@@ -82,6 +82,8 @@ work lives under `[Unreleased]`.
 - Saving site overrides in Settings no longer loses a default strategy or threshold edit made while the save runs: the saved state is built from the values that were sent.
 - A public feed's built-in cover returned 401 while another feed required a key, when both `FEED_ARTWORK_URL` and `DEFAULT_ARTWORK_URL` were blank. That affected podcast apps too, not only the web app. The cover now has a per-feed form, `/media/default-<feed id>.jpg`, that follows that feed's own key setting. The shared `/media/default.jpg` still accepts any feed's key.
 - With no admin password and feed keys on, the web app's own cover art, audio, and transcript links returned 401. `GET /episodes` now returns `audio_url`, `artwork_url`, `transcript_url`, `chapters_url`, and `text_url`. `GET /feeds` returns `artwork_image_url` with the key in that case. With a password set, these links stay keyless and a logged-in session loads them as before, so keys stay out of URLs, history, and proxy logs. The Feed page uses these links. Other clients still require the key. The audio player now stores playback state under the episode ID and update time, never the URL, and removes older stored entries that held a key. Saved playback positions reset once.
+- On the Feed page, an episode without its own artwork now displays its feed's cover, as podcast apps already did, instead of the built-in cover. `GET /episodes` returns that cover in `artwork_url`, the same link `GET /feeds` returns as `artwork_image_url`.
+- After you confirm the encryption key in Settings with the keyboard, focus now moves to Hide encryption key instead of being lost.
 
 ### Security
 
