@@ -1212,9 +1212,10 @@ async def _stage_cleanup(job_id: str, markdown: str, settings: Settings) -> str:
                 system_prompt, cleanup_output.RETRY_INSTRUCTION + user_message, settings
             )
             part = cleanup_output.extract_clean_output(raw)
-        if cleanup_output.is_empty_section(part):
-            dropped_chars += len(window)  # sentinel window: skip the fidelity check
-        elif _cleanup_output_is_truncated(window, part, settings):
+        # The sentinel is the contracted answer for a window without article text, not a short one.
+        if cleanup_output.EMPTY_SECTION_SENTINEL not in part and _cleanup_output_is_truncated(
+            window, part, settings
+        ):
             logger.warning(
                 "Cleanup output retained too little article text; retrying",
                 extra={
@@ -1252,6 +1253,7 @@ async def _stage_cleanup(job_id: str, markdown: str, settings: Settings) -> str:
         output_chars = len(part)  # the model's real output, before we drop it
         if empty:
             part = ""
+            dropped_chars += len(window)
         cleaned_parts.append(part)
         _set_progress(job_id, index + 1, len(windows), settings)
         logger.info(

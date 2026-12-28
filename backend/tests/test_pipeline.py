@@ -1455,7 +1455,7 @@ async def test_cleanup_drops_boilerplate_only_windows(
     outputs = iter(
         [
             "NO_ARTICLE_CONTENT",
-            "The mayor announced the budget today and the council approved it. " * 8,
+            article_window,
             "There is no article body text in the content you provided.",
         ]
     )
@@ -1521,7 +1521,7 @@ async def test_cleanup_sentinel_share_cap_falls_back_to_deterministic_strip(
     async def _fake(_system, user, _settings, **_kwargs):
         return windows[0] if windows[0] in user else "NO_ARTICLE_CONTENT"
 
-    marker = "DETERMINISTIC FALLBACK " * (settings.MIN_CLEANUP_CHARS // 10 + 1)
+    marker = "x" * settings.MIN_CLEANUP_CHARS
     monkeypatch.setattr(pipeline, "_llm_with_retry", _fake)
     monkeypatch.setattr(pipeline.article_prep, "strip_boilerplate", lambda _md: marker)
     cleaned = await pipeline._stage_cleanup("job", "markdown", settings)
