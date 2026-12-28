@@ -421,6 +421,15 @@ def test_key_survives_acknowledgment_and_acknowledging_is_idempotent(open_env: P
         assert client.get(KEY).status_code == 200
 
 
+def test_acknowledge_checks_csrf_before_the_key_source(open_env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AUDICLE_MASTER_PASSPHRASE", "an-env-passphrase-value")
+    get_settings.cache_clear()
+    with _client() as client:
+        _with_password(open_env)
+        _login(client)
+        assert client.post(ACK).status_code == 403
+
+
 def test_key_is_not_served_for_an_env_passphrase(open_env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("AUDICLE_MASTER_PASSPHRASE", "an-env-passphrase-value")
     get_settings.cache_clear()
