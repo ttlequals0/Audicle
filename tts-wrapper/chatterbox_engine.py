@@ -143,6 +143,9 @@ class ChatterboxEngine:
             },
         )
 
+        self._load_boot_reference()
+
+    def _load_boot_reference(self) -> None:
         # Reference voice is optional at startup (operator uploads one to a slot via
         # the UI/API). Slots-only model: the resting voice is the lowest filled slot,
         # not a separate committed voice.wav. No slots yet just leaves
@@ -189,11 +192,15 @@ class ChatterboxEngine:
             # Turbo version"). Pin the neutral 0.0 (the library default is 0.5)
             # rather than expose a knob the model would ignore.
             with capture_stdout():
-                self._model.prepare_conditionals(str(ref_path), exaggeration=0.0)
+                self._encode_reference(ref_path)
             self.reference_loaded = True
             self._current_ref = ref_path
         finally:
             self._gpu_lock.release()
+
+    def _encode_reference(self, ref_path: Path) -> None:
+        assert self._model is not None
+        self._model.prepare_conditionals(str(ref_path), exaggeration=0.0)
 
     async def _swap_reference(self, ref_path: Path) -> None:
         import asyncio
