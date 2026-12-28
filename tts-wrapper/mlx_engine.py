@@ -265,6 +265,7 @@ class MlxMultilingualEngine(MlxEngine):
         self._adapter.prepare_multilingual(self._model, str(ref_path), exaggeration=0.0)
 
     def _generate_kwargs(self, text: str, params: GenerationParams) -> dict[str, Any]:
+        # mlx-audio 0.6.13 Multilingual generate has no split_pattern parameter and does not re-split.
         return {
             "temperature": params.temperature,
             "repetition_penalty": params.repetition_penalty,
