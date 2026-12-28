@@ -45,7 +45,7 @@ No Apple credentials are needed for any step here. Signing is ad-hoc, and the re
 | Network | PyPI, GitHub, ffmpeg.org, SourceForge, npm. |
 | Free disk | The app is about 2.1 GB and the DMG about 734 MB. The cache size was not measured (torch and MLX are the bulk). |
 
-The scripts are written for the bash 3.2 that macOS includes. `shellcheck` and `bash -n` were run on a Linux machine only.
+The scripts are written for the bash 3.2 that macOS includes. `checksums.sh`, `build_app.sh`, `sign_and_package.sh`, and `smoke_test.sh` ran under bash 3.2.57. A full `build_ffmpeg.sh` build ran only under bash 5.2.15. `shellcheck` was run only on a Linux machine.
 
 ## Build order
 
@@ -220,6 +220,7 @@ The launcher, `build_ffmpeg.sh`, `build_app.sh`, `sign_and_package.sh`, and `smo
 | `build_app.sh` | Built `dist/Audicle.app` in about 60 to 75 s with downloads cached. The minimum-OS check reported 465 Mach-O files, none above macOS 15.0. |
 | `sign_and_package.sh` | With `SIGN_IDENTITY=-`, produced a valid ad-hoc signature and a DMG of about 734 MB in about 95 s. |
 | `smoke_test.sh` | Passed with a reference WAV in about 30 to 45 s once the model was cached. The wrapper reported device `mlx`, and one `/generate` call returned 2.24 s of audio at 24000 Hz. The PerTh watermark detector scored 1.0 on that audio. The ffmpeg commands (MP3 encode, loudnorm, M4B with chapters and cover, upload decode) worked. |
+| Child exit check | The final smoke test check (every child exits within 10 s after its stdin pipe closes) passed in 30 of 30 runs under bash 3.2.57. Each child has an anonymous pipe, as the launcher provides. With a named FIFO and the same guard, all three children exited in only 93 of 100 standalone runs because macOS did not always report the end of file to a reader that was already waiting. A child whose parent was killed exited after about 1 s in 10 of 10 runs. |
 
 Still missing or unproven:
 
@@ -235,7 +236,6 @@ Still missing or unproven:
 | App window | The app window has not been launched by hand, so the look-for list in step 7 is untested. |
 | macOS 15 | Nothing was tested on macOS 15 itself. The minimum-OS check covers the Mach-O files only. |
 | Signing | There is no Developer ID signing or notarization. Only the ad-hoc path ran. |
-| Smoke test child exit | The final check (every child exits within 10 s after the stdin pipe closes) passed in 44 of 45 runs. The cause of the one failure was not captured. The script prints the surviving process, its stdin, and the holders of the pipe when that check fails. |
 | Model prefetch | Nothing is bundled. The launcher's Download speech model action, or the first wrapper start, downloads the MLX weights to the Hugging Face cache in the home folder. |
 | Source builds | `antlr4-python3-runtime`, `feedgen`, `spacy-pkuseg`, and the Perth git pin build from source. Their build backends are fetched without hashes. |
 | One environment | The two locks are installed one after the other, not resolved together. Spike 1 ran both test suites on a freshly resolved combined environment, not this exact install. `uv pip check` output is printed as information only. |
