@@ -315,7 +315,7 @@ def test_migration_035_leaves_books_untouched(env: Path) -> None:
         "VALUES('b1','upload://h/b.epub','b.epub','epub','Kept',1)"
     )
     conn.close()
-    assert database.run_migrations(env) == ["035_book_m4b"]
+    assert database.run_migrations(env) == ["035_book_m4b", "036_service_events"]
     conn = _db(env)
     assert conn.execute("SELECT title FROM books WHERE id = 'b1'").fetchone()[0] == "Kept"
     assert conn.execute("SELECT COUNT(*) FROM book_m4b").fetchone()[0] == 0
