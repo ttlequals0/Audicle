@@ -18,7 +18,7 @@ Open the web UI. On a fresh install, you are sent to the setup page (`/setup`) w
 3. Voice. Upload a reference clip into slot 1, or skip if your speech backend needs none.
 4. Feed. Set the title, author, and optional artwork URL of the default feed.
 5. Feed access. Choose the Culvert relay, your own address, or local network only. The Culvert choice displays the privacy notice first and turns Culvert on only when you select Turn on Culvert and continue. It requires secret encryption, whose key a fresh install generates at first start; see [Culvert](culvert.md) and [Secret encryption](secret-encryption.md).
-6. Save your encryption key. Copy the key shown, store it outside the data folder, and select I saved this key to continue, or select Skip for now and confirm it later in Settings. Audicle uses it to encrypt the API keys, cookie jars, and Culvert address it saves. A copy is kept in the data folder as `.encryption_key`. If you lose the key, you must re-enter the saved secrets. Setting `AUDICLE_MASTER_PASSPHRASE` instead skips this step; see [Secret encryption](secret-encryption.md).
+6. Save your encryption key. Copy the key shown, store it outside the data folder, and select I saved this key and then Continue, or select Skip for now and confirm it later in Settings. Audicle uses it to encrypt the API keys, cookie jars, and Culvert address it saves. A copy is kept in the data folder as `.encryption_key`. If you lose the key, you must re-enter the saved secrets. Setting `AUDICLE_MASTER_PASSPHRASE` instead skips this step; see [Secret encryption](secret-encryption.md).
 
 See [Web interface](web-interface.md#setup) for what each screen does and [Secret encryption](secret-encryption.md#viewing-the-generated-key) for the key.
 
