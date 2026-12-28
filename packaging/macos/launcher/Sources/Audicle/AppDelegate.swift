@@ -7,10 +7,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let paths = AppPaths.standard
     private let layout = BundleLayout.standard
     private let server = ServerController()
-    private lazy var api = LocalAPI(endpoints: { Endpoints(port: SettingsStore.standard.port) })
+    private lazy var api = LocalAPI(
+        endpoints: { Endpoints(port: SettingsStore.standard.port) },
+        isServing: { [unowned self] in self.isServing })
     private lazy var mainWindow = MainWindowController(
         endpoints: { Endpoints(port: SettingsStore.standard.port) },
         launcherSecret: server.secrets.launcher,
+        isServing: { [unowned self] in self.isServing },
         isFirstRun: { [unowned self] in await self.passwordIsUnset() })
     private lazy var prefetch = ModelPrefetch(environment: {
         let layout = BundleLayout.standard
@@ -40,6 +43,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var forceQuit = false
     private var jobsAlert: NSAlert?
     private var signalSources: [DispatchSourceSignal] = []
+
+    // The one gate for every action that sends credentials to the local server.
+    private var isServing: Bool { server.isServing(currentPort: settings.port) }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         openWhenReady = !Self.wasLaunchedAsLoginItem()
@@ -341,16 +347,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func openInBrowser() {
-        guard server.state == .running else {
+        guard isServing else {
             NSSound.beep()
             return
         }
         NSWorkspace.shared.open(Endpoints(port: settings.port).uiURL)
     }
 
-    @objc private func reloadUI() { mainWindow.reload() }
+    @objc private func reloadUI() {
+        guard isServing else {
+            NSSound.beep()
+            return
+        }
+        mainWindow.reload()
+    }
 
     @objc private func addToPhone() {
+        guard isServing else {
+            NSSound.beep()
+            return
+        }
         Task { [self] in
             guard let feed = await PairingAPI.feed(api, allowNetwork: settings.allowNetwork) else {
                 showMessage("Audicle could not find a feed address to share. Sign in to the Audicle window, turn on Allow other devices on my network or Culvert, then try again.")

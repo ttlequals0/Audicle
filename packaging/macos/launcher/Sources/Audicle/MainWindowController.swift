@@ -8,14 +8,19 @@ final class MainWindowController: NSObject, WKNavigationDelegate, WKUIDelegate, 
     private let endpoints: () -> Endpoints
     private let launcherSecret: String
     private let isFirstRun: () async -> Bool
+    private let isServing: () -> Bool
     private var needsLoad = true
     private(set) var hasLoadedOnce = false
     private var downloadTargets: [ObjectIdentifier: URL] = [:]
     private var popupWindow: NSWindow?
     private var popupWebView: WKWebView?
 
-    init(endpoints: @escaping () -> Endpoints, launcherSecret: String, isFirstRun: @escaping () async -> Bool) {
+    init(
+        endpoints: @escaping () -> Endpoints, launcherSecret: String,
+        isServing: @escaping () -> Bool, isFirstRun: @escaping () async -> Bool
+    ) {
         self.endpoints = endpoints
+        self.isServing = isServing
         self.launcherSecret = launcherSecret
         self.isFirstRun = isFirstRun
         let config = WKWebViewConfiguration()
@@ -55,21 +60,31 @@ final class MainWindowController: NSObject, WKNavigationDelegate, WKUIDelegate, 
     }
 
     func reload() {
+        guard isServing() else { return }
         if webView.url == nil {
             load()
         } else {
             needsLoad = false
             Task { [self] in
                 await syncLauncherScript()
+                guard isServing() else { return }
                 webView.reloadFromOrigin()
             }
         }
     }
 
     private func load() {
+        guard isServing() else {
+            needsLoad = true
+            return
+        }
         needsLoad = false
         Task { [self] in
             await syncLauncherScript()
+            guard isServing() else {
+                needsLoad = true
+                return
+            }
             webView.load(URLRequest(url: endpoints().uiURL))
         }
     }
@@ -78,16 +93,17 @@ final class MainWindowController: NSObject, WKNavigationDelegate, WKUIDelegate, 
     private func syncLauncherScript() async {
         let controller = webView.configuration.userContentController
         controller.removeAllUserScripts()
-        guard await isFirstRun() else { return }
+        guard isServing(), await isFirstRun(), isServing() else { return }
         let source = LauncherScript.make(origin: endpoints().origin, secret: launcherSecret)
         controller.addUserScript(WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true))
     }
 
     // Cookie header for the local server's session, so the launcher can read the admin API the window is signed in to.
     func sessionCookieHeader() async -> String? {
+        guard isServing() else { return nil }
         let cookies = await webView.configuration.websiteDataStore.httpCookieStore.allCookies()
         let session = cookies.first { $0.name == "audicle_session" && ($0.domain == Endpoints.loopbackHost) }
-        return session.map { "\($0.name)=\($0.value)" }
+        return isServing() ? session.map { "\($0.name)=\($0.value)" } : nil
     }
 
     // MARK: navigation policy

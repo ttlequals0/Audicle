@@ -5,11 +5,14 @@ import Foundation
 @MainActor
 final class LocalAPI {
     let endpoints: () -> Endpoints
+    // False unless the launcher's own web child is up on the current port.
+    let isServing: () -> Bool
     // Cookie header for the local origin, from the web view's cookie store.
     var cookieHeader: () async -> String? = { nil }
 
-    init(endpoints: @escaping () -> Endpoints) {
+    init(endpoints: @escaping () -> Endpoints, isServing: @escaping () -> Bool) {
         self.endpoints = endpoints
+        self.isServing = isServing
     }
 
     struct Response {
@@ -19,13 +22,14 @@ final class LocalAPI {
     }
 
     func get(_ path: String, timeout: TimeInterval = 5) async -> Response? {
+        guard isServing() else { return nil }
         guard let url = URL(string: endpoints().apiBase + path) else { return nil }
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
         request.timeoutInterval = timeout
         request.cachePolicy = .reloadIgnoringLocalCacheData
         request.httpShouldHandleCookies = false
-        if let cookie = await cookieHeader() { request.setValue(cookie, forHTTPHeaderField: "Cookie") }
+        if let cookie = await cookieHeader(), isServing() { request.setValue(cookie, forHTTPHeaderField: "Cookie") }
         guard let (data, response) = try? await URLSession.shared.data(for: request),
               let http = response as? HTTPURLResponse else { return nil }
         return Response(

@@ -32,6 +32,9 @@ final class ServerController {
     private var intentionalStop = false
     private var cleaningUp = false
     private var nextToStart = 0
+    private var activePort: Int?
+    // True while the web process is bound to all interfaces.
+    private(set) var isExposed = false
 
     // The process whose readiness means the UI can open.
     private static let uiProcess = "web"
@@ -46,6 +49,15 @@ final class ServerController {
     }
 
     var isActive: Bool { !children.isEmpty || !groups.isEmpty }
+
+    var gateStatus: ServerStatus {
+        ServerStatus(running: state == .running, webChildAlive: children[Self.uiProcess] != nil, port: activePort)
+    }
+
+    // True only while this launcher's own web child is up on the port the launcher is configured for.
+    func isServing(currentPort: Int) -> Bool {
+        ServerGate.permits(gateStatus, currentPort: currentPort)
+    }
 
     // MARK: start
 
@@ -99,6 +111,7 @@ final class ServerController {
             parent: ProcessInfo.processInfo.environment)
         policies = Dictionary(uniqueKeysWithValues: specs.map { ($0.name, RestartPolicy()) })
         nextToStart = 0
+        activePort = port
         generation += 1
         bringUp(0, gen: generation)
     }
@@ -206,6 +219,7 @@ final class ServerController {
         for child in children.values { child.source?.cancel() }
         children.removeAll()
         groups.removeAll()
+        activePort = nil
         try? FileManager.default.removeItem(at: pidFileURL)
         setState(.stopped)
         completion()
