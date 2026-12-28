@@ -254,7 +254,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    // 'prdt' property carrying 'lgit' marks a login-item launch.
+    // A 'prdt' property equal to 'lgit' marks a login-item launch.
     private static func wasLaunchedAsLoginItem() -> Bool {
         let event = NSAppleEventManager.shared().currentAppleEvent
         let code = event?.paramDescriptor(forKeyword: 0x7072_6474)?.enumCodeValue
@@ -476,7 +476,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return confirmActiveJobs(title: "Restart Audicle?", body: body, confirmTitle: "Restart")
     }
 
-    // Ends an open quit or restart dialog so the task waiting on it carries on.
+    // Ends an open quit or restart dialog so the task waiting on it continues.
     private func dismissJobsAlert() {
         if jobsAlert != nil { NSApp.abortModal() }
     }
