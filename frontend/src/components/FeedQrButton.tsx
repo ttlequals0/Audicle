@@ -70,6 +70,7 @@ export function FeedQrDialog({
       <>
         <QrImage value={url} label={`QR code of the feed URL for ${feedTitle}`} />
         <p className="text-sm text-mute">Scan with your phone's camera, then open the link in your podcast app.</p>
+        {url.includes("key=") && <p className="text-xs text-mute">{KEY_WARNING}</p>}
       </>
     );
   } else if (addLink) {

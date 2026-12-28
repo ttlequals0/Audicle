@@ -236,15 +236,20 @@ describe("Feed page with one feed", () => {
     feedList = [feedRowWith("f1", "Audicle", 2, true)];
   });
 
-  it("keeps the original layout: no feed list, tags or move action", async () => {
+  it("shows the single feed in the same row as a list: title, count, copy and QR, no filter or move action", async () => {
     const user = userEvent.setup();
     renderFeed();
     await screen.findByText("First story");
     await waitFor(() => expect(apiMock).toHaveBeenCalledWith("/api/v1/feeds"));
     await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(screen.queryByRole("list", { name: "Feeds" })).not.toBeInTheDocument();
+    const row = within(screen.getByRole("list", { name: "Feeds" })).getByRole("listitem");
+    expect(within(row).getByText("Audicle")).toBeInTheDocument();
+    expect(within(row).getByText("2 episodes")).toBeInTheDocument();
+    expect(within(row).getByRole("button", { name: "Copy URL for Audicle" })).toBeInTheDocument();
+    expect(within(row).getByRole("button", { name: "Show QR code for the feed" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Show only Audicle/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Feed Audicle/ })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Copy feed URL" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Copy feed URL" })).not.toBeInTheDocument();
     await user.click(screen.getAllByRole("button", { name: /Redo actions/ })[0]);
     expect(screen.queryByRole("menuitem", { name: /Move to feed/ })).not.toBeInTheDocument();
   });

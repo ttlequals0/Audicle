@@ -150,6 +150,19 @@ describe("FeedQrButton", () => {
     await user.click(screen.getByRole("button", { name: "Copy link" }));
     expect(writeText).toHaveBeenCalledWith(LOCAL);
   });
+
+  it("warns about the feed key in the local popup only when the URL has one", async () => {
+    const user = userEvent.setup();
+    renderQr(null);
+    await user.click(screen.getByRole("button", { name: "Show QR code for the feed" }));
+    expect(
+      screen.getByText("The code and link contain the feed key. Share them only with people who may listen.")
+    ).toBeInTheDocument();
+    cleanup();
+    render(<FeedQrButton title="Tech Reads" url="http://your-server:8000/rss/feed.xml" remoteUrl={null} />);
+    await user.click(screen.getByRole("button", { name: "Show QR code for the feed" }));
+    expect(screen.queryByText(/contain the feed key/)).not.toBeInTheDocument();
+  });
 });
 
 describe("FeedUrlActions", () => {
