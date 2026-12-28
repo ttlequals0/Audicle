@@ -23,7 +23,7 @@ struct ProcessSpec: Equatable {
     }
 }
 
-// Every child runs as `python parent_guard.py <module> <args...>`. The launcher holds the write end of the
+// Every child runs as `python parent_guard.py <module or script.py> <args...>`. The launcher holds the write end of the
 // child's stdin pipe; the stub exits the child when that pipe closes, which happens when the launcher dies.
 enum ParentGuard {
     static func arguments(script: String, module: String, args: [String]) -> [String] {
@@ -50,11 +50,8 @@ enum ProcessPlan {
         let tts = ProcessSpec(
             name: "tts-wrapper",
             executable: python,
-            // listen.py binds port 8000 only, so the wrapper runs under uvicorn directly.
-            arguments: ParentGuard.arguments(
-                script: guardScript, module: "uvicorn",
-                args: ["main:create_app", "--factory", "--host", "127.0.0.1", "--port", String(config.ttsPort),
-                       "--workers", "1", "--timeout-keep-alive", "300"]),
+            // listen.py reads TTS_PORT and TTS_BIND_HOST from the environment.
+            arguments: ParentGuard.arguments(script: guardScript, module: "listen.py", args: []),
             workingDirectory: layout.ttsDir.path,
             environment: LaunchEnvironment.tts(base: base, paths: paths, config: config, secrets: secrets),
             readiness: .httpOK(ttsHealth),
@@ -63,9 +60,8 @@ enum ProcessPlan {
         let web = ProcessSpec(
             name: "web",
             executable: python,
-            arguments: ParentGuard.arguments(
-                script: guardScript, module: "uvicorn",
-                args: ["app.main:app", "--host", config.bindHost, "--port", String(config.webPort), "--workers", "1"]),
+            // app.listen reads APP_PORT and APP_BIND_HOST from the environment.
+            arguments: ParentGuard.arguments(script: guardScript, module: "app.listen", args: []),
             workingDirectory: layout.backendDir.path,
             environment: LaunchEnvironment.app(base: base, paths: paths, config: config, secrets: secrets, isWeb: true),
             readiness: .httpOK(webHealth),

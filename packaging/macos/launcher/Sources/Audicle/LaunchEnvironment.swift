@@ -66,6 +66,7 @@ enum LaunchEnvironment {
     ) -> [String: String] {
         var env = base
         env["TTS_BIND_HOST"] = "127.0.0.1"
+        env["TTS_PORT"] = String(config.ttsPort)
         env["TTS_SERVICE_SECRET"] = secrets.tts
         env["TTS_REFERENCE_PATH"] = paths.reference.appendingPathComponent("voice.wav").path
         return env
@@ -90,6 +91,7 @@ enum LaunchEnvironment {
         env["BASE_URL"] = config.baseURL
         if isWeb {
             env["APP_BIND_HOST"] = config.bindHost
+            env["APP_PORT"] = String(config.webPort)
             env["AUDICLE_APP_LAUNCHER_SECRET"] = secrets.launcher
         }
         return env

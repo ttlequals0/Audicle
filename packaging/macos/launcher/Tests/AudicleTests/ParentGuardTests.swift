@@ -56,4 +56,25 @@ final class ParentGuardTests: XCTestCase {
         XCTAssertFalse(process.isRunning)
         XCTAssertEqual(process.terminationStatus, 0)
     }
+
+    func testStubRunsAScriptFileFromTheWorkingDirectory() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("guard-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try "print('helper says', 41 + 1)\n".write(to: dir.appendingPathComponent("helper.py"), atomically: true, encoding: .utf8)
+        try "import helper_mod\n".write(to: dir.appendingPathComponent("listen.py"), atomically: true, encoding: .utf8)
+        try "print('imported from cwd')\n".write(to: dir.appendingPathComponent("helper_mod.py"), atomically: true, encoding: .utf8)
+        let process = Process()
+        process.executableURL = try python()
+        process.currentDirectoryURL = dir
+        process.arguments = [stub, "listen.py"]
+        process.standardInput = Pipe()
+        let out = Pipe()
+        process.standardOutput = out
+        try process.run()
+        let data = out.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        XCTAssertEqual(process.terminationStatus, 0)
+        XCTAssertTrue(String(decoding: data, as: UTF8.self).contains("imported from cwd"))
+    }
 }

@@ -48,6 +48,7 @@ final class LaunchEnvironmentTests: XCTestCase {
     func testTTSEnvironment() {
         let env = LaunchEnvironment.tts(base: base(), paths: paths, config: config(), secrets: secrets)
         XCTAssertEqual(env["TTS_BIND_HOST"], "127.0.0.1")
+        XCTAssertEqual(env["TTS_PORT"], "51234")
         XCTAssertEqual(env["TTS_SERVICE_SECRET"], "tts-secret-value")
         XCTAssertEqual(env["TTS_REFERENCE_PATH"], paths.reference.path + "/voice.wav")
         XCTAssertNil(env["AUDICLE_APP_LAUNCHER_SECRET"])
@@ -67,6 +68,7 @@ final class LaunchEnvironmentTests: XCTestCase {
         XCTAssertEqual(env["AUDICLE_APP_LAUNCHER_SECRET"], "launcher-secret-value")
         XCTAssertEqual(env["BASE_URL"], "http://127.0.0.1:8000")
         XCTAssertEqual(env["APP_BIND_HOST"], "127.0.0.1")
+        XCTAssertEqual(env["APP_PORT"], "8000")
         XCTAssertEqual(env["PYTORCH_ENABLE_MPS_FALLBACK"], "1")
         XCTAssertNil(env["RENDER_URL"])
     }

@@ -28,27 +28,30 @@ final class ProcessPlanTests: XCTestCase {
     func testEverySpecUsesTheBundledPythonAndItsOwnLog() {
         let specs = plan()
         for spec in specs {
-            XCTAssertEqual(spec.executable, "/App/Contents/Resources/python/bin/python3")
+            XCTAssertEqual(spec.executable, "/App/Contents/Resources/python/bin/python3.14")
             XCTAssertTrue(spec.logFile.hasSuffix("/logs/\(spec.name).log"))
         }
         XCTAssertEqual(Set(specs.map(\.logFile)).count, specs.count)
     }
 
-    func testWrapperRunsUnderUvicornOnTheFreePortOnLoopback() {
+    func testWrapperRunsListenPyOnTheFreePortOnLoopback() {
         let tts = plan()[0]
-        XCTAssertEqual(tts.arguments, [guardPath, "uvicorn", "main:create_app", "--factory", "--host", "127.0.0.1",
-                                       "--port", "51234", "--workers", "1", "--timeout-keep-alive", "300"])
-        XCTAssertEqual(tts.workingDirectory, "/App/Contents/Resources/app/tts-wrapper")
+        XCTAssertEqual(tts.arguments, [guardPath, "listen.py"])
+        XCTAssertEqual(tts.environment["TTS_PORT"], "51234")
+        XCTAssertEqual(tts.environment["TTS_BIND_HOST"], "127.0.0.1")
+        XCTAssertEqual(tts.workingDirectory, "/App/Contents/Resources/tts-wrapper")
     }
 
     func testWebBindsLoopbackOrAllInterfaces() {
-        XCTAssertEqual(plan()[1].arguments,
-                       [guardPath, "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", "8000", "--workers", "1"])
+        XCTAssertEqual(plan()[1].arguments, [guardPath, "app.listen"])
+        XCTAssertEqual(plan()[1].environment["APP_BIND_HOST"], "127.0.0.1")
+        XCTAssertEqual(plan()[1].environment["APP_PORT"], "8000")
+        XCTAssertNil(plan()[2].environment["APP_PORT"])
         let open = LaunchConfig(webPort: 8000, ttsPort: 51234, exposed: true, baseURL: "http://mac.local:8000")
         let specs = ProcessPlan.make(layout: layout, paths: paths, config: open, secrets: secrets,
                                      defaults: [:], parent: [:])
-        XCTAssertEqual(specs[1].arguments[4], "0.0.0.0")
-        XCTAssertEqual(specs[0].arguments[5], "127.0.0.1")
+        XCTAssertEqual(specs[1].environment["APP_BIND_HOST"], "0.0.0.0")
+        XCTAssertEqual(specs[0].environment["TTS_BIND_HOST"], "127.0.0.1")
     }
 
     func testEveryChildRunsThroughTheParentGuard() {
@@ -60,7 +63,7 @@ final class ProcessPlanTests: XCTestCase {
 
     func testWorkerCommand() {
         XCTAssertEqual(plan()[2].arguments, [guardPath, "app.worker"])
-        XCTAssertEqual(plan()[2].workingDirectory, "/App/Contents/Resources/app/backend")
+        XCTAssertEqual(plan()[2].workingDirectory, "/App/Contents/Resources/app")
     }
 
     func testOnlyTheWebProcessHoldsTheLauncherSecret() {

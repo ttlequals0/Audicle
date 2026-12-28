@@ -72,15 +72,15 @@ struct AppPaths: Equatable {
     }
 }
 
-// The bundled runtime, relative to Contents/Resources. build_app.sh must produce this layout.
+// The bundled runtime, relative to Contents/Resources: the layout packaging/macos/build_app.sh produces.
 struct BundleLayout: Equatable {
     let resources: URL
 
     static let standard = BundleLayout(resources: Bundle.main.resourceURL ?? Bundle.main.bundleURL)
 
-    var python: URL { resources.appendingPathComponent("python/bin/python3") }
-    var backendDir: URL { resources.appendingPathComponent("app/backend", isDirectory: true) }
-    var ttsDir: URL { resources.appendingPathComponent("app/tts-wrapper", isDirectory: true) }
+    var python: URL { resources.appendingPathComponent("python/bin/python3.14") }
+    var backendDir: URL { resources.appendingPathComponent("app", isDirectory: true) }
+    var ttsDir: URL { resources.appendingPathComponent("tts-wrapper", isDirectory: true) }
     var parentGuard: URL { resources.appendingPathComponent("parent_guard.py") }
     var serverEnv: URL { resources.appendingPathComponent("server.env") }
     var bin: URL { resources.appendingPathComponent("bin", isDirectory: true) }
