@@ -34,7 +34,7 @@ The encryption key is derived from a passphrase with PBKDF2-HMAC-SHA256 (600,000
 | `AUDICLE_MASTER_PASSPHRASE` | Set in the environment. | The `.env` file or the deployment. It always wins over a generated key. |
 | Generated key | A fresh install with no `AUDICLE_MASTER_PASSPHRASE`, no admin password and no stored secrets. | A file named `.encryption_key` in the data directory, mode `0600`. |
 
-`GET /api/v1/settings` reports four fields under `encryption`. None of them carries key material.
+`GET /api/v1/settings` reports five fields under `encryption`. None of them carries key material.
 
 | Field | Meaning |
 |---|---|
@@ -42,6 +42,7 @@ The encryption key is derived from a passphrase with PBKDF2-HMAC-SHA256 (600,000
 | `crypto_ready` | Whether a key is available. |
 | `plaintext_secrets` | Secrets still stored as plain text. |
 | `unreadable_secrets` | Encrypted secrets the current key cannot open. It is 0 when no key is available. A non-zero count means the key or the passphrase is not the one that encrypted them. |
+| `key_acknowledged` | Whether you confirmed saving the generated key. |
 
 The web and worker processes start together. A lock on the data directory makes them agree on one generated key, and an existing key file is never replaced.
 
@@ -52,7 +53,7 @@ When Audicle generated the key, two places show it. Both need an admin password 
 - The setup page shows it in the Save your encryption key step until you confirm it. The step has a Copy key button, an I saved this key checkbox, and a Skip for now button. The step is skipped when `AUDICLE_MASTER_PASSPHRASE` is set or when you have already confirmed the key.
 - Settings > System > Admin access includes Show encryption key and Hide encryption key buttons. This stays available after you confirm the key, for any signed-in admin.
 
-Until you confirm the key, a reminder sits above those buttons and a second one sits at the top of the Settings page. Showing the key in Settings also shows the I saved this key checkbox. Selecting it confirms the key and removes both reminders. This is how an install that skipped the setup step confirms later.
+Until you confirm the key, a reminder sits above those buttons and a second one sits at the top of the Settings page, with a link that opens the section. Showing the key in Settings also shows the I saved this key checkbox. Selecting it confirms the key and removes both reminders. This is how an install that skipped the setup step confirms later.
 
 Settings clears a shown key when you select Hide encryption key, collapse the section, leave the System category, or switch to another browser tab.
 

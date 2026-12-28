@@ -22,7 +22,7 @@ Open the web UI. On a fresh install you are sent to the setup page (`/setup`) wi
 
 See [Web interface](web-interface.md#setup) for what each screen does and [Secret encryption](secret-encryption.md#viewing-the-generated-key) for the key.
 
-Every other step can be skipped and finished later in Settings. Progress comes from the server, so a reload resumes at the first step still open. The last screen shows the feed URL with Copy and QR, and Open Audicle ends setup.
+A step that is not finished shows Do this later in Settings, and a finished one shows Continue. Progress comes from the server, so a reload resumes at the first step still open. The last screen shows the feed URL with Copy and QR, and Open Audicle ends setup.
 
 An install that already has a password, or that is already configured, is not sent to the setup page. Until setup is complete, Settings shows a Finish setup link and a Skip setup button. Skip setup marks setup complete, so the link does not return after a reload.
 

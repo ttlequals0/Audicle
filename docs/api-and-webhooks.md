@@ -45,6 +45,8 @@ Send `null` for an individual setting to reset it. The app stores desired values
 
 Setting the first password with `PUT /auth/password` while no password exists may require the setup token in the `X-Audicle-Setup-Token` header. Without it the route returns 403; repeated failures from one address return 423. Changing an existing password is unchanged. An install that already had a password before this flow existed reports `complete: true`.
 
+`GET /settings` returns an `encryption` object with `crypto_ready`, `key_source`, `plaintext_secrets`, `unreadable_secrets`, and `key_acknowledged`. The last is true once you confirm saving the generated key. The Settings page reads its key reminder from this object, not from `GET /setup/state`.
+
 The interactive docs and `openapi.yaml` list every route and its request schema.
 
 ## Books and chapter splitting
