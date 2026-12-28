@@ -295,7 +295,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // 30 s otherwise, 1 s after a failed check) and at once on every event the launcher can observe.
     private func startExposureChecks() {
         scheduleExposureCheck(after: 30)
-        let observe = { [weak self] (_: Notification) in
+        let observe: @Sendable (Notification) -> Void = { [weak self] _ in
             MainActor.assumeIsolated { self?.evaluateExposure() }
         }
         NSWorkspace.shared.notificationCenter.addObserver(

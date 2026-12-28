@@ -47,8 +47,8 @@ final class UpdateCheckTests: XCTestCase {
     }
 
     func testUnusableAnswerIsNil() {
-        XCTAssertNil(UpdateCheck.parse(Data("{}".utf8), current: "0.1.0"))
-        XCTAssertNil(UpdateCheck.parse(Data("nope".utf8), current: "0.1.0"))
+        XCTAssertTrue(UpdateCheck.parse(Data("{}".utf8), current: "0.1.0") == nil)
+        XCTAssertTrue(UpdateCheck.parse(Data("nope".utf8), current: "0.1.0") == nil)
     }
 
     func testReleaseCheckTargetsTheAudicleRepository() {

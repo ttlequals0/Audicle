@@ -365,8 +365,8 @@ final class ServerController {
             NSLog("Audicle: pipe failed for %@ (errno %d)", spec.name, errno)
             return false
         }
-        fcntl(pipeFDs[0], F_SETFD, FD_CLOEXEC)
-        fcntl(pipeFDs[1], F_SETFD, FD_CLOEXEC)
+        _ = fcntl(pipeFDs[0], F_SETFD, FD_CLOEXEC)
+        _ = fcntl(pipeFDs[1], F_SETFD, FD_CLOEXEC)
         posix_spawn_file_actions_adddup2(&actions, pipeFDs[0], 0)
         posix_spawn_file_actions_addopen(&actions, 1, spec.logFile, O_WRONLY | O_CREAT | O_APPEND, 0o600)
         posix_spawn_file_actions_addopen(&actions, 2, spec.logFile, O_WRONLY | O_CREAT | O_APPEND, 0o600)
