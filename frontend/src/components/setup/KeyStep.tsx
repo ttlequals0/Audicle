@@ -12,11 +12,13 @@ export default function KeyStep({
   isMacApp,
   onNext,
   onRetry,
+  onGoToPassword,
 }: {
   passwordSet: boolean;
   isMacApp: boolean;
   onNext: () => void;
   onRetry: () => void;
+  onGoToPassword: () => void;
 }) {
   const qc = useQueryClient();
   const { key, error: loadError, loading, load } = useEncryptionKey();
@@ -71,31 +73,40 @@ export default function KeyStep({
           {keyError}
         </p>
       )}
-      <label className="flex items-center gap-2 text-sm min-h-[44px]">
-        <input type="checkbox" checked={saved} disabled={!key || ack.isPending} onChange={(e) => setSaved(e.target.checked)} />
-        I saved this key
-      </label>
-      {ack.isError && (
-        <p role="alert" className="text-sm text-danger">
-          {errorMessage(ack.error, "Could not save your confirmation. Try again.")}
-        </p>
+      {passwordSet && (
+        <>
+          <label className="flex items-center gap-2 text-sm min-h-[44px]">
+            <input type="checkbox" checked={saved} disabled={!key || ack.isPending} onChange={(e) => setSaved(e.target.checked)} />
+            I saved this key
+          </label>
+          {ack.isError && (
+            <p role="alert" className="text-sm text-danger">
+              {errorMessage(ack.error, "Could not save your confirmation. Try again.")}
+            </p>
+          )}
+        </>
       )}
       <div className="flex flex-wrap items-center gap-2">
-        <button type="submit" className="btn-primary" disabled={!saved || !key || ack.isPending}>
-          {ack.isPending ? "Saving..." : "Continue"}
-        </button>
-        {keyError && (
-          <>
-            <button type="button" className="btn-ghost" onClick={passwordSet ? load : onRetry}>
-              Try again
-            </button>
-            {/* Moves on without acknowledging, so the Settings reminder stays. */}
-            <button type="button" className="btn-ghost" onClick={onNext}>
-              Skip for now
-            </button>
-          </>
+        {passwordSet ? (
+          <button type="submit" className="btn-primary" disabled={!saved || !key || ack.isPending}>
+            {ack.isPending ? "Saving..." : "Continue"}
+          </button>
+        ) : (
+          <button type="button" className="btn-primary" onClick={onGoToPassword}>
+            Go to Admin password
+          </button>
         )}
+        {keyError && (
+          <button type="button" className="btn-ghost" onClick={passwordSet ? load : onRetry}>
+            Try again
+          </button>
+        )}
+        {/* Moves on without acknowledging, so the Settings reminder stays. */}
+        <button type="button" className="btn-ghost" onClick={onNext}>
+          Skip for now
+        </button>
       </div>
+      <p className="text-sm text-mute">Settings will keep a reminder until you confirm the key.</p>
     </form>
   );
 }

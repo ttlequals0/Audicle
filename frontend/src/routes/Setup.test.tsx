@@ -426,16 +426,33 @@ describe("Setup", () => {
       expect(window.location.href).not.toContain(SECRET);
     });
 
-    it("does not ask for the key before a password exists", () => {
+    it("does not ask for the key before a password exists and offers the password step", async () => {
+      const onGoToPassword = vi.fn();
       const client = new QueryClient();
       render(
         <QueryClientProvider client={client}>
-          <KeyStep passwordSet={false} isMacApp={false} onNext={vi.fn()} onRetry={vi.fn()} />
+          <KeyStep passwordSet={false} isMacApp={false} onNext={vi.fn()} onRetry={vi.fn()} onGoToPassword={onGoToPassword} />
         </QueryClientProvider>
       );
       expect(screen.getByRole("alert")).toHaveTextContent("Set the admin password before viewing the encryption key.");
       expect(callsTo("/api/v1/setup/encryption-key")).toHaveLength(0);
-      expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
+      expect(screen.queryByRole("checkbox", { name: "I saved this key" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Continue" })).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Skip for now" })).toBeInTheDocument();
+      await userEvent.setup().click(screen.getByRole("button", { name: "Go to Admin password" }));
+      expect(onGoToPassword).toHaveBeenCalledTimes(1);
+    });
+
+    it("always offers Skip for now with a note, and skipping acknowledges nothing", async () => {
+      setState(keyReady);
+      const user = userEvent.setup();
+      renderSetup();
+      await screen.findByRole("textbox", { name: "Encryption key" });
+      expect(screen.getByText("Settings will keep a reminder until you confirm the key.")).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Skip for now" }));
+      await screen.findByRole("heading", { name: "All set" });
+      expect(callsTo("/api/v1/setup/encryption-key/acknowledge")).toHaveLength(0);
     });
 
     it("shows a load failure with Try again, and Skip for now acknowledges nothing", async () => {
