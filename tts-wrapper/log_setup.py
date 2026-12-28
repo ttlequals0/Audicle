@@ -93,7 +93,8 @@ class TextFormatter(logging.Formatter):
             for key, value in record.__dict__.items()
             if key not in _STANDARD_RECORD_ATTRS and not key.startswith("_") and value is not None
         )
-        line = f"{record.levelname:<5} {record.name} {record.getMessage()}"
+        stamp = self.formatTime(record, "%H:%M:%S")
+        line = f"{stamp} {record.levelname:<5} {record.name} {record.getMessage()}"
         if details:
             line = f"{line} [{details}]"
         if record.exc_info:
