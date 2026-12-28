@@ -4,6 +4,7 @@ import { SECRET_ENCRYPTION_LOST_KEY_DOCS_URL } from "../lib/docs";
 import { settingsSectionLink } from "../lib/settingsSections";
 import { WARNING_TONE } from "../lib/tones";
 import EncryptionHint from "./EncryptionHint";
+import { NOTICE_LINK } from "./noticeLink";
 
 const secrets = (n: number) => `${n} stored ${n === 1 ? "secret" : "secrets"}`;
 
@@ -44,7 +45,7 @@ export default function EncryptionNotice({
       )}
       {crypto_ready && unreadable_secrets > 0 && (
         <p>
-          <a href={SECRET_ENCRYPTION_LOST_KEY_DOCS_URL} target="_blank" rel="noreferrer" className="underline hover:no-underline">
+          <a href={SECRET_ENCRYPTION_LOST_KEY_DOCS_URL} target="_blank" rel="noreferrer" className={NOTICE_LINK}>
             What losing the key means
           </a>
         </p>
@@ -52,7 +53,7 @@ export default function EncryptionNotice({
       {keyUnconfirmed && (
         <p>
           You have not confirmed that you saved the encryption key.{" "}
-          <Link to={settingsSectionLink("System", "Admin access")} className="underline hover:no-underline">
+          <Link to={settingsSectionLink("System", "Admin access")} className={NOTICE_LINK}>
             Open Admin access
           </Link>
         </p>
