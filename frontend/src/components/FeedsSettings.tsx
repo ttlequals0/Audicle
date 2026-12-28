@@ -5,6 +5,7 @@ import { api, ArtworkSource, Feed, FeedAuthStatus, FeedPatch, postForm } from ".
 import { useAuth } from "../lib/auth";
 import { useCulvert } from "../lib/culvert";
 import { feedAuthKey, useFeeds, useInvalidateFeedData } from "../lib/feeds";
+import { settingsSectionLink } from "../lib/settingsSections";
 import { useCopy } from "../lib/useCopy";
 import { useUnsavedChanges } from "../lib/useUnsavedChanges";
 import ArtworkPreview from "./ArtworkPreview";
@@ -90,7 +91,7 @@ export default function FeedsWidget() {
         >
           Feed keys are on, but this install has no admin password. Anyone who can open this page
           can read the keys.{" "}
-          <Link to="/settings?category=system" className="underline">
+          <Link to={settingsSectionLink("System", "Admin access")} className="underline">
             Set a password
           </Link>
         </p>

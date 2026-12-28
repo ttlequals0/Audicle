@@ -547,14 +547,15 @@ describe("Setup", () => {
       const client = new QueryClient();
       render(
         <QueryClientProvider client={client}>
-          <KeyStep passwordSet={false} isMacApp={false} onNext={vi.fn()} onRetry={vi.fn()} onGoToPassword={onGoToPassword} />
+          <KeyStep passwordSet={false} isMacApp={false} onNext={vi.fn()} onGoToPassword={onGoToPassword} />
         </QueryClientProvider>
       );
       expect(screen.getByRole("alert")).toHaveTextContent("Set the admin password before viewing the encryption key.");
       expect(callsTo("/api/v1/setup/encryption-key")).toHaveLength(0);
       expect(screen.queryByRole("checkbox", { name: "I saved this key" })).not.toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Continue" })).not.toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+      expect(screen.queryByText(/Settings will keep a reminder/)).not.toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Skip for now" })).toBeInTheDocument();
       await userEvent.setup().click(screen.getByRole("button", { name: "Go to Admin password" }));
       expect(onGoToPassword).toHaveBeenCalledTimes(1);

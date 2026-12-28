@@ -80,7 +80,6 @@ function SetupFlow({ state }: { state: SetupState }) {
         passwordSet={passwordDone}
         isMacApp={state.is_mac_app}
         onNext={() => go(index + 1)}
-        onRetry={() => qc.invalidateQueries({ queryKey: SETUP_STATE_KEY })}
         onGoToPassword={() => go(0)}
       />
     ),

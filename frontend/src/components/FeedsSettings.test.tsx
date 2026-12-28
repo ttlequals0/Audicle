@@ -100,7 +100,7 @@ describe("Feeds settings", () => {
     expect(await screen.findByText(WARNING)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Set a password" })).toHaveAttribute(
       "href",
-      "/settings?category=system"
+      "/settings?category=system&section=admin-access"
     );
   });
 

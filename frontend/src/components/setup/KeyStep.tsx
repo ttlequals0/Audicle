@@ -9,13 +9,11 @@ export default function KeyStep({
   passwordSet,
   isMacApp,
   onNext,
-  onRetry,
   onGoToPassword,
 }: {
   passwordSet: boolean;
   isMacApp: boolean;
   onNext: () => void;
-  onRetry: () => void;
   onGoToPassword: () => void;
 }) {
   const { key, error: loadError, loading, load } = useEncryptionKey();
@@ -73,8 +71,8 @@ export default function KeyStep({
             Go to Admin password
           </button>
         )}
-        {keyError && (
-          <button type="button" className="btn-ghost" onClick={passwordSet ? load : onRetry}>
+        {keyError && passwordSet && (
+          <button type="button" className="btn-ghost" onClick={load}>
             Try again
           </button>
         )}
@@ -83,7 +81,7 @@ export default function KeyStep({
           Skip for now
         </button>
       </div>
-      <p className="text-sm text-mute">Settings will keep a reminder until you confirm the key.</p>
+      {passwordSet && <p className="text-sm text-mute">Settings will keep a reminder until you confirm the key.</p>}
     </form>
   );
 }
