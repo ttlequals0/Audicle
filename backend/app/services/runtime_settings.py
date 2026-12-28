@@ -141,6 +141,9 @@ ALLOWED_KEYS: frozenset[str] = frozenset(
         # Adaptive max_chars: same reasoning, tunable live so an operator can
         # disable it mid-incident without a restart.
         "TTS_ADAPTIVE_MAX_CHARS_ENABLED",
+        # Early stop on a high unresolved-chunk rate; tunable live like the gates above.
+        "TTS_ABORT_MIN_CHUNKS",
+        "TTS_ABORT_UNRESOLVED_RATIO",
         # Post-TTS ASR verification policy. Tunable live so an operator can turn
         # the gate on/off and adjust strictness without a restart. The wrapper's
         # WHISPER_ENABLED (which loads the model) stays env-only -- it is a

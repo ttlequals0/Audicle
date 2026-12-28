@@ -401,7 +401,9 @@ def test_a_relayed_feed_has_every_link_on_the_remote_base_and_unchanged_guids(en
                           'transcript', 'chapters'}
     assert {k: v for k, v in links.items() if not (v.startswith(BASE + '/') or v == BASE)} == {}
     assert links['self'] == f'{BASE}/rss/{FEED_HASH}.xml?key={KEY}'
-    assert links['itunes_image'] == f'{BASE}/media/default-{KEY}.jpg'
+    with database.connection(env) as conn:
+        feed_id = feeds.get_default(conn).id
+    assert links['itunes_image'] == f'{BASE}/media/default-{feed_id}-{KEY}.jpg'
     assert links['enclosure'].startswith(f'{BASE}/media/ep.mp3') and f'key={KEY}' in links['enclosure']
     assert 'test_feed' not in links['self']
     assert BASE.encode() not in local.get('/rss/test_feed.xml', params={'key': KEY}).content
@@ -467,3 +469,18 @@ def test_the_worker_side_modules_do_not_import_the_web_app():
     assert result.returncode == 0, result.stderr
 
 
+
+
+def test_a_relayed_per_feed_default_cover_follows_that_feeds_key(env, relay):
+    with database.connection(env) as conn:
+        public = feeds.get_default(conn)
+        protected = feeds.create(conn, get_settings(), title='Protected', auth_enabled=True)
+        key = feeds.get(conn, protected.id).auth_key
+    default_bytes = b'\xff\xd8\xff' + b'd' * 100
+
+    response, body = relay.fetch(f'/media/default-{public.id}.jpg')
+    assert (response.status, body) == (200, default_bytes)
+    response, body = relay.fetch(f'/media/default-{protected.id}-{key}.jpg')
+    assert (response.status, body) == (200, default_bytes)
+    assert relay.fetch(f'/media/default-{protected.id}.jpg')[0].status == 401
+    assert relay.fetch(f'/media/default-{protected.id}-{"e" * 64}.jpg')[0].status == 401

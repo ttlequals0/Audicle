@@ -177,7 +177,7 @@ curl -b cookies.txt -H "X-CSRF-Token: $CSRF" -H "Content-Type: application/json"
   "artwork_url": "",
   "artwork_uploaded": false,
   "artwork_source": "builtin",
-  "artwork_image_url": "/media/default.jpg",
+  "artwork_image_url": "/media/default-3f9a1c0d7b2e.jpg",
   "explicit": false,
   "auth_enabled": false,
   "retention_days": 30,
@@ -191,7 +191,7 @@ curl -b cookies.txt -H "X-CSRF-Token: $CSRF" -H "Content-Type: application/json"
 
 The values are the effective ones. `inherited` lists the fields that currently follow the default feed, and it is empty for the default feed. `feed_url` includes `?key=` when the feed has auth on. `remote_feed_url` is the address through [Culvert](culvert.md), or null while Culvert is off. The create body takes `title` plus any of `description`, `author`, `email`, `language`, `category`, `artwork_url`, `explicit`, `auth_enabled` and `retention_days`. `PATCH` takes the same fields and `title`. A field you leave out is unchanged, and one sent as `null` is reset to inherit (the title cannot be reset). A title that maps to a slug another feed uses returns 409, and an invalid value returns 400. A non-empty `artwork_url` must be an absolute `http://` or `https://` URL with a host and no spaces. Otherwise, the request returns 400 with "Artwork URL must be an absolute http or https URL with a host." An empty string or `null` clears it, and a URL already stored is not changed. A rename changes `feed_url` and rotates the feed's GUIDs.
 
-`artwork_uploaded` is true when the feed has its own uploaded image. `artwork_source` names the image the feed uses: `upload`, `url`, `default_feed_upload`, `default_feed_url` or `builtin`. `artwork_image_url` is that image without a key, for the admin preview. `artwork_url` keeps its meaning as the effective artwork URL setting. The upload route takes a JPEG or PNG and returns 400 for a file that is not an image, is in another format, is under the minimum size, has dimensions that are too large, or is over the size limit. Both artwork routes change the feed's RSS ETag. On the default feed they also change the ETag of every feed that uses the default feed's image. See [Feed artwork](feeds-and-podcasting.md#feed-artwork).
+`artwork_uploaded` is true when the feed has its own uploaded image. `artwork_source` names the image the feed uses: `upload`, `url`, `default_feed_upload`, `default_feed_url` or `builtin`. `artwork_image_url` is the link to that image. It includes the feed's key when its auth is enabled and no admin password is set. A feed with no image of its own gets the built-in cover, `/media/default-<feed id>.jpg`. `artwork_url` keeps its meaning as the effective artwork URL setting. The upload route takes a JPEG or PNG and returns 400 for a file that is not an image, is in another format, is under the minimum size, has dimensions that are too large, or is over the size limit. Both artwork routes change the feed's RSS ETag. On the default feed they also change the ETag of every feed that uses the default feed's image. See [Feed artwork](feeds-and-podcasting.md#feed-artwork).
 
 ```bash
 curl -X PATCH -b cookies.txt -H "X-CSRF-Token: $CSRF" -H "Content-Type: application/json" \
@@ -237,7 +237,7 @@ A rule matches the host or any subdomain of it; the longest matching host wins. 
 
 Without `feed`, `/submit` picks the feed of an existing episode or in-flight job for the same URL, then a feed rule, then the default feed. An upload uses the default feed when no `feed` is given, or the existing one for a re-upload. `POST /books/{book_id}/chapters` only accepts the feed the book is already in; to change it, move an episode of the book.
 
-`GET /episodes` takes `feed` (id or slug) to list one feed's episodes; `X-Total-Count` follows the filter.
+`GET /episodes` takes `feed` (id or slug) to list one feed's episodes; `X-Total-Count` follows the filter. Each item includes `audio_url`, `artwork_url`, `transcript_url`, `chapters_url`, and `text_url`. They are relative links. They include the feed's key when its auth is enabled and no admin password is set. With a password set, they have no key, and a logged-in session loads them without one. `chapters_url` and `text_url` are null when the episode has no such document.
 
 ### Moving an episode
 

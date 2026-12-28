@@ -343,7 +343,7 @@ export default function Feed() {
             </div>
             <div className="mt-3 pt-3 border-t border-line">
               <AudioPlayer
-                src={`/media/${ep.id}.mp3`}
+                src={ep.audio_url}
                 context={ep.title ?? ep.source_filename ?? sourceDomain(ep.original_url)}
                 persistenceKey={`${ep.id}:${ep.updated_at}`}
               />
@@ -356,23 +356,23 @@ export default function Feed() {
                   {
                     label: "Transcript",
                     hint: "webvtt with cue timings",
-                    href: `/media/${ep.id}.vtt`,
+                    href: ep.transcript_url,
                   },
-                  ...(ep.has_chapters
+                  ...(ep.chapters_url
                     ? [
                         {
                           label: "Chapters",
                           hint: "podcasting 2.0 json",
-                          href: `/media/${ep.id}.chapters.json`,
+                          href: ep.chapters_url,
                         },
                       ]
                     : []),
-                  ...(ep.has_cleaned_text
+                  ...(ep.text_url
                     ? [
                         {
                           label: "Cleaned text",
                           hint: "the article as narrated",
-                          href: `/media/${ep.id}.txt`,
+                          href: ep.text_url,
                         },
                       ]
                     : []),
@@ -460,18 +460,13 @@ export default function Feed() {
 }
 
 /**
- * Per-episode artwork: the episode's own JPG when present, else the seeded
- * default podcast art at /media/default.jpg. Falls back to a green tile only
- * if that image fails to load (e.g. default not seeded yet).
+ * Per-episode artwork, from the URL the API returns (the episode's own JPG, or
+ * the seeded default). Falls back to a green tile only if the image fails to
+ * load (for example, the default is not seeded yet).
  */
 function EpisodeArtwork({ ep }: { ep: Episode }) {
-  const [stage, setStage] = useState<"episode" | "default" | "fallback">(
-    ep.artwork_path ? "episode" : "default"
-  );
-  useEffect(() => {
-    setStage(ep.artwork_path ? "episode" : "default");
-  }, [ep.id, ep.artwork_path]);
-  if (stage === "fallback") {
+  const [failed, setFailed] = useState(false);
+  if (failed) {
     return (
       <div
         className="artwork"
@@ -479,15 +474,7 @@ function EpisodeArtwork({ ep }: { ep: Episode }) {
       />
     );
   }
-  const src = stage === "episode" ? `/media/${ep.id}.jpg` : "/media/default.jpg";
-  return (
-    <img
-      src={src}
-      alt=""
-      className="artwork"
-      onError={() => setStage((s) => (s === "episode" ? "default" : "fallback"))}
-    />
-  );
+  return <img src={ep.artwork_url} alt="" className="artwork" referrerPolicy="no-referrer" onError={() => setFailed(true)} />;
 }
 
 function sourceDomain(url: string): string {

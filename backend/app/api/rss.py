@@ -132,6 +132,7 @@ async def get_rss(
             feed_auth_key=key,
             season_names=season_names,
             self_slug=self_slug,
+            feed_id=feed_row.id,
         )
         rendered_at = time.perf_counter()
         logger.info(

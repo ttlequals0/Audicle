@@ -27,7 +27,7 @@ from app.api.v1.feed_ref import FeedRef, refs_by_id, require_feed, to_ref
 from app.config import Settings, get_settings
 from app.core import database
 from app.core.paths import file_size_or_zero, media_dir
-from app.services import books, feed_revision, feeds, pipeline, runtime_settings, transcript
+from app.services import books, feed, feed_revision, feeds, pipeline, runtime_settings, transcript
 from app.services import episodes as episodes_service
 from app.services.retention import _remove_path
 
@@ -70,6 +70,26 @@ class EpisodeListItem(BaseModel):
     episode_number: int | None = None
     book_id: str | None = None
     feed: FeedRef | None = None
+    # Links the UI loads as returned. In open mode they include the episode's feed key
+    # when that feed has keys on, because no login exempts the page there.
+    audio_url: str
+    artwork_url: str
+    transcript_url: str
+    chapters_url: str | None
+    text_url: str | None
+
+
+def _media_links(ep: episodes_service.Episode, key: str | None, has_text: bool) -> dict[str, str | None]:
+    def link(ext: str) -> str:
+        return feed.media_url("", ep.id, ext, key=key)
+
+    return {
+        "audio_url": link("mp3"),
+        "artwork_url": link("jpg") if ep.artwork_path else feed.default_cover_url("", ep.feed_id, key),
+        "transcript_url": link("vtt"),
+        "chapters_url": link("chapters.json") if ep.chapters_json else None,
+        "text_url": link("txt") if has_text else None,
+    }
 
 
 @router.get(
@@ -92,6 +112,7 @@ async def list_episodes(
         conn, limit=per_page, offset=(page - 1) * per_page, q=q, feed_id=feed_id
     )
     feed_refs = refs_by_id(conn)
+    feed_keys = feeds.ui_keys_by_id(conn)
     page_ids = [ep.id for ep in page_rows]
     with_text = episodes_service.ids_with_cleaned_text(conn, page_ids)
     book_ids = episodes_service.book_ids_for(conn, page_ids)
@@ -117,6 +138,7 @@ async def list_episodes(
             episode_number=ep.episode_number,
             book_id=book_ids.get(ep.id),
             feed=feed_refs.get(ep.feed_id or ""),
+            **_media_links(ep, feed_keys.get(ep.feed_id or ""), ep.id in with_text),
         )
         for ep in page_rows
     ]
