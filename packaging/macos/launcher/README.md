@@ -57,7 +57,7 @@ Below, `python` means `python/bin/python3.14`, and `guard` means `parent_guard.p
 - If the wrapper exits unexpectedly, the launcher stops the web process and the worker, then starts all three with a new speech service secret and a new port. The web process and worker hold the old secret and address, so the old secret is never sent to an unverified listener. Three such exits within 60 s stop everything.
 - On quit, the launcher sends SIGTERM to every child, waits up to 10 s, then sends SIGKILL to the process groups that remain.
 - The launcher records child process IDs in `children.pids` in the root folder. After a force-kill of the launcher, the next launch stops any leftover process, but only if its executable is this bundle's Python.
-- The render service and the local LLM service are not started. `RENDER_URL` remains unset, so the app falls back to its extraction cascade. Each service is one more entry in `ProcessPlan.make`. A process spec with a `port` gets the port checks described below, so a new service inherits them.
+- The render service is not started. `RENDER_URL` remains unset, so the app falls back to its extraction cascade. A new service is one more entry in `ProcessPlan.make`. A process spec with a `port` receives the port checks described below, so a new service inherits them.
 
 ### Parent-death guard
 
@@ -176,7 +176,7 @@ Audicle has no launcher-only endpoints. The admin calls reuse the session cookie
 
 ## Not implemented yet
 
-- The render service and the local LLM service.
+- The render service.
 - Reconnecting Culvert after wake or a network change. The backend has no route for it.
 - Rotation of log files during a process run.
 - Restarting only the web process. A change of exposure restarts all three.
