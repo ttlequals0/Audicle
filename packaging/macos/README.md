@@ -32,7 +32,7 @@ No Apple credentials are needed for any step here. Signing is ad-hoc, and the re
    - four processes in `ps aux | grep -E 'listen.py|app.listen|app.worker'`, and none left after Quit;
    - after the speech model, the status line showing Downloading browser until the 1304 MB browser download finishes;
    - an admin password set in the window without a setup token prompt;
-   - with no admin password set, a request to the app from another device receives a 403 with code `mac_open_mode_remote`, and the launcher binds the web process to 127.0.0.1 until a password is set.
+   - with no admin password set, a request to the app from another device receives a 403 with code `mac_open_mode_remote`, and the launcher binds the web process to `0.0.0.0` when Allow other devices on my network is enabled, which is the default.
 8. Logs: The launcher writes `tts-wrapper.log`, `render.log`, `web.log`, and `worker.log` under `~/Library/Application Support/Audicle/logs`. The alert shown on a startup failure includes an Open log folder button. The terminal output from steps 2 to 6 is the only other log, so keep it. Report the first compile error or the first `error:` line.
 
 ## Prerequisites

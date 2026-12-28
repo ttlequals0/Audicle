@@ -13,8 +13,8 @@ final class MainWindowController: NSObject, WKNavigationDelegate, WKUIDelegate, 
     private let isServing: () -> Bool
     private var needsLoad = true
     private(set) var hasLoadedOnce = false
-    var onNavigationFinished: (() -> Void)?
-    var onPasswordChange: (() -> Void)?
+    // The page the window showed when the gate closed, so the reload after a restart returns to it.
+    private var resumeURL: URL?
     private var downloadTargets: [ObjectIdentifier: URL] = [:]
     private var popupWindow: NSWindow?
     private var popupWebView: WKWebView?
@@ -121,7 +121,9 @@ final class MainWindowController: NSObject, WKNavigationDelegate, WKUIDelegate, 
                 needsLoad = true
                 return
             }
-            webView.load(URLRequest(url: endpoints().uiURL))
+            let target = resumeURL.flatMap { endpoints().isOwnOrigin($0) ? $0 : nil } ?? endpoints().uiURL
+            resumeURL = nil
+            webView.load(URLRequest(url: target))
         }
     }
 
@@ -132,10 +134,7 @@ final class MainWindowController: NSObject, WKNavigationDelegate, WKUIDelegate, 
         let controller = webView.configuration.userContentController
         let handler = FirstRunBridgeHandler(
             endpoints: endpoints, secret: launcherSecret, isServing: isServing, webView: webView,
-            onPasswordSet: { [weak self] in
-                self?.revokeFirstRunAccess()
-                self?.onPasswordChange?()
-            })
+            onPasswordSet: { [weak self] in self?.revokeFirstRunAccess() })
         controller.addScriptMessageHandler(handler, contentWorld: .page, name: FirstRunBridge.handlerName)
         controller.addUserScript(WKUserScript(
             source: FirstRunBridge.script(origin: endpoints().origin),
@@ -149,6 +148,8 @@ final class MainWindowController: NSObject, WKNavigationDelegate, WKUIDelegate, 
     func dropCredentials() {
         webView.stopLoading()
         revokeFirstRunAccess()
+        // The blank page replaces it, so keep the address; a second drop keeps the first.
+        if let current = webView.url, endpoints().isOwnOrigin(current) { resumeURL = current }
         if webView.url != nil, webView.url?.absoluteString != "about:blank" {
             webView.load(URLRequest(url: URL(string: "about:blank")!))
         }
@@ -259,7 +260,6 @@ final class MainWindowController: NSObject, WKNavigationDelegate, WKUIDelegate, 
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        if webView !== popupWebView { onNavigationFinished?() }
         guard webView === popupWebView, let title = webView.title, !title.isEmpty else { return }
         popupWindow?.title = title
     }

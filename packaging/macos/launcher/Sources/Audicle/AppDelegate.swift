@@ -43,11 +43,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var forceQuit = false
     private var jobsAlert: NSAlert?
     private var signalSources: [DispatchSourceSignal] = []
-    private var exposureTimer: Timer?
-    private var evaluatingExposure = false
-    private var exposureReevaluate = false
-    private var exposureUnknownCount = 0
-    private var pendingLoopbackNotice: NetworkExposure.Reason?
 
     // The one gate for every action that sends credentials to the local server.
     private var isServing: Bool { server.isServing(currentPort: settings.port) }
@@ -61,7 +56,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         wireCallbacks()
 
         server.start()
-        startExposureChecks()
         addressWatcher.start()
         activity.start()
         updates.start()
@@ -110,8 +104,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func shutDown() -> NSApplication.TerminateReply {
         terminating = true
         prefetch.cancel()
-        exposureTimer?.invalidate()
-        exposureTimer = nil
         activity.stop()
         updates.stop()
         guard server.isActive else { return .terminateNow }
@@ -130,9 +122,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func wireCallbacks() {
         server.onStateChange = { [weak self] in self?.refreshStatus() }
         server.onGateClosed = { [weak self] in self?.mainWindow.dropCredentials() }
-        mainWindow.onNavigationFinished = { [weak self] in self?.evaluateExposure() }
-        mainWindow.onPasswordChange = { [weak self] in self?.evaluateExposure() }
-        addressWatcher.onChange = { [weak self] in self?.evaluateExposure() }
         server.onReady = { [weak self] in self?.serverBecameReady() }
         server.onGateOpened = { [weak self] in self?.reloadIfLoaded() }
         server.onPortBusy = { [weak self] port in self?.showPortBusy(port) }
@@ -297,88 +286,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return PasswordState.parse(status: reply?.status, data: reply?.data)
     }
 
-    // MARK: network exposure
-
-    // The web process always starts on loopback. Once the server reports a password, the setting decides.
-    // evaluateExposure is the only code path that can expose the server. It runs on a timer (5 s while exposed,
-    // 30 s otherwise, 1 s after a failed check) and at once on every event the launcher can observe.
-    private func startExposureChecks() {
-        scheduleExposureCheck(after: 30)
-        let observe: @Sendable (Notification) -> Void = { [weak self] _ in
-            MainActor.assumeIsolated { self?.evaluateExposure() }
-        }
-        NSWorkspace.shared.notificationCenter.addObserver(
-            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main, using: observe)
-    }
-
-    func applicationDidBecomeActive(_ notification: Notification) { evaluateExposure() }
-
-    private func scheduleExposureCheck(after interval: TimeInterval) {
-        exposureTimer?.invalidate()
-        let timer = Timer(timeInterval: interval, repeats: false) { [weak self] _ in
-            MainActor.assumeIsolated { self?.evaluateExposure() }
-        }
-        RunLoop.main.add(timer, forMode: .common)
-        exposureTimer = timer
-    }
-
-    private func evaluateExposure() {
-        guard !terminating else { return }
-        guard !evaluatingExposure else {
-            exposureReevaluate = true
-            return
-        }
-        evaluatingExposure = true
-        Task { [self] in
-            let action = await exposureAction()
-            evaluatingExposure = false
-            await applyExposure(action)
-            scheduleExposureCheck(after: NetworkExposure.nextInterval(exposed: server.isExposed, action: action))
-            if exposureReevaluate {
-                exposureReevaluate = false
-                evaluateExposure()
-            }
-        }
-    }
-
-    private func exposureAction() async -> NetworkExposure.Action {
-        // A closed gate counts as unknown, and the setting being off ends exposure before any answer matters.
-        let serving = isServing
-        let password = NetworkExposure.observed(serving: serving, response: serving ? await passwordState() : .unknown)
-        let exposed = server.isExposed
-        exposureUnknownCount = exposed && password == .unknown ? exposureUnknownCount + 1 : 0
-        return NetworkExposure.action(
-            allowNetwork: settings.allowNetwork, password: password, exposed: exposed,
-            consecutiveUnknown: exposureUnknownCount)
-    }
-
-    private func applyExposure(_ action: NetworkExposure.Action) async {
-        guard !terminating else { return }
-        switch action {
-        case .none, .retrySoon:
-            break
-        case .returnToLoopback(let reason):
-            // Never waits for a dialog: an open one is dismissed.
-            dismissOpenDialog()
-            exposureUnknownCount = 0
-            server.restart(exposed: false)
-            // The notice appears once the restarted server is ready.
-            if reason != .settingOff { pendingLoopbackNotice = reason }
-        case .exposeOnAllInterfaces:
-            // May wait while a confirmation is showing. The password is read again right before the restart.
-            guard !confirmingQuit, !confirmingRestart else { return }
-            guard await passwordState() == .set else { return }
-            guard settings.allowNetwork, isServing, !terminating, !confirmingQuit, !confirmingRestart,
-                  !server.isExposed, server.state == .running else { return }
-            server.restart(exposed: true)
-        }
-    }
-
-    private func dismissOpenDialog() {
-        mainWindow.dismissSheet()
-        if NSApp.modalWindow != nil { NSApp.abortModal() }
-    }
-
     private func runningJobs() async -> Int {
         await JobsAPI.processingCount(api) ?? activity.activeJobs
     }
@@ -448,11 +355,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             openWhenReady = false
         }
         reloadIfLoaded()
-        if let reason = pendingLoopbackNotice {
-            pendingLoopbackNotice = nil
-            Task { [self] in await showReturnedToLoopback(reason) }
-        }
-        evaluateExposure()
         startPrefetch()
     }
 
@@ -512,22 +414,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    // The menu only saves the setting. Turning it on needs a password the server reports; the setting stays off
-    // until then. evaluateExposure decides whether the server restarts exposed, and re-reads the password first.
+    // Saves the setting and restarts the stack so the web process binds as the setting says. The setting changes
+    // only after the jobs question is answered, so Cancel leaves it as it was.
     @objc private func toggleNetwork() {
-        if settings.allowNetwork {
-            settings.allowNetwork = false
-            evaluateExposure()
-            return
-        }
-        Task { [self] in
-            guard await passwordState() == .set else {
-                await offerAdminPassword()
-                return
-            }
-            settings.allowNetwork = true
-            evaluateExposure()
-        }
+        restartAfterConfirm(beforeRestart: { [settings] in settings.allowNetwork.toggle() })
     }
 
     @objc private func toggleLogin() {
@@ -643,32 +533,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // Ends an open quit or restart dialog so the task waiting on it continues.
     private func dismissJobsAlert() {
         if jobsAlert != nil { mainWindow.dismissSheet() }
-    }
-
-    // Sheets on the main window: the main queue keeps running while one is open, so a return to loopback can dismiss it.
-    private func offerAdminPassword() async {
-        let alert = NSAlert()
-        alert.messageText = "Set an admin password first"
-        alert.informativeText = "Allow other devices on my network opens Audicle to everyone on your network. Without an admin password, anyone there could use it. Set a password, then turn this on again."
-        let canOpen = isServing
-        if canOpen { alert.addButton(withTitle: "Open admin password settings") }
-        alert.addButton(withTitle: canOpen ? "Cancel" : "OK")
-        if await mainWindow.presentSheet(alert) == .alertFirstButtonReturn, canOpen {
-            mainWindow.show(url: Endpoints(port: settings.port).adminAccessURL)
-        }
-    }
-
-    private func showReturnedToLoopback(_ reason: NetworkExposure.Reason) async {
-        let alert = NSAlert()
-        alert.messageText = "Audicle is limited to this Mac"
-        switch reason {
-        case .passwordRemoved:
-            alert.informativeText = "The admin password was removed, so Audicle stopped listening on your network. Set a password again and it opens to your network again, as long as Allow other devices on my network is on."
-        default:
-            alert.informativeText = "Audicle could not confirm that an admin password is set, so it stopped listening on your network. It opens to your network again once it confirms a password."
-        }
-        alert.addButton(withTitle: "OK")
-        _ = await mainWindow.presentSheet(alert)
     }
 
     private func showMessage(_ text: String) async {

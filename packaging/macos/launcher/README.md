@@ -16,7 +16,7 @@ swift build -c release
 swift test
 ```
 
-The tests cover everything that does not require AppKit: environment construction, the process plan, port selection, the restart policy, settings, update parsing, the exposure rules, the server gate, the first-run bridge's pure parts, and the parent-death guard. `.github/workflows/macos-tests.yml` runs the same two commands on a macOS runner when files in this directory change.
+The tests cover everything that does not require AppKit: environment construction, the process plan, port selection, the restart policy, settings, update parsing, the exposure rule, the server gate, the first-run bridge's pure parts, and the parent-death guard. `.github/workflows/macos-tests.yml` runs the same two commands on a macOS runner when files in this directory change.
 
 ## Bundle layout the launcher expects
 
@@ -69,15 +69,15 @@ Below, `python` means `python/bin/python3.14`, and `guard` means `parent_guard.p
 The app works without the render process: it falls back to its extraction cascade, as it does when `RENDER_URL` is unset. The render spec is therefore `optional`. Its readiness deadline is 30 s, where the other processes receive 3 minutes.
 
 - An unexpected exit of the render process restarts the whole stack with new secrets and ports, as for the wrapper. It never respawns alone: while it is down, web and worker still hold its address and secret, and another local program could bind that port and receive render requests.
-- Each of the following failures logs one line that names the reason, sets a per-run flag, and restarts the stack once on loopback:
+- Each of the following failures logs one line that names the reason, sets a per-run flag, and restarts the stack once without the render process:
   - The process cannot be started.
   - It does not respond on `/health/live` within 30 s.
   - The listener on its port is not the child.
   - Its port is busy and no other free port exists.
   - No free port exists for it at a start.
   - Its exit is the third stack restart within 60 s. The count then starts again for the other processes.
-- The new start has no render process: the plan has three processes, and the environment of web and worker has no `RENDER_URL` and no `RENDER_SERVICE_SECRET`. The exposure check re-exposes the server after it confirms the setting and the password. A newer stop or restart cancels the relaunch.
-- The flag lasts until the user starts or restarts the server. The Restart menu item resets it, so the next start tries the render process again. A restart for a change of network exposure retains it.
+- The new start has no render process: the plan has three processes, and the environment of web and worker has no `RENDER_URL` and no `RENDER_SERVICE_SECRET`. The relaunch reads the network setting like any other start. A newer stop or restart cancels it.
+- The flag lasts until the user starts or restarts the server. The Restart menu item resets it, so the next start tries the render process again. A restart after the network setting changes also resets it.
 - A fallback after the web process is already running restarts the web process and the worker, which interrupts a running job.
 - The other processes are unchanged: the same readiness gates, the same give-up rules, and the same alerts.
 
@@ -139,25 +139,21 @@ The launcher uses the literal `127.0.0.1` for the window, the health checks, the
 
 The port check connects to `127.0.0.1` and `[::1]` and binds `0.0.0.0` and `[::]`, so it finds a listener on any address of either family. The free-port picker returns only ports that pass the whole check.
 
-## Network exposure requires an admin password
+## Network exposure follows the setting
 
-An install with no admin password is in open mode, where every admin route accepts requests from anyone. Allow other devices on my network therefore takes effect only when the server indicates that a password is set.
+The web process binds from the first launch according to Allow other devices on my network, which is enabled by default. The admin password plays no part in the decision, so setting the first password in the window causes no restart.
 
-| Setting | Password state | Web process binds |
-|---|---|---|
-| Off | Any | `127.0.0.1` |
-| On | Set | `0.0.0.0` |
-| On | Unset, unknown, or the status check failed | `127.0.0.1` |
+| Setting | Web process binds |
+|---|---|
+| Off | `127.0.0.1` |
+| On | `0.0.0.0` |
 
-The rule has three parts. The web process always starts on loopback. The only transition to all interfaces is `evaluateExposure` after a fresh read that indicates that a password is set. Any doubt returns the server to loopback. If the web process crashes, it restarts on loopback, never on its previous address. A closed gate counts as a failed check, and disabling the setting ends the exposure before any check matters.
-
-- `evaluateExposure` reads `GET /api/v1/auth/status`. When the setting is on and `password_set` is true, it reads the status again immediately before the restart. It restarts the stack bound to all interfaces only if the second response also shows that a password is set. The restart covers the worker as well because both share `BASE_URL`.
-- The menu item saves the setting and then calls `evaluateExposure`. If you enable it when no password is set, nothing is saved. An alert explains that a password is required first and offers a button that opens the window at `/settings?category=system&section=admin-access`.
-- The check runs every 5 s when the server is exposed and every 30 s otherwise. It also runs immediately on five events: a page finishes loading in the window, the first-run bridge sets a password, the app becomes active, the Mac wakes, or the network path changes. A password change made within the page is detected at the next of those events.
-- If the server is exposed and the password is removed or the setting is disabled, the next check restarts the stack on loopback. The check dismisses an open dialog rather than waiting for it. Removing the password also displays an alert.
-- A failed status check on an exposed server is retried after 1 s. A second failure in a row restarts the stack on loopback and displays an alert. A failed check never exposes a server that is on loopback.
-- Only the decision to expose may wait when a quit or restart confirmation is displayed. Every confirmation and notice is a sheet on the main window rather than a modal loop, so an open sheet never blocks a return to loopback. The notice that the server returned to loopback appears once the restarted server is ready.
-- The setting is enabled by default, so a new install opens to the network once the first admin password is set. `NetworkExposure` contains the decisions as pure functions with tests.
+- Every start reads the setting when it begins: the launch of the app, the Restart menu item, the restart of the stack after a process exits, and the relaunch without the render process. The web process does not change address between those starts. If the web process alone exits, it restarts with the same address.
+- The menu item changes the setting and restarts the stack, with the same confirmation as the Restart item when jobs are running. Cancel leaves the setting as it was. Enabling the item with no admin password set is allowed. The restart covers the worker as well because both share `BASE_URL`.
+- While no admin password is set, the server is in open mode. The backend refuses every admin route in that mode, with a 403 and the code `mac_open_mode_remote`, unless the caller is the app's own window: a loopback peer, a local Host header, no proxy header, and no cross-site signal. A setup token does not change that. A device on the network therefore cannot use admin routes before a password exists.
+- In open mode, the network can still reach the feeds and the media files. Each feed's own key setting applies, as in a Docker install.
+- After a restart, the window loads the page it showed before, including the path and query. It loads the main page only when no page of the app was open.
+- `NetworkExposure` holds the decision as a pure function with tests. Anything that watches the network, such as the address-change warning, does not restart the server.
 
 ## Credentials reach only the launcher's own server
 
@@ -185,7 +181,7 @@ The allow-list, the request building, and the cookie rules are pure functions in
 | Call | Used for |
 |---|---|
 | `GET /health/live` on each process | Readiness |
-| `GET /api/v1/auth/status` | Whether to install the first-run bridge, and whether the web process may bind all interfaces |
+| `GET /api/v1/auth/status` | Whether to install the first-run bridge |
 | `GET /api/v1/jobs?status=processing` and `status=queued`, `per_page=1` | Job count from the `X-Total-Count` header: keep awake, quit and restart confirmations |
 | `GET /api/v1/culvert` | Culvert state for the status line and keep awake |
 | `GET /api/v1/feeds` | The feed address for Add to my phone |
@@ -198,7 +194,7 @@ Audicle has no launcher-only endpoints. The admin calls reuse the session cookie
 ## Menu and behavior
 
 - Closing the window leaves Audicle running. Clicking the Dock icon reopens it. Quit stops everything.
-- Allow other devices on my network is enabled by default. It takes effect only when an admin password is set.
+- Allow other devices on my network is enabled by default. It takes effect at the next start of the stack, which the menu item triggers.
 - Keep Mac awake while Audicle is working is enabled by default. It holds an idle-sleep assertion when any job is processing or queued and never blocks display sleep.
 - Keep Mac awake for Culvert is enabled by default. It holds the same type of assertion when Culvert is enabled.
 - Add to my phone displays a QR code for the default feed address. When the server is bound to loopback, the item appears only when Culvert is enabled.
@@ -225,4 +221,4 @@ The browser is not part of the app bundle. The app's signature and notarization 
 
 - Reconnecting Culvert after wake or a network change. The backend has no route for it.
 - Rotation of log files during a process run.
-- Restarting only the web process. A change of exposure restarts every process.
+- Restarting only the web process. A change of the network setting restarts every process.

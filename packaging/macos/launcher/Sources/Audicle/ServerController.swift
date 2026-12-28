@@ -42,11 +42,10 @@ final class ServerController {
     private var generation = 0
     private var intentionalStop = false
     private var cleaningUp = false
-    // A start requested while cleanup ran; it holds the exposure of the latest request.
-    private var pendingStart: Bool?
+    // A start requested while cleanup ran.
+    private var pendingStart = false
     private var nextToStart = 0
     private var activePort: Int?
-    private var pendingExposed = false
     private var webReadyPID: pid_t?
     private var launchConfig: LaunchConfig?
     private var launchDefaults: [String: String] = [:]
@@ -83,22 +82,23 @@ final class ServerController {
 
     // MARK: start
 
-    // The web process starts on loopback unless exposed is true; the caller decides that from the password state.
+    // The setting alone decides whether the web process binds all interfaces; every start reads it when it begins.
+    private var wantsExposure: Bool { NetworkExposure.shouldBindAllInterfaces(allowNetwork: settings.allowNetwork) }
+
     // A start the user asked for tries the render process again.
-    func start(exposed: Bool = false) {
+    func start() {
         renderDisabled = false
-        launch(exposed: exposed)
+        launch()
     }
 
     // Also the path of the internal restarts, which keep the render decision.
-    private func launch(exposed: Bool) {
+    private func launch() {
         if cleaningUp {
             // A stop during cleanup leaves the state stopped; a start after it is kept for finishCleanup.
-            if state == .stopped { pendingStart = exposed }
+            if state == .stopped { pendingStart = true }
             return
         }
         guard state == .stopped, children.isEmpty else { return }
-        pendingExposed = exposed
         let port = settings.port
         paths.createDirectories()
         // Leftovers from a force-killed launcher hold ports; stopping them takes seconds, so keep it off the main thread.
@@ -120,9 +120,9 @@ final class ServerController {
         cleaningUp = false
         guard generation == requested, !intentionalStop else {
             setState(.stopped)
-            if let exposed = pendingStart {
-                pendingStart = nil
-                launch(exposed: exposed)
+            if pendingStart {
+                pendingStart = false
+                launch()
             }
             return
         }
@@ -141,7 +141,7 @@ final class ServerController {
             NSLog("Audicle: no free port for the render service; running without it")
             renderDisabled = true
         }
-        let exposed = pendingExposed
+        let exposed = wantsExposure
         isExposed = exposed
         let config = LaunchConfig(
             webPort: port,
@@ -203,18 +203,8 @@ final class ServerController {
     }
 
     // Spawns one process, waits for its readiness check, then moves on to the next in the plan.
-    private func bringUp(_ index: Int, gen: Int, respawn: Bool = false) {
+    private func bringUp(_ index: Int, gen: Int) {
         guard gen == generation, !intentionalStop, index < specs.count else { return }
-        // A restarted web child always comes back on loopback; exposure is earned again by the next evaluation.
-        if respawn, specs[index].name == Self.uiProcess, let config = launchConfig, config.exposed {
-            let loopback = LaunchConfig(
-                webPort: config.webPort, ttsPort: config.ttsPort, renderPort: config.renderPort,
-                renderEnabled: config.renderEnabled, exposed: false,
-                baseURL: Endpoints(port: config.webPort).localBase)
-            launchConfig = loopback
-            isExposed = false
-            specs = makeSpecs(loopback)
-        }
         guard prepareListener(index) else { return }
         if specs[index].name == Self.uiProcess, let config = launchConfig {
             // Each web process gets its own launcher secret.
@@ -311,10 +301,10 @@ final class ServerController {
 
     // MARK: stop
 
-    // Only a restart the user asked for tries a dropped render process again; an exposure change keeps it dropped.
-    func restart(exposed: Bool = false, retryRender: Bool = false) {
+    // Only a restart the user asked for tries a dropped render process again.
+    func restart(retryRender: Bool = false) {
         if retryRender { renderDisabled = false }
-        stop { [weak self] in self?.launch(exposed: exposed) }
+        stop { [weak self] in self?.launch() }
     }
 
     // SIGTERM to every child, then SIGKILL to the groups that are still there after the timeout.
@@ -381,12 +371,11 @@ final class ServerController {
         }
         NSLog("Audicle: %@ %@, so Audicle is restarting without it", spec.name, reason)
         renderDisabled = true
-        // The new start is on loopback; the exposure check re-exposes it once the setting and password are confirmed.
         // stop() bumps the generation, so a newer stop or restart that follows cancels this relaunch.
         let expected = generation + 1
         stop { [weak self] in
             guard let self, self.generation == expected else { return }
-            self.launch(exposed: false)
+            self.launch()
         }
     }
 
@@ -521,7 +510,7 @@ final class ServerController {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
                 MainActor.assumeIsolated {
                     guard let self, self.generation == gen, !self.intentionalStop else { return }
-                    self.bringUp(index, gen: gen, respawn: true)
+                    self.bringUp(index, gen: gen)
                 }
             }
         }
@@ -547,7 +536,7 @@ final class ServerController {
                 DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
                     MainActor.assumeIsolated {
                         guard let self, self.generation == gen else { return }
-                        self.launch(exposed: false)
+                        self.launch()
                     }
                 }
             }
