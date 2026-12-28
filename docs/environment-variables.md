@@ -300,7 +300,7 @@ The memory limits are the [memory ladder](how-it-works.md#the-wrappers-memory-la
 
 `TTS_DEVICE=mlx` runs Chatterbox Turbo and Multilingual on the Apple GPU through MLX instead of PyTorch. It requires macOS and the `mlx==0.33.0` and `mlx-audio==0.6.13` packages, which the Mac build installs separately; Linux and Docker installs never import them. On any other host, or without those packages, the wrapper stops at startup with one error that names the cause. The model names remain `chatterbox` and `chatterbox-multilingual`, so the app needs no change.
 
-The MLX ports do not apply the PerTh watermark, so the wrapper applies it itself, as upstream Chatterbox does. Generation takes the same knobs as the PyTorch engine. Multilingual ignores `top_k` and the generation token cap. The memory limits apply to unified memory: `vram_allocated_mb` reports MLX active memory, `vram_reserved_mb` its cache, `vram_used_mb` the same active memory, and `vram_total_mb` the recommended working-set size. `vram_peak_mb` is reported only on MLX. The cache is released with the soft clean and when a model unloads.
+The MLX ports do not apply the PerTh watermark, so the wrapper applies it itself, as upstream Chatterbox does. Generation uses the same parameters as the PyTorch engine. Multilingual has no `top_k` and retains the library's 1000-token cap, as on PyTorch. The memory limits apply to unified memory: `vram_allocated_mb` reports MLX active memory, `vram_reserved_mb` its cache, `vram_used_mb` the same active memory, and `vram_total_mb` the recommended working-set size. `vram_peak_mb` is reported only on MLX. The cache is released with the soft clean and when a model unloads.
 
 ## Renderer settings
 

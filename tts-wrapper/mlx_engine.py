@@ -9,7 +9,8 @@ engine loads, so no other device ever imports MLX and tests inject a fake.
 The call sequence follows ``spikes/macos/02-tts-benchmark/bench.py``
 (``MlxCandidate``): ``load_model(repo)``, ``prepare_conditionals`` once per
 reference, ``model.generate(text=..., **kwargs)`` per piece, ``mx.random.seed``.
-The MLX ports do not apply Resemble's PerTh watermark, so this engine does.
+The MLX ports do not apply Resemble's PerTh watermark (upstream Turbo and
+Multilingual both do), so this engine does.
 """
 
 from __future__ import annotations
@@ -31,8 +32,22 @@ from log_setup import capture_stdout
 logger = logging.getLogger("tts.mlx")
 
 _BYTES_PER_MB = 1024 * 1024
-# Substrings (lowercase) MLX uses for out-of-memory RuntimeErrors.
-_OOM_MARKERS = ("out of memory", "insufficient memory", "[metal::malloc]")
+# Substrings (lowercase) of MLX out-of-memory RuntimeErrors. "[metal::malloc]" and
+# "[malloc] unable to allocate" are thrown by mlx/backend/metal/allocator.cpp; the
+# other two come from Metal's own command-buffer error text.
+_OOM_MARKERS = (
+    "[metal::malloc]",
+    "[malloc] unable to allocate",
+    "insufficient memory",
+    "kiogpucommandbuffercallbackerroroutofmemory",
+    "out of memory",
+)
+# The torch multilingual path never passes these, so the library defaults apply
+# (upstream generate: exaggeration 0.5, cfg_weight 0.5, min_p 0.05). Pinned here
+# because the mlx-audio defaults for exaggeration differ (0.1).
+_MTL_EXAGGERATION = 0.5
+_MTL_CFG_WEIGHT = 0.5
+_MTL_MIN_P = 0.05
 
 
 class MlxUnavailableError(RuntimeError):
@@ -98,6 +113,11 @@ class MlxAdapter:
                 "TTS_MLX_WATERMARK is on but resemble-perth is not installed; "
                 f"install it or set TTS_MLX_WATERMARK=false: {exc}"
             ) from exc
+        if perth.PerthImplicitWatermarker is None:  # perth sets it to None when its model deps fail to import
+            raise MlxUnavailableError(
+                "TTS_MLX_WATERMARK is on but perth.PerthImplicitWatermarker is unavailable; "
+                "set TTS_MLX_WATERMARK=false or fix the resemble-perth install"
+            )
         watermarker = perth.PerthImplicitWatermarker()
         return lambda audio, sr: watermarker.apply_watermark(audio, sample_rate=sr)
 
@@ -224,6 +244,9 @@ class MlxEngine(ChatterboxEngine):
             "top_p": params.top_p,
             "top_k": params.top_k,
             "max_tokens": max_gen_tokens(text),
+            # One generation per wrapper piece, as in the torch path. mlx-audio would
+            # otherwise re-split at (max_tokens // 8) * 4 characters.
+            "split_pattern": None,
         }
 
     def _infer_piece(self, text: str, params: GenerationParams):
@@ -246,7 +269,7 @@ class MlxMultilingualEngine(MlxEngine):
 
     def _log_ignored_params(self) -> None:
         logger.debug(
-            "MLX Multilingual ignores top_k and the generation token cap",
+            "MLX Multilingual has no top_k and keeps the library's 1000-token cap, as the torch path does",
             extra={"event": "tts_mlx_ignored_params"},
         )
 
@@ -260,5 +283,7 @@ class MlxMultilingualEngine(MlxEngine):
             "repetition_penalty": params.repetition_penalty,
             "top_p": params.top_p,
             "lang_code": params.language,
-            "exaggeration": 0.0,
+            "exaggeration": _MTL_EXAGGERATION,
+            "cfg_weight": _MTL_CFG_WEIGHT,
+            "min_p": _MTL_MIN_P,
         }

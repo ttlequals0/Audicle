@@ -3,6 +3,7 @@ for every MLX call, so these prove the wrapper-side logic, not the MLX runtime."
 
 from __future__ import annotations
 
+import inspect
 import io
 import subprocess
 import sys
@@ -27,6 +28,31 @@ _MB = 1024 * 1024
 _SR = 24000
 
 
+# Signatures copied from mlx-audio 0.6.13 (mlx_audio/tts/models/chatterbox_turbo/
+# chatterbox_turbo.py and chatterbox/chatterbox.py), without the trailing **kwargs
+# the real methods carry, so an unknown or misspelled keyword fails here instead
+# of being silently swallowed on a Mac.
+def _turbo_generate(
+    text, repetition_penalty=1.2, min_p=0.0, top_p=0.95, ref_audio=None, sample_rate=None,
+    exaggeration=0.0, cfg_weight=0.0, temperature=0.8, top_k=1000, norm_loudness=True,
+    stream=False, streaming_interval=2.0, split_pattern=r"(?<=[.!?])\s+", max_tokens=800,
+): ...
+
+
+def _multilingual_generate(
+    text, audio_prompt=None, audio_prompt_sr=None, conds=None, exaggeration=0.1,
+    cfg_weight=0.5, temperature=0.8, repetition_penalty=1.2, min_p=0.05, top_p=1.0,
+    max_new_tokens=1000, ref_audio=None, voice=None, speed=1.0, lang_code="en",
+    max_tokens=None, verbose=True, stream=False, streaming_interval=2.0,
+): ...
+
+
+def _turbo_prepare(ref_audio, sample_rate=None, exaggeration=0.5, norm_loudness=True): ...
+
+
+def _multilingual_prepare(ref_wav, ref_sr, exaggeration=0.5): ...
+
+
 class FakeAdapter:
     """Records every MLX-facing call; returns fixed-length audio."""
 
@@ -40,7 +66,7 @@ class FakeAdapter:
 
     def load_model(self, repo: str) -> object:
         self.calls.append(("load_model", repo))
-        return SimpleNamespace(repo=repo)
+        return SimpleNamespace(repo=repo, multilingual="multilingual" in repo)
 
     def model_sample_rate(self, model: Any) -> int | None:
         return self._rate
@@ -52,6 +78,10 @@ class FakeAdapter:
         self._prepare("prepare_multilingual", ref_path, exaggeration)
 
     def _prepare(self, kind: str, ref_path: str, exaggeration: float) -> None:
+        if kind == "prepare_turbo":
+            inspect.signature(_turbo_prepare).bind(ref_path, exaggeration=exaggeration)
+        else:
+            inspect.signature(_multilingual_prepare).bind(ref_path, None, exaggeration=exaggeration)
         if self.raise_on_prepare is not None:
             raise self.raise_on_prepare
         self.calls.append((kind, ref_path, exaggeration))
@@ -59,6 +89,8 @@ class FakeAdapter:
     def generate(self, model: Any, text: str, **kwargs: Any) -> tuple[np.ndarray, int]:
         if self.raise_on_generate is not None:
             raise self.raise_on_generate
+        real = _multilingual_generate if model.multilingual else _turbo_generate
+        inspect.signature(real).bind(text=text, **kwargs)
         self.calls.append(("generate", text))
         self.generate_kwargs.append(kwargs)
         return np.full(self._len, 0.25, dtype=np.float32), _SR
@@ -275,6 +307,7 @@ async def test_turbo_generate_parameters_and_seed(ref_dir: Path, monkeypatch) ->
     assert kwargs["top_p"] == 0.9
     assert kwargs["top_k"] == 50
     assert kwargs["max_tokens"] == 125  # gate-derived budget, 5 s floor for a short piece
+    assert kwargs["split_pattern"] is None  # one generation per wrapper piece
     assert "lang_code" not in kwargs and "ref_audio" not in kwargs
 
 
@@ -297,8 +330,9 @@ async def test_multilingual_generate_passes_language_and_skips_turbo_only_knobs(
     await engine.synthesize("Bonjour.", _params(language="fr"))
     kwargs = fake.generate_kwargs[0]
     assert kwargs["lang_code"] == "fr"
-    assert kwargs["exaggeration"] == 0.0
-    assert "top_k" not in kwargs and "max_tokens" not in kwargs
+    # Torch passes none of these, so the upstream generate defaults apply there.
+    assert (kwargs["exaggeration"], kwargs["cfg_weight"], kwargs["min_p"]) == (0.5, 0.5, 0.05)
+    assert "top_k" not in kwargs and "max_tokens" not in kwargs and "max_new_tokens" not in kwargs
 
 
 @pytest.mark.asyncio
@@ -380,7 +414,10 @@ async def test_sample_rate_follows_the_generated_audio(ref_dir: Path) -> None:
     "message",
     [
         "[metal::malloc] Attempting to allocate 9999 bytes which is greater than the maximum",
-        "Insufficient Memory (kIOGPUCommandBufferCallbackErrorOutOfMemory)",
+        "[metal::malloc] Resource limit (499000) exceeded.",
+        "[malloc] Unable to allocate 4096 bytes.",
+        "[METAL] Command buffer execution failed: Insufficient Memory "
+        "(00000008:kIOGPUCommandBufferCallbackErrorOutOfMemory).",
     ],
 )
 async def test_mlx_oom_maps_to_gpu_oom_and_clears_cache(ref_dir: Path, message: str) -> None:
@@ -534,6 +571,66 @@ def test_adapter_prepare_signatures() -> None:
     adapter.prepare_multilingual(mtl, "/ref.wav", exaggeration=0.0)
     assert calls == [(("/ref.wav",), {"exaggeration": 0.0}), (("/ref.wav", None), {"exaggeration": 0.0})]
     assert mtl._conds == "conds"
+
+
+def test_adapter_drives_models_with_the_real_mlx_audio_signatures() -> None:
+    """The real adapter against strict stand-ins for both mlx-audio models."""
+
+    class Turbo:
+        _conds = None
+
+        def prepare_conditionals(self, ref_audio, sample_rate=None, exaggeration=0.5, norm_loudness=True):
+            self._conds = ("turbo", ref_audio, exaggeration)
+
+        def generate(self, text, **kwargs):
+            inspect.signature(_turbo_generate).bind(text=text, **kwargs)
+            assert self._conds is not None  # generate falls back to the stored conditionals
+            yield SimpleNamespace(audio=np.zeros((4,), np.float32), sample_rate=24000)
+
+    class Multilingual:
+        _conds = None
+
+        def prepare_conditionals(self, ref_wav, ref_sr, exaggeration=0.5):
+            return ("mtl", ref_wav, exaggeration)
+
+        def generate(self, text, **kwargs):
+            inspect.signature(_multilingual_generate).bind(text=text, **kwargs)
+            assert self._conds is not None
+            yield SimpleNamespace(audio=np.zeros((4,), np.float32), sample_rate=24000)
+
+    adapter = _real_adapter_with(None)
+    turbo, mtl = Turbo(), Multilingual()
+    adapter.prepare_turbo(turbo, "/ref.wav", exaggeration=0.0)
+    adapter.prepare_multilingual(mtl, "/ref.wav", exaggeration=0.0)
+    assert turbo._conds == ("turbo", "/ref.wav", 0.0)
+    assert mtl._conds == ("mtl", "/ref.wav", 0.0)
+    turbo_kwargs = MlxEngine(Config.from_env())._generate_kwargs("Hello there.", _params())
+    mtl_kwargs = MlxMultilingualEngine(Config.from_env())._generate_kwargs("Hello there.", _params(language="fr"))
+    assert adapter.generate(turbo, "Hello there.", **turbo_kwargs)[1] == 24000
+    assert adapter.generate(mtl, "Bonjour.", **mtl_kwargs)[1] == 24000
+
+
+def test_watermarker_call_matches_perth(monkeypatch: pytest.MonkeyPatch) -> None:
+    """perth 1.0.1: apply_watermark(signal, sample_rate, **_) takes and returns a 1-D numpy array."""
+
+    seen: list[tuple[Any, ...]] = []
+
+    class Perth:
+        def apply_watermark(self, signal, sample_rate, **_):
+            seen.append((type(signal), signal.ndim, sample_rate))
+            return signal * 0.5
+
+    monkeypatch.setitem(sys.modules, "perth", SimpleNamespace(PerthImplicitWatermarker=Perth))
+    apply = _real_adapter_with(None).load_watermarker()
+    out = apply(np.ones(4, np.float32), 24000)
+    assert seen == [(np.ndarray, 1, 24000)]
+    assert out.tolist() == [0.5] * 4
+
+
+def test_missing_perth_implementation_names_the_setting(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(sys.modules, "perth", SimpleNamespace(PerthImplicitWatermarker=None))
+    with pytest.raises(MlxUnavailableError, match="TTS_MLX_WATERMARK"):
+        _real_adapter_with(None).load_watermarker()
 
 
 # --- HTTP contract -----------------------------------------------------------
