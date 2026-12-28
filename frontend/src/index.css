@@ -52,6 +52,19 @@
     height: 1px;
   }
 
+  /* Fades only the edge of the scrolling step row that has more steps beyond it. */
+  .step-row {
+    --fade-start: #000;
+    --fade-end: #000;
+    mask-image: linear-gradient(to right, var(--fade-start) 0, #000 2rem, #000 calc(100% - 2rem), var(--fade-end) 100%);
+  }
+  .step-row[data-fade-start] {
+    --fade-start: transparent;
+  }
+  .step-row[data-fade-end] {
+    --fade-end: transparent;
+  }
+
   .tab-btn {
     flex: 1;
     padding: 0.875rem 0.5rem;

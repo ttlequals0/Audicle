@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Navigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "../lib/auth";
@@ -37,6 +37,16 @@ function SetupFlow({ state }: { state: SetupState }) {
   ];
   const last = steps.length - 1;
   const current = steps[index];
+  const [edges, setEdges] = useState({ start: false, end: false });
+  const updateEdges = useCallback(() => {
+    const row = rowRef.current;
+    if (row) setEdges({ start: row.scrollLeft > 1, end: row.scrollLeft + row.clientWidth < row.scrollWidth - 1 });
+  }, []);
+  useEffect(() => {
+    updateEdges();
+    window.addEventListener("resize", updateEdges);
+    return () => window.removeEventListener("resize", updateEdges);
+  }, [updateEdges]);
 
   useEffect(() => {
     const row = rowRef.current;
@@ -50,7 +60,8 @@ function SetupFlow({ state }: { state: SetupState }) {
       step?.scrollIntoView?.({ block: "nearest", inline: "center" });
     }
     mounted.current = true;
-  }, [index]);
+    updateEdges();
+  }, [index, updateEdges]);
 
   const passwordDone = state.steps.password;
   const unlocked = passwordDone || (openMode && !state.token_required);
@@ -89,7 +100,14 @@ function SetupFlow({ state }: { state: SetupState }) {
 
   return (
     <div className="card p-6 space-y-4 max-w-md mx-auto mt-4">
-      <ol ref={rowRef} className="relative flex gap-1 overflow-x-auto py-1" aria-label="Setup steps">
+      <ol
+        ref={rowRef}
+        className="step-row relative flex gap-1 overflow-x-auto py-1"
+        aria-label="Setup steps"
+        data-fade-start={edges.start || undefined}
+        data-fade-end={edges.end || undefined}
+        onScroll={updateEdges}
+      >
         {steps.map(({ id, title, done }, i) => {
           return (
             <li key={id} className="shrink-0">

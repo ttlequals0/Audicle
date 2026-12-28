@@ -1,5 +1,5 @@
 import { Fragment, StrictMode } from "react";
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
@@ -109,6 +109,21 @@ describe("Setup", () => {
     await waitFor(() => expect(refreshMock).toHaveBeenCalledTimes(1));
     await act(() => lastClient.invalidateQueries({ queryKey: ["setup-state"] }));
     await waitFor(() => expect(refreshMock).toHaveBeenCalledTimes(2));
+  });
+
+  it("fades only the edge of the step row that has more steps beyond it", async () => {
+    vi.spyOn(Element.prototype, "scrollWidth", "get").mockReturnValue(800);
+    vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(400);
+    renderSetup();
+    const row = await screen.findByRole("list", { name: "Setup steps" });
+    const fade = () => [row.hasAttribute("data-fade-start"), row.hasAttribute("data-fade-end")];
+    await waitFor(() => expect(fade()).toEqual([false, true]));
+    row.scrollLeft = 200;
+    fireEvent.scroll(row);
+    await waitFor(() => expect(fade()).toEqual([true, true]));
+    row.scrollLeft = 400;
+    fireEvent.scroll(row);
+    await waitFor(() => expect(fade()).toEqual([true, false]));
   });
 
   it("shows the token field only when required", async () => {
