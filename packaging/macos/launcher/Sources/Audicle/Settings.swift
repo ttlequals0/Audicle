@@ -13,9 +13,9 @@ struct SettingsStore {
         return (1...65535).contains(p) ? p : Self.defaultPort
     }
 
-    // Off unless the user turned it on: by default only this Mac can reach the app.
+    // On unless the user turned it off. It takes effect only once an admin password is set.
     var allowNetwork: Bool {
-        get { defaults.object(forKey: "allowNetwork") as? Bool ?? false }
+        get { defaults.object(forKey: "allowNetwork") as? Bool ?? true }
         nonmutating set { defaults.set(newValue, forKey: "allowNetwork") }
     }
 

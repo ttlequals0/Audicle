@@ -16,7 +16,7 @@ final class SettingsTests: XCTestCase {
 
     func testDefaults() {
         XCTAssertEqual(store.port, 8000)
-        XCTAssertFalse(store.allowNetwork)
+        XCTAssertTrue(store.allowNetwork)
         XCTAssertTrue(store.keepAwakeForCulvert)
         XCTAssertTrue(store.keepAwakeForJobs)
         XCTAssertFalse(store.didPrefetchModel)
@@ -25,14 +25,14 @@ final class SettingsTests: XCTestCase {
     }
 
     func testValuesPersistAcrossStoreInstances() {
-        store.allowNetwork = true
+        store.allowNetwork = false
         store.keepAwakeForJobs = false
         store.keepAwakeForCulvert = false
         store.didPrefetchModel = true
         store.lastNotifiedUpdateVersion = "1.2.3"
         store.lastNetworkAddress = "http://10.0.0.5:8000"
         let again = SettingsStore(defaults: UserDefaults(suiteName: suite)!)
-        XCTAssertTrue(again.allowNetwork)
+        XCTAssertFalse(again.allowNetwork)
         XCTAssertFalse(again.keepAwakeForJobs)
         XCTAssertFalse(again.keepAwakeForCulvert)
         XCTAssertTrue(again.didPrefetchModel)
@@ -42,9 +42,9 @@ final class SettingsTests: XCTestCase {
 
     func testToggleThroughALetStore() {
         store.allowNetwork.toggle()
-        XCTAssertTrue(store.allowNetwork)
-        store.allowNetwork.toggle()
         XCTAssertFalse(store.allowNetwork)
+        store.allowNetwork.toggle()
+        XCTAssertTrue(store.allowNetwork)
     }
 
     func testPortOutsideTheValidRangeFallsBack() {

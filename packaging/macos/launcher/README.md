@@ -128,7 +128,7 @@ The rule has three parts. The web process always starts on loopback. The only tr
 - If the server is exposed and the password is removed or the setting is disabled, the next check restarts the stack on loopback. The check dismisses an open dialog rather than waiting for it. Removing the password also displays an alert.
 - A failed status check on an exposed server is retried after 1 s. A second failure in a row restarts the stack on loopback and displays an alert. A failed check never exposes a server that is on loopback.
 - Only the decision to expose may wait when a quit or restart confirmation is displayed. Every confirmation and notice is a sheet on the main window rather than a modal loop, so an open sheet never blocks a return to loopback. The notice that the server returned to loopback appears once the restarted server is ready.
-- The setting is disabled by default. `NetworkExposure` contains the decisions as pure functions with tests.
+- The setting is enabled by default, so a new install opens to the network once the first admin password is set. `NetworkExposure` contains the decisions as pure functions with tests.
 
 ## Credentials reach only the launcher's own server
 
@@ -168,7 +168,7 @@ Audicle has no launcher-only endpoints. The admin calls reuse the session cookie
 ## Menu and behavior
 
 - Closing the window leaves Audicle running. Clicking the Dock icon reopens it. Quit stops everything.
-- Allow other devices on my network is disabled by default. It requires an admin password.
+- Allow other devices on my network is enabled by default. It takes effect only when an admin password is set.
 - Keep Mac awake while Audicle is working is enabled by default. It holds an idle-sleep assertion when any job is processing or queued and never blocks display sleep.
 - Keep Mac awake for Culvert is enabled by default. It holds the same type of assertion when Culvert is enabled.
 - Add to my phone displays a QR code for the default feed address. When the server is bound to loopback, the item appears only when Culvert is enabled.

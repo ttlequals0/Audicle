@@ -80,9 +80,9 @@ final class NetworkExposureTests: XCTestCase {
                        "http://127.0.0.1:8123/settings?category=system&section=admin-access")
     }
 
-    func testSettingDefaultsOff() {
+    func testSettingDefaultsOn() {
         let suite = "AudicleTests.\(UUID().uuidString)"
         defer { UserDefaults().removePersistentDomain(forName: suite) }
-        XCTAssertFalse(SettingsStore(defaults: UserDefaults(suiteName: suite)!).allowNetwork)
+        XCTAssertTrue(SettingsStore(defaults: UserDefaults(suiteName: suite)!).allowNetwork)
     }
 }
