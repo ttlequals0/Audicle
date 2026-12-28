@@ -1,6 +1,6 @@
 # Installation
 
-You need Docker with Compose. The app boots unconfigured and a fresh install needs no `.env`: Compose pulls the `latest` images. The first visit opens a setup page for the admin password, LLM provider, reference voice and feed details (see First start).
+You need Docker with Compose. The app boots unconfigured and a fresh install needs no `.env`: Compose pulls the `latest` images. The first visit opens a setup page for the admin password, LLM provider, reference voice, and feed details (see First start).
 
 ```bash
 git clone https://github.com/ttlequals0/Audicle && cd Audicle
@@ -14,25 +14,25 @@ To control upgrades, copy `.env.example` to `.env` and set `BUILD_VERSION` to th
 Open the web UI. On a fresh install you are sent to the setup page (`/setup`) with five steps, plus a sixth that appears when Audicle generated the encryption key:
 
 1. Admin password. You are signed in when it is saved. "Continue without a password" keeps open mode, where anyone who can reach the app can change its settings. It is not offered when a setup token is required.
-2. AI provider. Pick a provider, enter the key or base URL, choose a model and test the connection.
+2. AI provider. Select a provider, enter the key or base URL, choose a model, and test the connection.
 3. Voice. Upload a reference clip into slot 1, or skip if your speech backend needs none.
-4. Feed. Set the title, author and optional artwork URL of the default feed.
-5. Feed access. Choose the Culvert relay, your own address or local network only. The Culvert choice shows the privacy notice first and turns Culvert on only when you select Turn on Culvert and continue. It needs secret encryption, whose key a fresh install generates at first start; see [Culvert](culvert.md) and [Secret encryption](secret-encryption.md).
-6. Save your encryption key. Copy the key shown, store it outside the data folder, and select I saved this key to continue, or select Skip for now and confirm it later in Settings. Audicle uses it to encrypt the API keys, cookie jars and Culvert address it saves. A copy is kept in the data folder as `.encryption_key`. If you lose the key, you must enter the saved secrets again. Setting `AUDICLE_MASTER_PASSPHRASE` instead skips this step; see [Secret encryption](secret-encryption.md).
+4. Feed. Set the title, author, and optional artwork URL of the default feed.
+5. Feed access. Choose the Culvert relay, your own address, or local network only. The Culvert choice shows the privacy notice first and turns Culvert on only when you select Turn on Culvert and continue. It requires secret encryption, whose key a fresh install generates at first start; see [Culvert](culvert.md) and [Secret encryption](secret-encryption.md).
+6. Save your encryption key. Copy the key shown, store it outside the data folder, and select I saved this key to continue, or select Skip for now and confirm it later in Settings. Audicle uses it to encrypt the API keys, cookie jars, and Culvert address it saves. A copy is kept in the data folder as `.encryption_key`. If you lose the key, you must re-enter the saved secrets. Setting `AUDICLE_MASTER_PASSPHRASE` instead skips this step; see [Secret encryption](secret-encryption.md).
 
-The steps run in this order: admin password, AI provider, voice, feed, feed access, and the encryption key when Audicle generated one. See [Web interface](web-interface.md#setup) for what each screen does and [Secret encryption](secret-encryption.md#viewing-the-generated-key) for the key.
+See [Web interface](web-interface.md#setup) for what each screen does and [Secret encryption](secret-encryption.md#viewing-the-generated-key) for the key.
 
 Every other step can be skipped and finished later in Settings. Progress comes from the server, so a reload resumes at the first step still open. The last screen shows the feed URL with Copy and QR, and Open Audicle ends setup.
 
-An install that already has a password, or that is already configured, is not sent to the setup page. While setup is unfinished, Settings shows a Finish setup link and a Skip setup button. Skip setup marks setup complete, so the link stays gone after a reload.
+An install that already has a password, or that is already configured, is not sent to the setup page. Until setup is complete, Settings shows a Finish setup link and a Skip setup button. Skip setup marks setup complete, so the link does not return after a reload.
 
-While no admin password exists, every admin route is open (convenience mode). Setting the first password is guarded by a setup token.
+When no admin password exists, every admin route is open (convenience mode). Setting the first password is guarded by a setup token.
 
-- No token is needed when you open the UI from the same machine or from a private network address (10.x, 172.16-31.x, 192.168.x, link-local, and the IPv6 equivalents). The request must not have come through a reverse proxy.
-- A token is needed through a reverse proxy (any `X-Forwarded-*`, `Forwarded`, `X-Real-IP` or `Via` header), from any other address, and from everyone when `AUDICLE_SETUP_TOKEN_REQUIRED=true`.
+- No token is required when you open the UI from the same machine or from a private network address (10.x, 172.16-31.x, 192.168.x, link-local, and the IPv6 equivalents). The request must not have come through a reverse proxy.
+- A token is required through a reverse proxy (any `X-Forwarded-*`, `Forwarded`, `X-Real-IP` or `Via` header), from any other address, and from everyone when `AUDICLE_SETUP_TOKEN_REQUIRED=true`.
 - Audicle generates the token on first start and prints it once in the app log (`docker compose logs app`) at WARNING. It is stored in the database and deleted when the password is set. It is never returned by the API.
-- To choose your own token, set `AUDICLE_SETUP_TOKEN`. It wins over the generated one. Remove it after setup.
-- The token only authorizes setting the first password. Send it in the `X-Audicle-Setup-Token` header; the setup page shows a token field when one is needed and sends it for you. A wrong or missing token returns 403, and repeated failures lock the request out with 423.
+- To choose your own token, set `AUDICLE_SETUP_TOKEN`. It takes precedence over the generated one. Remove it after setup.
+- The token authorizes only setting the first password. Send it in the `X-Audicle-Setup-Token` header; the setup page shows a token field when one is needed and sends it for you. An incorrect or missing token returns 403, and repeated failures lock the request out with 423.
 
 The web UI is at `http://localhost:8000/`. It is an installable PWA: add it to a phone home screen.
 
