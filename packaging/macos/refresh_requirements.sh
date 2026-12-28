@@ -14,12 +14,10 @@ require_uv
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 # build_app.sh points this at the bundled interpreter so uv never downloads one.
-UVPY=${AUDICLE_UV_PYTHON:-3.14}
+UVPY=${AUDICLE_UV_PYTHON:-$PBS_PYTHON_MINOR}
 
 # Same exports the build installs (see build_app.sh); torch comes from requirements-macos.txt instead.
-(cd "$ROOT" && uv export --locked --no-dev --no-emit-project --python "$UVPY" --no-emit-package torch --output-file "$TMP/backend.txt" >/dev/null)
-(cd "$ROOT/tts-wrapper" && uv export --locked --no-dev --extra chatterbox --extra whisper --no-emit-project --python "$UVPY" \
-  --no-emit-package torch --no-emit-package torchaudio --output-file "$TMP/wrapper.txt" >/dev/null)
+export_locks "$UVPY" "$TMP"
 
 # tomllib needs Python 3.11 or newer; uv supplies 3.14 when the machine has none.
 uv run --no-project --python "$UVPY" python -I - "$ROOT" "$MAC_DIR" "$TMP" <<'PY'
@@ -64,7 +62,7 @@ for name in ("torch", "torchaudio"):
 PY
 
 # The platform flag makes uv pick wheels as a Mac on the minimum OS would; MACOSX_DEPLOYMENT_TARGET sets that OS.
-uv pip compile "$MAC_DIR/requirements-macos.in" --python-version 3.14 --python-platform aarch64-apple-darwin \
+uv pip compile "$MAC_DIR/requirements-macos.in" --python-version "$PBS_PYTHON_MINOR" --python-platform aarch64-apple-darwin \
   --generate-hashes --no-header --constraints "$TMP/constraints.txt" --override "$TMP/overrides.txt" \
   --output-file "$TMP/compiled.txt" >/dev/null
 

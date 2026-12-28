@@ -52,8 +52,8 @@ enum ProcessPlan {
         let base = LaunchEnvironment.base(layout: layout, paths: paths, defaults: defaults, parent: parent)
         let python = layout.python.path
         let guardScript = layout.parentGuard.path
-        let ttsHealth = URL(string: "http://127.0.0.1:\(config.ttsPort)/health/live")!
-        let webHealth = URL(string: "http://127.0.0.1:\(config.webPort)/health/live")!
+        let ttsHealth = URL(string: "http://\(Endpoints.loopbackHost):\(config.ttsPort)/health/live")!
+        let webHealth = Endpoints(port: config.webPort).healthURL
 
         let tts = ProcessSpec(
             name: "tts-wrapper",

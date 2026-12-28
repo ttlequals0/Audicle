@@ -9,8 +9,8 @@ struct LaunchConfig: Equatable {
     let exposed: Bool
     let baseURL: String
 
-    var bindHost: String { exposed ? "0.0.0.0" : "127.0.0.1" }
-    var ttsURL: String { "http://127.0.0.1:\(ttsPort)" }
+    var bindHost: String { exposed ? "0.0.0.0" : Endpoints.loopbackHost }
+    var ttsURL: String { "http://\(Endpoints.loopbackHost):\(ttsPort)" }
 }
 
 enum LaunchEnvironment {
@@ -67,7 +67,7 @@ enum LaunchEnvironment {
         base: [String: String], paths: AppPaths, config: LaunchConfig, secrets: LaunchSecrets
     ) -> [String: String] {
         var env = base
-        env["TTS_BIND_HOST"] = "127.0.0.1"
+        env["TTS_BIND_HOST"] = Endpoints.loopbackHost
         env["TTS_PORT"] = String(config.ttsPort)
         env["TTS_SERVICE_SECRET"] = secrets.tts
         env["TTS_REFERENCE_PATH"] = paths.reference.appendingPathComponent("voice.wav").path

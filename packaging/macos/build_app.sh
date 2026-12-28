@@ -57,10 +57,7 @@ note "dependencies from the lockfiles"
 # Backend first, wrapper second: the wrapper lock wins where the two differ (torch aside), which is the
 # combination spike 1 ran both test suites on. torch and torchaudio come from requirements-macos.txt, the
 # default macOS wheel on PyPI, not the Linux CPU index named in [tool.uv.sources].
-(cd "$ROOT" && uv export --locked --no-dev --no-emit-project --python "$PY" \
-  --no-emit-package torch --output-file "$TMP/backend.txt" >/dev/null)
-(cd "$ROOT/tts-wrapper" && uv export --locked --no-dev --extra chatterbox --extra whisper --no-emit-project \
-  --python "$PY" --no-emit-package torch --no-emit-package torchaudio --output-file "$TMP/wrapper.txt" >/dev/null)
+export_locks "$PY" "$TMP"
 # Only PyPI is allowed: drop any index line the export may carry.
 for f in backend wrapper; do
   grep -Ev '^(--index-url|--extra-index-url|--find-links|-i |-f )' "$TMP/$f.txt" > "$TMP/$f.clean" || true
@@ -76,19 +73,19 @@ uvi --require-hashes -r "$TMP/backend.clean"
 uvi --require-hashes -r "$TMP/wrapper.hashed"
 uvi -r "$TMP/perth.txt"
 
-note "macOS-only packages (MLX stack and torch), wheels for macosx_15_0_arm64"
+note "macOS-only packages (MLX stack and torch), wheels for $WHEEL_PLATFORM"
 rm -rf "$WHEELS"
 mkdir -p "$WHEELS"
 # Download for the minimum OS even when this Mac runs a newer one; a newer host would pick the macosx_26 MLX wheels.
 "$PY" -m pip download --no-deps --only-binary=:all: --require-hashes \
-  --platform macosx_15_0_arm64 --python-version "$PBS_PYTHON_MINOR" --implementation cp --abi "cp${PBS_PYTHON_MINOR/./}" \
+  --platform "$WHEEL_PLATFORM" --python-version "$PBS_PYTHON_MINOR" --implementation cp --abi "cp${PBS_PYTHON_MINOR/./}" \
   --dest "$WHEELS" -r "$MAC_DIR/requirements-macos.txt"
 for pkg in mlx mlx-metal; do
   ver=$(sed -n "s/^$pkg==\([^ ]*\) .*/\1/p" "$MAC_DIR/requirements-macos.txt")
   [ -n "$ver" ] || die "$pkg is not pinned in requirements-macos.txt"
   base=${pkg//-/_}
-  compgen -G "$WHEELS/$base-$ver-*-macosx_15_0_arm64.whl" >/dev/null \
-    || die "no macosx_15_0_arm64 wheel for $pkg $ver in $WHEELS (found: $(cd "$WHEELS" && echo "$base"-*))"
+  compgen -G "$WHEELS/$base-$ver-*-$WHEEL_PLATFORM.whl" >/dev/null \
+    || die "no $WHEEL_PLATFORM wheel for $pkg $ver in $WHEELS (found: $(cd "$WHEELS" && echo "$base"-*))"
 done
 uvi --no-index --find-links "$WHEELS" --require-hashes -r "$MAC_DIR/requirements-macos.txt"
 

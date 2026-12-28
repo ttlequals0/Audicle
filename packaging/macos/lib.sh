@@ -5,6 +5,8 @@ MAC_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 ROOT=$(cd "$MAC_DIR/../.." && pwd)
 # shellcheck disable=SC1091
 . "$MAC_DIR/versions.env"
+PBS_PYTHON_MINOR=${PBS_PYTHON_VERSION%.*}
+WHEEL_PLATFORM=macosx_${MACOS_MIN_VERSION//./_}_arm64
 CACHE=${AUDICLE_MAC_CACHE:-$ROOT/dist/macos-cache}
 DEPS_PREFIX=$CACHE/prefix
 APP_VERSION=$(tr -d '[:space:]' < "$ROOT/VERSION")
@@ -44,6 +46,16 @@ require_uv() {
   if version_gt "$UV_MIN_VERSION" "$have"; then
     die "uv $have is older than $UV_MIN_VERSION; install a newer uv (for example: brew upgrade uv)"
   fi
+}
+
+# export_locks PYTHON OUTDIR: writes backend.txt and wrapper.txt, the hashed exports of the two repo lockfiles.
+# torch and torchaudio come from requirements-macos.txt instead.
+export_locks() {
+  local py=$1 out=$2
+  (cd "$ROOT" && uv export --locked --no-dev --no-emit-project --python "$py" \
+    --no-emit-package torch --output-file "$out/backend.txt" >/dev/null)
+  (cd "$ROOT/tts-wrapper" && uv export --locked --no-dev --extra chatterbox --extra whisper --no-emit-project \
+    --python "$py" --no-emit-package torch --no-emit-package torchaudio --output-file "$out/wrapper.txt" >/dev/null)
 }
 
 require_version_file() {

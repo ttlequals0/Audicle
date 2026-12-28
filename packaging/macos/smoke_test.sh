@@ -162,10 +162,15 @@ for port in "$APP_PORT" "$TTS_PORT"; do
   if lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1; then die "port $port is in use; rerun to pick other ports"; fi
 done
 
+# assert_alive PID LOG MESSAGE: dies with the log tail when PID is gone.
+assert_alive() {
+  kill -0 "$1" 2>/dev/null || { tail -n 40 "$2" >&2; die "$3"; }
+}
+
 wait_healthy() {
   local url=$1 pid=$2 log=$3 limit=$4 deadline=$((SECONDS + $4))
   until curl -fsS -o /dev/null "$url"; do
-    if ! kill -0 "$pid" 2>/dev/null; then tail -n 40 "$log" >&2; die "process exited before $url answered"; fi
+    assert_alive "$pid" "$log" "process exited before $url answered"
     if [ "$SECONDS" -ge "$deadline" ]; then tail -n 40 "$log" >&2; die "$url did not answer within $limit s"; fi
     sleep 2
   done
@@ -203,7 +208,7 @@ curl -fsS "http://127.0.0.1:$APP_PORT/health/ready" >/dev/null || die "/health/r
 INDEX=$(curl -fsS "http://127.0.0.1:$APP_PORT/")
 grep -qi '<div id="root"' <<<"$INDEX" || die "the web UI is not served at /"
 sleep 3
-kill -0 "$WORKER_PID" 2>/dev/null || { tail -n 40 "$TMP/worker.log" >&2; die "the worker exited"; }
+assert_alive "$WORKER_PID" "$TMP/worker.log" "the worker exited"
 echo "web /health/live, /health/ready and the UI answered; worker still running"
 
 if [ "${SMOKE_SKIP_TTS:-0}" != 1 ]; then
