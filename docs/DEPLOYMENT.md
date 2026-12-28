@@ -23,6 +23,8 @@ Events worth alerting on or graphing:
 | `reachability_degraded` | app | Started with a dependency down; jobs needing it fail that stage until it recovers |
 | `chunk_quality_bad` / `chunk_quality_unresolved` | app | The quality gate rejected a take / gave up after max regens and kept the best |
 | `tts_chunk_done` (`rss_mb` field) | tts-wrapper | Per-chunk resident memory; the growth curve of a long job |
+| `tts_chunk_done` (`degraded_kept` field) | app | True when the chunk kept degraded audio after every regeneration; the early stop counts these |
+| `tts_aborted_unresolved` | app | The early stop failed a job whose narration the speech model could not read; includes `attempted`, `unresolved`, and the thresholds |
 | `tts_memory_cleanup` | tts-wrapper | The soft limit fired; `reclaimed_mb` says what trimming got back |
 | `tts_memory_restart` | tts-wrapper | The hard limit fired; the wrapper restarts at the next chunk boundary. Expected on very long jobs, not an error |
 | `whisper_remote_error` | app | Remote ASR failed; the chunk shipped unverified |

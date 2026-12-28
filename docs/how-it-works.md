@@ -94,17 +94,19 @@ Some articles fight the model: dense punctuation, code, unusual names. When 2 of
 
 Some text is unreadable to the speech model, such as a page of benchmark tables. Every chunk then fails its checks, is regenerated, and fails again. Without a stop, such a job can tie up the GPU for hours and end in a GPU out-of-memory error.
 
-The TTS stage counts chunks that are still degraded after every regeneration. The guard waits for `TTS_ABORT_MIN_CHUNKS` chunks (default 30) to be tried. After that, it stops the job when the degraded share reaches `TTS_ABORT_UNRESOLVED_RATIO` (default 0.3). The error reads, for example, "Narration stopped: 9 of the first 30 sections could not be read clearly. This usually means the article is mostly tables, code, or lists." If a webhook URL is set, the failure webhook fires. No episode is published, and the log carries a `tts_aborted_unresolved` event with the counts and thresholds.
+The TTS stage counts chunks that kept degraded audio after every regeneration. The guard waits for `TTS_ABORT_MIN_CHUNKS` chunks (default 30) to be tried. After that, it stops the job when the degraded share reaches `TTS_ABORT_UNRESOLVED_RATIO` (default 0.3). The error reads, for example, "Narration stopped: 9 of the first 30 sections could not be read clearly. This usually means the article is mostly tables, code, or lists." If a webhook URL is set, the failure webhook fires. No episode is published, and the log includes a `tts_aborted_unresolved` event with the counts and thresholds.
 
-Chunks that failed once but passed on a regeneration do not count. A chunk served from the chunk cache counts as tried and as degraded only if it fails the current checks. Jobs shorter than the minimum never stop this way. Healthy jobs leave only a small share of chunks degraded. A ratio of 0 disables the guard.
+A chunk counts when the take it kept is bad audio: a dropout, a drone, noise, or a transcript that does not match the text. A chunk kept for pitch drift alone does not count, because that take is usable. Chunks that failed once but passed on a regeneration do not count either. The `degraded_kept` field on each `tts_chunk_done` log line is true for the chunks that count.
 
-With the chunk cache on, chunks that passed are already stored, so a retry after changing a setting does not repeat them. A reprocess runs the guard from the start. The rule is the same for book chapters, because each chapter runs through the same TTS stage.
+A chunk served from the chunk cache counts as tried, and as degraded only if it fails the current checks. Jobs shorter than the minimum never stop this way. Healthy jobs leave only a small share of chunks degraded. A ratio of 0 disables the guard.
+
+With the chunk cache on, chunks that passed are already stored, so a retry after changing a setting does not repeat them. A failed or stopped job deletes its per-chunk WAV files; the cache keeps its own copies. A reprocess runs the guard from the start. The rule is the same for book chapters, because each chapter runs through the same TTS stage.
 
 ## The quality gates
 
 Every chunk passes a gate before the audio stage. A chunk that still fails after `AUDIO_ANALYSIS_MAX_REGEN` regenerations (default 2) does not fail the job: the last take is kept (or, for a pitch-only failure, the take closest to the reference pitch) and a warning is logged.
 
-If too many chunks end that way, the job stops instead. See [Early stop](#early-stop).
+If too many chunks keep degraded audio, the job stops instead. See [Early stop](#early-stop).
 
 The wrapper trims each generated piece's edge silence at the source. Chatterbox sometimes fails to stop after the text completes and pads to its 40 s generation cap with dead air. Trimming there means the gate, the ASR check, and the published audio all see speech rather than padding.
 
