@@ -54,16 +54,16 @@ The setup page (`/setup`) walks a fresh install through the admin password, AI p
 
 - The setup token field appears on the password step only when the server requires one. The token is in the server log at first start, or in `AUDICLE_SETUP_TOKEN`.
 - Continue without a password keeps open mode and unlocks the other steps. It is hidden when a setup token is required.
-- The feed access step offers the Culvert relay (marked Beta), your own address, or local network only. Picking the Culvert relay shows the same notice as Settings, with the privacy and acceptable use links. Nothing changes until you select Turn on Culvert and continue, which turns Culvert on and turns feed keys on for every feed. The server does both in one save request.
+- The feed access step offers the Culvert relay (marked Beta), your own address, or local network only. Selecting the Culvert relay shows the same notice as Settings, with the privacy and acceptable use links. Nothing changes until you select Turn on Culvert and continue, which turns Culvert on and turns feed keys on for every feed. The server does both in one save request.
 - The Culvert choice is grayed out, with the `AUDICLE_MASTER_PASSPHRASE` hint, when no encryption key is loaded.
-- Your own address and local network only require no confirmation. Saving either turns Culvert off if it was on. Feed keys stay on after that; turn them off in Settings if you want keyless feeds. When the default feed has a remote address, the last screen shows Local and Remote rows, each with Copy and QR.
-- The Save your encryption key step shows the generated key in a read-only box with a Copy key button. Continue stays disabled until you select I saved this key. It never appears when `AUDICLE_MASTER_PASSPHRASE` is set, and it is skipped once you have confirmed the key. The key stays in the page only while the step is open. It is not put in the address, local storage, or the page title.
+- Your own address and local network only require no confirmation. Saving either turns Culvert off if it was on. Feed keys remain on after that; turn them off in Settings if you want keyless feeds. When the default feed has a remote address, the last screen shows Local and Remote rows, each with Copy and QR.
+- The Save your encryption key step shows the generated key in a read-only box with a Copy key button. Continue remains disabled until you select I saved this key. The step never appears when `AUDICLE_MASTER_PASSPHRASE` is set, and it is skipped once you have confirmed the key. The key remains in the page only while the step is open. The key is not put in the address, local storage, or the page title.
 - The key step always has Skip for now. It does not confirm the key, so Settings keeps a reminder until you do. The step has a link, What losing the key means, to the section on losing the key.
-- If the key cannot be loaded, the step shows the error with Try again. When no admin password exists, the step does not ask for the key. It says to set one first, with a Go to Admin password button, and shows no checkbox or Continue.
+- If the key cannot be loaded, the step shows the error with Try again. When no admin password exists, the step does not ask for the key. It indicates that a password must be set first, with a Go to Admin password button, and shows no checkbox or Continue.
 - The step list is one row that scrolls sideways on a narrow screen and keeps the current step in view. Enter submits the password, AI provider, and feed steps, including from the setup token field.
-- A step that is not finished has a Do this later in Settings button. A finished step has Continue instead, and is marked done. Any step can be revisited.
+- On the AI provider, Voice, Feed, and Feed access steps, an unfinished step has a Do this later in Settings button. A finished step has Continue instead, and is marked done. Any step can be revisited.
 - Progress is read from the server, so a reload resumes at the first open step.
-- Only a fresh install is sent here. Otherwise Settings shows a Finish setup link until setup is complete. Skip setup alongside it marks setup complete.
+- Only a fresh install is sent here. Otherwise, Settings shows a Finish setup link until setup is complete. Skip setup alongside it marks setup complete.
 - Once setup is complete, `/setup` redirects to Home.
 
 ## Settings

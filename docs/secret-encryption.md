@@ -51,7 +51,7 @@ The web and worker processes start together. A lock on the data directory makes 
 When Audicle generated the key, two places show it. Both need an admin password and a signed-in session.
 
 - The setup page shows it in the Save your encryption key step until you confirm it. The step has a Copy key button, an I saved this key checkbox, and a Skip for now button. The step is skipped when `AUDICLE_MASTER_PASSPHRASE` is set or when you have already confirmed the key.
-- Settings > System > Admin access includes Show encryption key and Hide encryption key buttons. This stays available after you confirm the key, for any signed-in admin.
+- Settings > System > Admin access includes Show encryption key and Hide encryption key buttons. This remains available after you confirm the key, for any signed-in admin.
 
 Until you confirm the key, a reminder sits above those buttons and a second one sits at the top of the Settings page, with a link that opens the section. Showing the key in Settings also shows the I saved this key checkbox. Selecting it confirms the key and removes both reminders. This is how an install that skipped the setup step confirms later.
 
@@ -63,11 +63,11 @@ Who can read the key:
 - The key routes return `409` while no admin password exists, and `404` when the passphrase comes from the environment or no key exists. Audicle never returns an environment passphrase.
 - The response is sent with `Cache-Control: no-store`, is limited to 30 requests per hour, and is never written to the log. The browser keeps it in page memory only while it is shown.
 - The limit applies to the key route and to the route that records your confirmation. It is counted per client address. Behind a reverse proxy every admin shares one count unless `TRUST_PROXY_HEADERS` is set.
-- The setup state reports the source and whether you confirmed saving the key, never the key.
+- The setup state returns the source and whether you confirmed saving the key, never the key.
 
 ## Fresh install and existing install
 
-On a fresh install the first start creates the key file, before the setup page loads. Nothing else is needed, and every secret saved afterward is encrypted. The setup page's Culvert choice relies on that key and is unavailable without one. `GET /api/v1/setup/state` reports `crypto_ready`, `key_source`, and `key_acknowledged`, never the key.
+On a fresh install, the first start creates the key file before the setup page loads. Nothing else is needed, and every secret saved afterward is encrypted. The setup page's Culvert choice relies on that key and is unavailable without one. `GET /api/v1/setup/state` returns `crypto_ready`, `key_source`, and `key_acknowledged`, never the key.
 
 An existing install that already runs without a passphrase is not changed. No key is generated, and its API keys, cookie jars and Culvert address stay as they are until `AUDICLE_MASTER_PASSPHRASE` is set. Audicle logs a warning at each start while no key is set.
 

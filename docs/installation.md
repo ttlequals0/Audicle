@@ -11,7 +11,7 @@ To control upgrades, copy `.env.example` to `.env` and set `BUILD_VERSION` to th
 
 ## First start
 
-Open the web UI. On a fresh install you are sent to the setup page (`/setup`) with five steps, plus a sixth that appears when Audicle generated the encryption key:
+Open the web UI. On a fresh install, you are sent to the setup page (`/setup`) with five steps, plus a sixth that appears when Audicle generated the encryption key:
 
 1. Admin password. You are signed in when it is saved. "Continue without a password" keeps open mode, where anyone who can reach the app can change its settings. It is not offered when a setup token is required.
 2. AI provider. Select a provider, enter the key or base URL, choose a model, and test the connection.
@@ -22,7 +22,7 @@ Open the web UI. On a fresh install you are sent to the setup page (`/setup`) wi
 
 See [Web interface](web-interface.md#setup) for what each screen does and [Secret encryption](secret-encryption.md#viewing-the-generated-key) for the key.
 
-A step that is not finished shows Do this later in Settings, and a finished one shows Continue. Progress comes from the server, so a reload resumes at the first step still open. The last screen shows the feed URL with Copy and QR, and Open Audicle ends setup.
+On the AI provider, Voice, Feed, and Feed access steps, an unfinished step shows Do this later in Settings, and a finished step shows Continue. Progress comes from the server, so a reload resumes at the first step still open. The last screen shows the feed URL with Copy and QR, and Open Audicle ends setup.
 
 An install that already has a password, or that is already configured, is not sent to the setup page. Until setup is complete, Settings shows a Finish setup link and a Skip setup button. Skip setup marks setup complete, so the link does not return after a reload.
 
