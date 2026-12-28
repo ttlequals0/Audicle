@@ -61,39 +61,132 @@ def test_shared_sid_packages_use_the_same_floor_version_everywhere() -> None:
 
 
 _SUBPROCESS_CALLS = {"run", "Popen", "check_call", "check_output", "call", "create_subprocess_exec"}
+_PROGRAM = re.compile(r"[a-z][a-z0-9_-]*")
+_CMD_NAMES = {"cmd", "command", "args", "argv"}
+_RUNNER_HINTS = ("ffmpeg", "subprocess", "run_", "exec")
+# program -> apt package, only where they differ
+_APT_PROGRAMS: dict[str, str] = {}
 
 
 def _str(node: ast.AST) -> str | None:
     return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else None
 
 
-def _program_names(root: Path) -> dict[str, set[str]]:
-    found: dict[str, set[str]] = {}
-    for path in root.rglob("*.py"):
-        for node in ast.walk(ast.parse(path.read_text())):
-            name = None
-            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.args:
-                if node.func.attr in _SUBPROCESS_CALLS:
-                    arg = node.args[0]
-                    name = _str(arg.elts[0]) if isinstance(arg, ast.List) and arg.elts else _str(arg)
-            elif isinstance(node, ast.List) and len(node.elts) > 1:
-                # command lists built in a variable and passed on, e.g. ["ffmpeg", "-y", ...]
-                first, second = _str(node.elts[0]), _str(node.elts[1])
-                if first and second and second.startswith("-") and re.fullmatch(r"[a-z][a-z0-9_-]*", first):
-                    name = first
-            if name:
-                found.setdefault(name, set()).add(path.name)
+def _first_program(node: ast.AST) -> str | None:
+    """Bare program word: first element of a list literal, or a string literal itself."""
+    target = node.elts[0] if isinstance(node, ast.List) and node.elts else node
+    name = _str(target)
+    return name if name and _PROGRAM.fullmatch(name) else None
+
+
+def _callee(call: ast.Call) -> str:
+    func = call.func
+    return func.attr if isinstance(func, ast.Attribute) else func.id if isinstance(func, ast.Name) else ""
+
+
+def _list_assignment(node: ast.AST) -> str | None:
+    """Target name of `name = [...]`, else None."""
+    if isinstance(node, ast.Assign) and isinstance(node.value, ast.List) and isinstance(node.targets[0], ast.Name):
+        return node.targets[0].id
+    return None
+
+
+def _scan_source(source: str) -> set[str]:
+    tree = ast.parse(source)
+    walk = list(ast.walk(tree))
+    imported = {
+        a.asname or a.name
+        for n in walk
+        if isinstance(n, ast.ImportFrom) and n.module in ("subprocess", "asyncio")
+        for a in n.names
+        if a.name in _SUBPROCESS_CALLS
+    }
+    found: set[str] = set()
+    for n in walk:
+        if isinstance(n, ast.Call) and n.args:
+            attr_call = isinstance(n.func, ast.Attribute) and n.func.attr in _SUBPROCESS_CALLS
+            if attr_call or (isinstance(n.func, ast.Name) and n.func.id in imported):
+                found.add(_first_program(n.args[0]) or "")
+        elif _list_assignment(n) in _CMD_NAMES:
+            found.add(_first_program(n.value) or "")
+    for fn in (n for n in walk if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))):
+        body = list(ast.walk(fn))
+        passed = {
+            a.value.id if isinstance(a, ast.Starred) else a.id
+            for c in body
+            if isinstance(c, ast.Call) and (_callee(c) in _SUBPROCESS_CALLS or any(h in _callee(c) for h in _RUNNER_HINTS))
+            for a in c.args
+            if isinstance(a, ast.Name) or (isinstance(a, ast.Starred) and isinstance(a.value, ast.Name))
+        }
+        for a in body:
+            if _list_assignment(a) in passed:
+                found.add(_first_program(a.value) or "")
+    found.discard("")
     return found
 
 
-def test_every_program_the_backend_runs_is_installed_by_the_app_dockerfile() -> None:
-    installed = {
-        Path(m.group(1)).name
-        for i in _instructions("Dockerfile")
-        for m in [re.match(r"COPY --from=\S+ \S+ (/usr/local/bin/\S+)", i)]
-        if m
+def _program_names(root: Path) -> dict[str, set[str]]:
+    found: dict[str, set[str]] = {}
+    for path in root.rglob("*.py"):
+        for name in _scan_source(path.read_text()):
+            found.setdefault(name, set()).add(path.name)
+    return found
+
+
+def _installed_programs() -> set[str]:
+    instructions = _instructions("Dockerfile")
+    final = instructions[max(i for i, x in enumerate(instructions) if x.startswith("FROM ")) :]
+    installed: set[str] = set()
+    for i in final:
+        m = re.match(r"COPY\s+((?:--\S+\s+)+)\S+\s+/usr/local/bin/(\S+)", i)
+        if m and "--from=" in m.group(1):
+            installed.add(m.group(2))
+    apt = {
+        re.split(r"[=/]", tok)[0]
+        for i in final
+        for run in re.findall(r"apt-get install\s+([^&;|]*)", i)
+        for tok in run.split()
+        if re.fullmatch(r"[a-z0-9][a-z0-9.+:=/~-]*", tok)
     }
+    return installed | {p for p in {*_APT_PROGRAMS, *apt} if _APT_PROGRAMS.get(p, p) in apt}
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "import subprocess\nsubprocess.run(['git', 'status'])",
+        "import asyncio\nasyncio.create_subprocess_exec('git', 'log')",
+        "from subprocess import run\nrun(['git', 'status'])",
+        "from subprocess import Popen as P\nP(['git', 'log'])",
+        "cmd = ['git', 'status']",
+        "def f():\n    c = ['git', 'status']\n    return run_ffmpeg(c, 1)",
+        "def f():\n    c = ['git', 'status']\n    subprocess.run(c)",
+        "def f():\n    c = ['git', 'status']\n    return exec_it(*c)",
+    ],
+)
+def test_scanner_finds_each_call_shape(source: str) -> None:
+    assert _scan_source(source) == {"git"}
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "names = ['foo', 'bar']",
+        "other = ['a', '-b']",
+        "def f():\n    d = ['a', '-b']\n    return len(d)",
+        "def f():\n    c = ['git', 'status']\n    return len(c)",
+        "run(['git', 'status'])",  # run not imported from subprocess
+    ],
+)
+def test_scanner_ignores_plain_data(source: str) -> None:
+    assert _scan_source(source) == set()
+
+
+def test_best_effort_scan_finds_programs_the_backend_runs_and_the_dockerfile_installs() -> None:
+    """Best-effort AST scan of backend/app subprocess calls against the final image stage."""
+    installed = _installed_programs()
     programs = _program_names(_ROOT / "backend" / "app")
     assert {"ffmpeg", "ffprobe"} <= programs.keys(), "scan found no ffmpeg/ffprobe calls; update the scanner"
+    assert {"ffmpeg", "ffprobe"} <= installed, f"ffmpeg/ffprobe not both installed: {installed}"
     missing = {p: sorted(f) for p, f in programs.items() if p not in installed}
     assert not missing, f"programs run by the backend but not installed by the Dockerfile: {missing}"
