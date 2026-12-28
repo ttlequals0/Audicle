@@ -20,7 +20,7 @@ from packaging.version import InvalidVersion, Version
 PYPI_JSON = "https://pypi.org/pypi/chatterbox-tts/json"
 LOCKFILE = Path("tts-wrapper/uv.lock")
 # Last reviewed upstream commit (0.1.7 ships from 59bc590b); advance after each review.
-SOURCE_BASELINE = "ab55923c27757c90cfcc407baa57dc25a7d25217"
+SOURCE_BASELINE = "cc812d31d4a9b05452a1b906b086f5417a4cbd4a"
 UPSTREAM = "resemble-ai/chatterbox"
 WATCH = ("numpy", "torch", "torchaudio", "transformers", "diffusers", "gradio")
 LABEL = "chatterbox-update"
