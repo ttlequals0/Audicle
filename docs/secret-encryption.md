@@ -53,7 +53,7 @@ When Audicle generated the key, two places show it. Both need an admin password 
 - The setup page shows it in the Save your encryption key step until you confirm it. The step has a Copy key button, an I saved this key checkbox, and a Skip for now button. The step is skipped when `AUDICLE_MASTER_PASSPHRASE` is set or when you have already confirmed the key.
 - Settings > System > Admin access includes Show encryption key and Hide encryption key buttons. This remains available after you confirm the key, for any signed-in admin.
 
-Until you confirm the key, a reminder sits above those buttons and a second one sits at the top of the Settings page, with a link that opens the section. Showing the key in Settings also shows the I saved this key checkbox. Selecting it confirms the key and removes both reminders. This is how an install that skipped the setup step confirms later.
+Until you confirm the key, a reminder sits above those buttons and a second one sits at the top of the Settings page, with a link that opens the section. Showing the key in Settings also shows the I saved this key checkbox. Selecting it confirms the key, removes both reminders, and shows "Key confirmed." in place of the checkbox. This is how an install that skipped the setup step confirms later.
 
 Settings clears a shown key when you select Hide encryption key, collapse the section, leave the System category, or switch to another browser tab.
 

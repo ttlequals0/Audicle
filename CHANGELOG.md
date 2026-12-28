@@ -62,6 +62,12 @@ work lives under `[Unreleased]`.
 
 ### Fixed
 
+- The Open Admin access link at the top of Settings now scrolls the section header into view and moves focus to it, and a link to a section in another category switches to that category. Admin access and Security no longer share one saved open or closed state; Admin access starts from the shared one until you change it.
+- After Show encryption key, focus moves to the key, and Hide encryption key returns it to Show. Showing the key requests it once, including in development mode. Confirming the key in Settings shows "Key confirmed." in place of the checkbox.
+- Home and Settings no longer request `GET /setup/state`. `GET /auth/status` reports `setup_needed`, and the app uses it to send a fresh install to `/setup`.
+- `PATCH /feeds/{id}` and `POST /feeds` now return 400 for an `artwork_url` that is not an absolute `http://` or `https://` URL with a host. An empty string or `null` still clears it, and stored values are unchanged. The setup Feed step and the Settings feed editor show the message.
+- The AI provider setup step says "Choose a model to finish this step." when a saved provider still leaves the step unfinished.
+- The encryption notice links are underlined and meet the 44 px target.
 - Home Books metadata now separates the author, season number, and chapter status with middle dots rather than collapsing spaces into text such as "Season 1 26 done". The book Delete button now uses destructive styling.
 - The `render` image build failed at the browser install step. Upstream renamed the Camoufox browser to Camoucat and its builds from 159.0-beta.45 ship `camoucat-bin`, which the locked Camoufox 0.5.6 package cannot launch, so the image now installs the pinned browser build 159.0-beta.43 (the one in 0.64.6) instead of the latest. The build check now asks the package where the executable should be rather than looking for a fixed file name.
 - With ASR verification on, text full of numbers failed the check on correct audio. The narration spells numbers out ("zero point zero nine") and Whisper writes digits ("0.09"), and the two were compared as different words. Each chunk was then synthesized three times. On one 412-chunk article this stretched the job to 8 hours and ended in a GPU out-of-memory failure. Numbers are now compared digit by digit on both sides.
