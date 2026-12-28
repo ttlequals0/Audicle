@@ -33,13 +33,13 @@ final class ProcessPlanTests: XCTestCase {
         }
     }
 
-    func testOnlyRenderIsOptionalAndItNeitherRestartsTheStackNorChangesPort() {
+    func testOnlyRenderIsOptionalAndItRestartsTheStack() {
         let specs = plan()
         XCTAssertEqual(specs.map(\.optional), [false, true, false, false])
         let render = specs[1]
         XCTAssertEqual(render.name, "render")
-        XCTAssertFalse(render.restartsStack)
-        XCTAssertFalse(render.repickablePort)
+        XCTAssertTrue(render.restartsStack)
+        XCTAssertTrue(render.repickablePort)
         XCTAssertEqual(render.readiness, .httpOK(URL(string: "http://127.0.0.1:51235/health/live")!))
     }
 
@@ -104,8 +104,8 @@ final class ProcessPlanTests: XCTestCase {
     func testEveryListeningProcessDeclaresItsPortAndStackRules() {
         let specs = plan()
         XCTAssertEqual(specs.map(\.port), [51234, 51235, 8000, nil])
-        XCTAssertEqual(specs.map(\.repickablePort), [true, false, false, false])
-        XCTAssertEqual(specs.map(\.restartsStack), [true, false, false, false])
+        XCTAssertEqual(specs.map(\.repickablePort), [true, true, false, false])
+        XCTAssertEqual(specs.map(\.restartsStack), [true, true, false, false])
     }
 
     func testWorkerCommand() {

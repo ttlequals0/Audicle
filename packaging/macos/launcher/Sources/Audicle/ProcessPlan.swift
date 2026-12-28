@@ -22,7 +22,8 @@ struct ProcessSpec: Equatable {
     // An unexpected exit stops every process and restarts them all with new secrets and ports, because the
     // other processes hold this one's secret and address.
     let restartsStack: Bool
-    // The app works without this process. A failure of it restarts the stack once without it and never stops the app.
+    // The app works without this process. A failure to bring it up, or repeated exits, restarts the stack once without it
+    // and never stops the app.
     let optional: Bool
 
     // An optional process that is not up quickly is dropped; the render process answered in under a second in testing.
@@ -85,9 +86,9 @@ enum ProcessPlan {
             readiness: .httpOK(renderHealth),
             logFile: paths.logFile(for: "render").path,
             port: config.renderPort,
-            // Its address is in the environment of web and worker, so it comes back on the same port or not at all.
-            repickablePort: false,
-            restartsStack: false,
+            repickablePort: true,
+            // Web and worker hold its address and secret, so an exit restarts the stack with new ones.
+            restartsStack: true,
             optional: true
         )
         let web = ProcessSpec(

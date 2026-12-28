@@ -24,9 +24,15 @@ class Cache:
         self.fetch_effect = self.install
         pkgman = types.ModuleType("camoufox.pkgman")
         pkgman.INSTALL_DIR = self.install_dir
-        pkgman.launch_path = lambda: str(self.executable)
+        pkgman.launch_path = self.launch_path
         monkeypatch.setitem(sys.modules, "camoufox.pkgman", pkgman)
         monkeypatch.setattr(fetch_browser.runpy, "run_module", self.run_module)
+
+    def launch_path(self, browser_path: Path | None = None) -> str:
+        exe = Path(browser_path or self.folder) / "Camoufox.app" / "Contents" / "Resources" / "camoufox-bin"
+        if not exe.exists():
+            raise FileNotFoundError(str(exe))
+        return str(exe)
 
     def install(self, record: dict | None = None, executable: bool = True) -> None:
         self.executable.parent.mkdir(parents=True, exist_ok=True)
@@ -46,8 +52,11 @@ def cache(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Cache:
     return Cache(tmp_path, monkeypatch)
 
 
-def run(capsys: pytest.CaptureFixture[str], build: str = BUILD, digest: str = DIGEST) -> tuple[int, list[dict]]:
-    code = fetch_browser.main(["fetch_browser.py", build, digest])
+def run(
+    capsys: pytest.CaptureFixture[str], build: str = BUILD, digest: str = DIGEST, live: Path | None = None
+) -> tuple[int, list[dict]]:
+    argv = ["fetch_browser.py", build, digest] + (["--install-to", str(live)] if live else [])
+    code = fetch_browser.main(argv)
     events = [json.loads(line) for line in capsys.readouterr().out.splitlines() if line.startswith("{")]
     return code, events
 
@@ -141,7 +150,7 @@ def test_remove_guard_refuses_a_folder_outside_the_browsers_folder(tmp_path: Pat
     browsers.mkdir(parents=True)
     for target in (outside, browsers):
         with pytest.raises(fetch_browser.FetchError) as raised:
-            fetch_browser.remove_install(target, browsers)
+            fetch_browser.remove_within(target, browsers)
         assert raised.value.permanent
         assert target.is_dir()
 
@@ -150,3 +159,80 @@ def test_bad_arguments_are_permanent(capsys: pytest.CaptureFixture[str]) -> None
     assert run(capsys, digest="nothex")[0] == 2
     assert run(capsys, build="official")[0] == 2
     assert fetch_browser.main(["fetch_browser.py"]) == 2
+
+
+def _live(tmp_path: Path) -> Path:
+    return tmp_path / "live"
+
+
+def _old_live_install(live: Path) -> Path:
+    marker = live / "camoufox" / "old.txt"
+    marker.parent.mkdir(parents=True)
+    marker.write_text("older build")
+    return marker
+
+
+def test_staging_success_moves_the_install_into_the_live_cache(
+    cache: Cache, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    live = _live(tmp_path)
+    assert run(capsys, live=live) == (0, [])
+    moved = live / "camoufox" / "browsers" / "official" / "159.0-beta.43-7a9e73d2" / "version.json"
+    assert moved.is_file()
+    assert not cache.install_dir.exists()
+
+
+def test_staging_success_replaces_an_older_live_install(
+    cache: Cache, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    live = _live(tmp_path)
+    marker = _old_live_install(live)
+    assert run(capsys, live=live) == (0, [])
+    assert not marker.exists()
+    assert (live / "camoufox" / "browsers").is_dir()
+    assert not (live / "camoufox.old").exists()
+
+
+def test_staging_digest_mismatch_leaves_the_live_cache_untouched(
+    cache: Cache, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    live = _live(tmp_path)
+    marker = _old_live_install(live)
+    cache.fetch_effect = lambda: cache.install({"version": "159.0", "build": "beta.43", "sha256": "ab" * 32})
+    code, events = run(capsys, live=live)
+    assert code == 2
+    assert events[0]["permanent"] is True
+    assert marker.is_file()
+    assert not cache.install_dir.exists()
+
+
+def test_staging_fetch_that_installs_nothing_is_not_permanent(
+    cache: Cache, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    live = _live(tmp_path)
+    marker = _old_live_install(live)
+    cache.fetch_effect = lambda: None
+    code, events = run(capsys, live=live)
+    assert code == 1
+    assert events[0]["permanent"] is False
+    assert marker.is_file()
+
+
+
+
+def test_a_leftover_staging_folder_is_removed_before_fetching(
+    cache: Cache, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    leftover = cache.install_dir / "browsers" / "official" / "stale" / "version.json"
+    leftover.parent.mkdir(parents=True)
+    leftover.write_text(json.dumps({"version": "1.0", "build": "beta.1", "sha256": DIGEST}))
+    cache.fetch_effect = lambda: None
+    code, events = run(capsys, live=_live(tmp_path))
+    assert code == 1 and "no browser" in events[0]["message"]
+    assert not cache.install_dir.exists()
+
+
+def test_staging_refuses_to_clear_the_live_folder(tmp_path: Path) -> None:
+    live = tmp_path / "live"
+    with pytest.raises(fetch_browser.FetchError):
+        fetch_browser.clear_staging(live / "camoufox", live / "camoufox")

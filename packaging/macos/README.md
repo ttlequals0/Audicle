@@ -44,7 +44,7 @@ No Apple credentials are needed for any step here. Signing is ad-hoc, and the re
 | uv 0.13.10 or newer | `uv export --locked` reads the repo lockfiles. Older uv rewrites the lockfile revision, and `lib.sh` stops if the system uv is older. Install it with `brew install uv`. |
 | Node 26 and npm | The frontend build, same major as the Dockerfile. |
 | Network | PyPI, GitHub, ffmpeg.org, SourceForge, npm. |
-| Free disk | The app is about 2.1 GB and the DMG about 734 MB. The cache size was not measured (torch and MLX are the bulk). |
+| Free disk | The bundle is 2,378,172 KB on disk and the DMG is 835,817,275 bytes, measured at commit 89d4f81. The cache size was not measured (torch and MLX are the bulk). |
 
 The scripts are written for the bash 3.2 that macOS includes. `checksums.sh`, `build_app.sh`, `sign_and_package.sh`, and `smoke_test.sh` ran under bash 3.2.57. A full `build_ffmpeg.sh` build ran only under bash 5.2.15. `shellcheck` was run only on a Linux machine.
 
@@ -157,7 +157,7 @@ Commands the launcher runs, with `Resources` as `R` and `python3.14` meaning `R/
 | TTS wrapper | `R/tts-wrapper` | `python3.14 R/parent_guard.py listen.py` (`TTS_DEVICE=mlx` from `server.env` selects the MLX engine) |
 | Render | `R/render` | `python3.14 R/parent_guard.py listen.py` (headless, with the egress filter on) |
 
-Run the wrapper as a script, not with `-I`: `uvicorn` imports `main` via the script directory. Set `PYTHONDONTWRITEBYTECODE=1` (it is in `server.env`); the bytecode is precompiled, so the signed bundle never changes. The launcher sets the per-launch values that `server.env` omits. `DATA_DIR`, `REFERENCE_DIR`, `PROMPTS_DIR`, and `CORRECTIONS_DIR` are located under `~/Library/Application Support/Audicle`. The launcher also sets `APP_PORT`, `TTS_PORT`, and `RENDER_PORT` (free loopback ports), the bind hosts, `TTS_URL`, `RENDER_URL`, `BASE_URL`, the three secrets, `RENDER_HEADLESS`, `RENDER_EGRESS_FILTER`, and `PATH` starting with `R/bin`. `smoke_test.sh` sets the same values, so it is a working example. The launcher does not set `HF_HOME`, `NUMBA_CACHE_DIR`, or `MPLCONFIGDIR`, and sets `XDG_CACHE_HOME` only for the render service and the browser download; the smoke test points `XDG_CACHE_HOME` and the other two to its temporary folder.
+Run the wrapper as a script, not with `-I`: `uvicorn` imports `main` via the script directory. Set `PYTHONDONTWRITEBYTECODE=1` (it is in `server.env`); the bytecode is precompiled, so the signed bundle never changes. The launcher sets the per-launch values that `server.env` omits. `DATA_DIR`, `REFERENCE_DIR`, `PROMPTS_DIR`, and `CORRECTIONS_DIR` are located under `~/Library/Application Support/Audicle`. The launcher also sets `APP_PORT`, `TTS_PORT`, and `RENDER_PORT` (free loopback ports), the bind hosts, `TTS_URL`, `RENDER_URL`, `BASE_URL`, the three secrets, `RENDER_HEADLESS`, `RENDER_EGRESS_FILTER`, and `PATH` starting with `R/bin`. `smoke_test.sh` sets the same values, so it is a working example. The launcher does not set `HF_HOME`, `NUMBA_CACHE_DIR`, or `MPLCONFIGDIR`, and sets `XDG_CACHE_HOME` only for the render service and the browser download (a staging folder); the smoke test points `XDG_CACHE_HOME` and the other two to its temporary folder.
 
 ## How the dependencies are installed
 
@@ -206,15 +206,23 @@ The configure flags and the checks were exercised on x86-64 Linux with ffmpeg 9.
 
 ## First-run browser download
 
-The render service drives a Camoufox browser that is not part of the bundle. The launcher downloads it on first use, after the speech model.
+The render service drives a Camoufox browser that is not part of the bundle. The launcher downloads it on first use, after the speech model. The step runs `render/fetch_browser.py` from the bundle with the pinned build, its SHA-256, and `--install-to` the live cache. The Docker image runs the same script at build time, without `--install-to`.
 
 | Item | Value |
 |---|---|
 | Build | `CAMOUFOX_BROWSER` in `server.env`, `official/159.0-beta.43`. It must match the `CAMOUFOX_BROWSER` ARG in `render/Dockerfile`. |
+| Digest | `CAMOUFOX_BROWSER_SHA256` in `server.env`: the SHA-256 of the macOS arm64 release asset of that build. The Dockerfile contains the Linux digests as `CAMOUFOX_BROWSER_SHA256_AMD64` and `CAMOUFOX_BROWSER_SHA256_ARM64`. All three move together with the build. |
+| Staging | The launcher runs the script with `XDG_CACHE_HOME` set to `cache/browser-staging`, a folder that the render service never reads. The script clears any leftover staging `camoufox` folder, fetches there, verifies, and only then replaces `cache/browser/camoufox` with the staging folder by an atomic rename on the same volume. The live cache therefore receives only a verified build. A new build replaces the old one, and a superseded build is removed with it. On any failure, the staging folder is removed and the live cache stays unchanged. A rename across volumes is refused and never falls back to a copy. |
+| Verification | After `camoufox fetch`, the script finds the install folder in the staging cache and requires that its executable exists, that the recorded version and build equal the pinned ones, and that the recorded `sha256` equals the pinned digest. If the install has a different version or build, a different digest, or no digest, the script removes it and exits with code 2, which the launcher treats as a permanent failure. If the fetch installed nothing, or failed for any other reason, the script exits with code 1 and the step can be retried. |
+| Why | A test showed that when a build name no longer exists upstream, camoufox silently downloads the newest build (3 GB), which the locked package cannot start, and leaves it in the cache. |
 | Size | 1304 MB to download, 2429 MB on disk. The download took about 25 s on a fast link. |
-| Folder | `~/Library/Application Support/Audicle/cache/browser/camoufox`. Camoufox uses `XDG_CACHE_HOME`, so the download and the render service both run with `XDG_CACHE_HOME` set to `cache/browser`. |
+| Folder | `~/Library/Application Support/Audicle/cache/browser/camoufox`. Camoufox uses `XDG_CACHE_HOME`, so the render service runs with `XDG_CACHE_HOME` set to `cache/browser`, and the download runs with it set to `cache/browser-staging`. |
+| Settings | `prefetchedBrowser` contains `<build> <sha256>` of the fetched browser. The browser counts as done only when that value equals the current pin, so an app version with a new pin fetches the new build. `failedBrowser` contains the pin after a permanent failure. The automatic download skips that pin, and Download speech model and browser clears it and tries once more. |
 | Signature | The browser runs with the ad-hoc signature it has when downloaded. The app's signature and notarization do not cover it, and nothing re-signs it. |
 | Until it finishes | The render service starts without the browser. A render request fails, and the app falls back to its extraction cascade. |
+| Known behavior | macOS shows a small system panel for about 1 s on the first render after each browser download. Camoufox also downloads the uBlock Origin add-on (16 MB) into the cache on the first render attempt. |
+
+The render process is optional. If it cannot start, does not respond within 30 s, or exits repeatedly, the launcher restarts the stack once without it, and the app uses its extraction cascade. The launcher README describes the cases.
 
 ## Entitlements
 
@@ -231,18 +239,20 @@ The launcher, `build_ffmpeg.sh`, `build_app.sh`, `sign_and_package.sh`, and `smo
 
 | Result | Measured |
 |---|---|
-| Launcher | `swift build -c release` finished with 0 errors and 0 warnings. `swift test` ran 96 tests with 0 failures. |
+| Launcher | `swift build -c release` finished with 0 errors and 0 warnings, and `swift test` passed 101 tests, at commit 89d4f81. |
 | `build_ffmpeg.sh` | Built ffmpeg 9.1 and LAME 3.100 with clang in about 75 s. Neither nasm nor yasm was required. The license and feature checks passed. |
 | `build_app.sh` | Built `dist/Audicle.app` in about 60 to 75 s with downloads cached. The minimum-OS check reported 465 Mach-O files, none above macOS 15.0. |
-| `sign_and_package.sh` | With `SIGN_IDENTITY=-`, produced a valid ad-hoc signature and a DMG of about 734 MB in about 95 s. |
+| `sign_and_package.sh` | With `SIGN_IDENTITY=-`, produced a valid ad-hoc signature. The bundle is 2,378,172 KB on disk and the DMG is 835,817,275 bytes. |
 | `smoke_test.sh` | Passed with a reference WAV in about 30 to 45 s once the model was cached. The wrapper reported device `mlx`, and one `/generate` call returned 2.24 s of audio at 24000 Hz. The PerTh watermark detector scored 1.0 on that audio. The ffmpeg commands (MP3 encode, loudnorm, M4B with chapters and cover, upload decode) worked. |
+| Smoke test, bash | Passed 20 of 20 runs under the system bash 3.2.57, with the render process included. |
+| Render | With an empty browser cache, a render returned status `error` in 1.48 s. With the browser downloaded, 4 of 4 renders returned `ok` in 7.22 to 13.62 s from the bundle. |
 | Child exit check | The final smoke test check (every child exits within 10 s after its stdin pipe closes) passed in 30 of 30 runs under bash 3.2.57. Each child has an anonymous pipe, as the launcher provides. With a named FIFO and the same guard, all three children exited in only 93 of 100 standalone runs because macOS did not always report the end of file to a reader that was already waiting. A child whose parent was killed exited after about 1 s in 10 of 10 runs. |
 
 Still missing or unproven:
 
 | Gap | State |
 |---|---|
-| Render service | The launcher, bundling, signing, and smoke-test changes for the render service were written on Linux. They have not been built, signed, or run on a Mac. The Playwright `driver/node` signing rule and the dependency order above are the least certain parts. |
+| Render changes after 89d4f81 | The optional render process, the verified browser fetch (`render/fetch_browser.py`), and the `prefetchedBrowser` and `failedBrowser` settings were written on Linux. They have not been built or run on a Mac. |
 | MLX Whisper | Not installed. Verification uses faster-whisper on CPU, and only when enabled. |
 | Local LLM | None, by decision. Cleanup uses the LLM provider and the API key that are set in Settings. Five 4-bit models of 3B to 7B parameters were measured through `mlx-lm` 0.32.2, and none preserved the article text reliably. The closest, Qwen3-4B, ran at about 20 tokens per second and omitted 3 of 55 sentences from a 1,500-word article and 34 of 417 from a 12,000-word article. With `--prompt-cache-size 1`, the memory footprint of the server peaked between 6,244 and 7,755 MB. Apple's on-device model ran at about 60 tokens per second. Its 4,096-token context limit requires windows of 4,000 characters or fewer. It left 7 to 18 of 22 page furniture markers in the text, and its default guardrails rejected one article. |
 | Multilingual on MLX | `chatterbox-multilingual` generates slower than real time. A 60-chunk run on the M4 produced 0.684 s of audio per second, with 60 of 60 chunks succeeding and a peak of 4,886.6 MB of MLX memory. Turbo, the default, measured 2.81 s of audio per second. |
@@ -252,7 +262,7 @@ Still missing or unproven:
 | App window | The app window has not been launched by hand, so the look-for list in step 7 is untested. |
 | macOS 15 | Nothing was tested on macOS 15 itself. The minimum-OS check covers the Mach-O files only. |
 | Signing | There is no Developer ID signing or notarization. Only the ad-hoc path ran. |
-| First-run downloads | Neither the model nor the browser is bundled. The launcher's Download speech model and browser action, or the first wrapper start, downloads the MLX weights to the Hugging Face cache in the home folder. The same action downloads the browser to `cache/browser`. |
+| First-run downloads | Neither the model nor the browser is bundled. The launcher's Download speech model and browser action, or the first wrapper start, downloads the MLX weights to the Hugging Face cache in the home folder. The same action downloads the browser to `cache/browser` and verifies it against the pinned SHA-256. |
 | Source builds | `antlr4-python3-runtime`, `feedgen`, `spacy-pkuseg`, and the Perth git pin build from source. Their build backends are fetched without hashes. |
 | One environment | The three locks are installed one after the other, not resolved together. Spike 1 ran both test suites on a freshly resolved combined environment, not this exact install. `uv pip check` output is printed as information only. |
 | Python build | Spike 1 never ran 3.14.11 from python-build-standalone. The smoke test ran on that build. |

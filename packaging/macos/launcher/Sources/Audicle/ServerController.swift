@@ -183,11 +183,11 @@ final class ServerController {
                        giveUpMessage: "Another program is using port \(port), so Audicle stopped.")
             return false
         }
-        // Only the spec that found its port busy gets a new one; the render port never changes.
+        // Only the spec that found its port busy gets a new one.
         let updated = LaunchConfig(
             webPort: config.webPort,
             ttsPort: port == config.ttsPort ? fresh : config.ttsPort,
-            renderPort: config.renderPort, renderEnabled: config.renderEnabled,
+            renderPort: port == config.renderPort ? fresh : config.renderPort, renderEnabled: config.renderEnabled,
             exposed: config.exposed, baseURL: config.baseURL)
         launchConfig = updated
         specs = makeSpecs(updated)
@@ -379,8 +379,13 @@ final class ServerController {
         }
         NSLog("Audicle: %@ %@, so Audicle is restarting without it", spec.name, reason)
         renderDisabled = true
-        let exposed = isExposed
-        stop { [weak self] in self?.launch(exposed: exposed) }
+        // The new start is on loopback; the exposure check re-exposes it once the setting and password are confirmed.
+        // stop() bumps the generation, so a newer stop or restart that follows cancels this relaunch.
+        let expected = generation + 1
+        stop { [weak self] in
+            guard let self, self.generation == expected else { return }
+            self.launch(exposed: false)
+        }
     }
 
     private static func groupExists(_ gid: pid_t) -> Bool {
@@ -524,7 +529,14 @@ final class ServerController {
     private func restartStack(after name: String) {
         switch stackPolicy.recordExit(at: Date()) {
         case .giveUp:
-            giveUp("\(name) stopped three times within a minute, so Audicle stopped everything.")
+            let message = "\(name) stopped three times within a minute, so Audicle stopped everything."
+            if let spec = specs.first(where: { $0.name == name }), spec.optional {
+                // The exits were the optional process's; the others start with a clean count.
+                stackPolicy.reset()
+                specFailed(spec, reason: "stopped three times within a minute", giveUpMessage: message)
+            } else {
+                giveUp(message)
+            }
         case .restart(let delay):
             stop { [weak self] in
                 guard let self else { return }

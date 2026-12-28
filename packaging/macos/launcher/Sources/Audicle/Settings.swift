@@ -76,10 +76,12 @@ struct AppPaths: Equatable {
     var matplotlibCache: URL { cache.appendingPathComponent("matplotlib", isDirectory: true) }
     // XDG_CACHE_HOME for the render service and the browser download; Camoufox uses <this>/camoufox.
     var browserCache: URL { cache.appendingPathComponent("browser", isDirectory: true) }
+    // XDG_CACHE_HOME for the browser download only: it is fetched and verified here, then moved into browserCache.
+    var browserStaging: URL { cache.appendingPathComponent("browser-staging", isDirectory: true) }
 
     func logFile(for name: String) -> URL { logs.appendingPathComponent("\(name).log") }
 
-    var all: [URL] { [data, reference, prompts, corrections, logs, cache, numbaCache, matplotlibCache, browserCache] }
+    var all: [URL] { [data, reference, prompts, corrections, logs, cache, numbaCache, matplotlibCache, browserCache, browserStaging] }
 
     func createDirectories() {
         for dir in all {

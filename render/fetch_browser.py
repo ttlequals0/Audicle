@@ -1,6 +1,10 @@
 """Fetch a pinned Camoufox build and verify it against its SHA-256 digest.
 
-Usage: python fetch_browser.py <build> <sha256>, for example official/159.0-beta.43 7a9e...
+Usage: python fetch_browser.py <build> <sha256> [--install-to <cache home>], for example official/159.0-beta.43 7a9e...
+
+Without --install-to the browser is fetched and verified in place (the Docker build). With it, XDG_CACHE_HOME
+must point at a staging folder that nothing else reads: the script fetches and verifies there, then moves the
+staging camoufox folder into <cache home>/camoufox, so the live cache only ever receives a verified build.
 
 Stdout carries one JSON event per failure; camoufox prints its own progress text there too.
 Exit codes: 0 verified, 1 failed and worth retrying, 2 permanent (wrong build, digest mismatch, no digest).
@@ -8,6 +12,8 @@ Exit codes: 0 verified, 1 failed and worth retrying, 2 permanent (wrong build, d
 
 from __future__ import annotations
 
+import contextlib
+import errno
 import json
 import os
 import re
@@ -53,63 +59,129 @@ def run_fetch(build: str) -> None:
         sys.argv = saved
 
 
-def install_folder(executable: Path) -> Path:
-    """The nearest parent of the executable that holds version.json."""
-    for parent in executable.parents:
-        if (parent / "version.json").is_file():
-            return parent
-    raise FetchError(f"no version.json found above {executable}")
+def installed_folders(install_dir: Path) -> list[Path]:
+    """Every install folder under browsers/<repo>/<version>-<build>, found on disk."""
+    return sorted(path.parent for path in (install_dir / "browsers").glob("*/*/version.json"))
 
 
-def remove_install(folder: Path, browsers: Path) -> None:
-    folder = folder.resolve()
-    browsers = browsers.resolve()
-    if folder == browsers or not folder.is_relative_to(browsers):
-        raise FetchError(f"refusing to remove {folder}: it is outside {browsers}", permanent=True)
-    shutil.rmtree(folder)
+def remove_within(path: Path, root: Path) -> None:
+    path = path.resolve()
+    root = root.resolve()
+    if path == root or not path.is_relative_to(root):
+        raise FetchError(f"refusing to remove {path}: it is outside {root}", permanent=True)
+    shutil.rmtree(path)
 
 
-def verify(build: str, sha256: str) -> None:
-    from camoufox.pkgman import INSTALL_DIR, launch_path
+def clear_staging(staging: Path, live: Path) -> None:
+    if staging.name != "camoufox" or staging.resolve() == live.resolve() or live.resolve().is_relative_to(
+        staging.resolve()
+    ):
+        raise FetchError(f"refusing to clear {staging}: it is not a staging folder apart from {live}")
+    if staging.exists():
+        remove_within(staging, staging.parent)
 
-    try:
-        executable = Path(launch_path())
-    except Exception as exc:
-        raise FetchError(f"the browser is missing after the download: {exc}") from exc
-    if not (executable.is_file() and os.access(executable, os.X_OK)):
-        raise FetchError("the browser is missing after the download")
-    folder = install_folder(executable)
-    try:
-        info = json.loads((folder / "version.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
-        raise FetchError(f"version.json in {folder} is unreadable: {exc}") from exc
+
+def check_install(
+    install_dir: Path, build: str, sha256: str, remove_on_mismatch: bool
+) -> None:
+    """Verify the install that was just fetched; a mismatch is permanent."""
+    from camoufox.pkgman import launch_path
+
     version, number = split_build(build)
-    recorded = str(info.get("sha256") or "").lower()
-    if (info.get("version"), info.get("build")) != (version, number):
+    found = {}
+    for folder in installed_folders(install_dir):
+        try:
+            found[folder] = json.loads((folder / "version.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise FetchError(f"version.json in {folder} is unreadable: {exc}") from exc
+    if not found:
+        raise FetchError("camoufox installed no browser")
+    matching = [f for f, info in found.items() if (info.get("version"), info.get("build")) == (version, number)]
+    if matching:
+        folder = matching[0]
+        info = found[folder]
+        recorded = str(info.get("sha256") or "").lower()
+        if not recorded:
+            problem = "the installed browser records no SHA-256 digest"
+        elif recorded != sha256.lower():
+            problem = f"the installed browser digest {recorded} does not match the pinned {sha256.lower()}"
+        else:
+            problem = ""
+    elif len(found) == 1:
+        folder, info = next(iter(found.items()))
         problem = (
             f"the installed browser is {info.get('version')}-{info.get('build')}, not the pinned "
             f"{version}-{number}"
         )
-    elif not recorded:
-        problem = "the installed browser records no SHA-256 digest"
-    elif recorded != sha256.lower():
-        problem = f"the installed browser digest {recorded} does not match the pinned {sha256.lower()}"
     else:
+        raise FetchError("cannot tell which of several installs was just fetched")
+    if problem:
+        if remove_on_mismatch:
+            remove_within(folder, install_dir / "browsers")
+        raise FetchError(f"{problem}; the install was rejected", permanent=True)
+    try:
+        executable = Path(launch_path(folder))
+    except Exception as exc:
+        raise FetchError(f"the browser is missing after the download: {exc}") from exc
+    if not (executable.is_file() and os.access(executable, os.X_OK)):
+        raise FetchError("the browser is missing after the download")
+
+
+def promote(staging: Path, live: Path) -> None:
+    """Replace the live camoufox folder with the verified staging one; never copies."""
+    live.parent.mkdir(parents=True, exist_ok=True)
+    backup = live.with_name(live.name + ".old")
+    if backup.exists():
+        shutil.rmtree(backup)
+    had_live = live.exists()
+    try:
+        if had_live:
+            os.replace(live, backup)
+        os.replace(staging, live)
+    except OSError as exc:
+        if had_live and backup.exists() and not live.exists():
+            os.replace(backup, live)
+        if exc.errno == errno.EXDEV:
+            raise FetchError(f"staging and {live} are on different volumes, so the move was refused") from exc
+        raise FetchError(f"could not move the verified browser into {live}: {exc}") from exc
+    if had_live:
+        shutil.rmtree(backup, ignore_errors=True)
+
+
+def run(build: str, sha256: str, install_to: Path | None) -> None:
+    from camoufox.pkgman import INSTALL_DIR
+
+    install_dir = Path(INSTALL_DIR)
+    if install_to is None:
+        run_fetch(build)
+        check_install(install_dir, build, sha256, remove_on_mismatch=True)
         return
-    remove_install(folder, Path(INSTALL_DIR) / "browsers")
-    raise FetchError(f"{problem}; the install was removed", permanent=True)
+    live = install_to / "camoufox"
+    clear_staging(install_dir, live)
+    try:
+        run_fetch(build)
+        check_install(install_dir, build, sha256, remove_on_mismatch=False)
+        promote(install_dir, live)
+    except BaseException:
+        with contextlib.suppress(FetchError, OSError):
+            clear_staging(install_dir, live)
+        raise
 
 
 def main(argv: list[str]) -> int:
     try:
-        if len(argv) != 3:
-            raise FetchError("usage: fetch_browser.py <build> <sha256>", permanent=True)
-        build, sha256 = argv[1], argv[2]
+        args = argv[1:]
+        install_to = None
+        if len(args) == 4 and args[2] == "--install-to":
+            install_to = Path(args[3])
+            args = args[:2]
+        if len(args) != 2:
+            raise FetchError("usage: fetch_browser.py <build> <sha256> [--install-to <cache home>]", permanent=True)
+        build, sha256 = args
         if not SHA256_RE.match(sha256):
             raise FetchError("the pinned SHA-256 is not 64 hex characters", permanent=True)
         split_build(build)
-        run_fetch(build)
-        verify(build, sha256)
+        run(build, sha256, install_to)
     except FetchError as exc:
         emit_error(str(exc), exc.permanent)
         return EXIT_PERMANENT if exc.permanent else EXIT_RETRY

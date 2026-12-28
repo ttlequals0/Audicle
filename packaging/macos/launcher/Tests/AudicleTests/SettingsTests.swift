@@ -72,6 +72,7 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(paths.numbaCache.path, "/r/cache/numba")
         XCTAssertEqual(paths.matplotlibCache.path, "/r/cache/matplotlib")
         XCTAssertEqual(paths.browserCache.path, "/r/cache/browser")
+        XCTAssertEqual(paths.browserStaging.path, "/r/cache/browser-staging")
         XCTAssertEqual(paths.logFile(for: "web").path, "/r/logs/web.log")
     }
 
