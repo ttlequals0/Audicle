@@ -134,7 +134,7 @@ async def get_status(
     conn: Annotated[sqlite3.Connection, Depends(get_conn)],
 ) -> StatusResponse:
     password_set = auth.is_password_set(conn)
-    # Convenience mode (no password) reports authenticated=true, except to a untrusted Mac caller.
+    # Convenience mode (no password) reports authenticated=true, except to an untrusted Mac caller.
     authenticated = (
         not password_set and not mac_open_mode_untrusted(request, settings, password_set)
     ) or auth.session_is_current(conn, request.session.get(SESSION_KEY_USER))
