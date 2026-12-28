@@ -93,12 +93,12 @@ def test_bind_host_rejects_non_ip(monkeypatch: pytest.MonkeyPatch, value: str) -
         bind_host()
 
 
-def test_bind_port_defaults_to_8000(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("TTS_PORT", raising=False)
-    assert bind_port() == 8000
-    monkeypatch.setenv("TTS_PORT", "")
-    assert bind_port() == 8000
-    monkeypatch.setenv("TTS_PORT", "  ")
+@pytest.mark.parametrize("value", [None, "", "  "])
+def test_bind_port_defaults_to_8000(monkeypatch: pytest.MonkeyPatch, value: str | None) -> None:
+    if value is None:
+        monkeypatch.delenv("TTS_PORT", raising=False)
+    else:
+        monkeypatch.setenv("TTS_PORT", value)
     assert bind_port() == 8000
 
 

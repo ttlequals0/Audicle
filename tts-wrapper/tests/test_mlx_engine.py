@@ -26,6 +26,22 @@ from mlx_engine import MlxAdapter, MlxEngine, MlxMultilingualEngine, MlxUnavaila
 
 _MB = 1024 * 1024
 _SR = 24000
+_real_load_watermarker = mlx_engine.load_watermarker
+
+
+@pytest.fixture(autouse=True)
+def watermark_loads(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Fake the per-process watermarker for every test; records each load."""
+    loads: list[str] = []
+
+    def fake():
+        loads.append("load_watermarker")
+        return lambda audio, sr: audio * 0.5
+
+    monkeypatch.setattr(mlx_engine, "load_watermarker", fake)
+    _real_load_watermarker.cache_clear()
+    return loads
+
 
 
 # Signatures copied from mlx-audio 0.6.13 (mlx_audio/tts/models/chatterbox_turbo/
@@ -97,10 +113,6 @@ class FakeAdapter:
 
     def seed(self, seed: int) -> None:
         self.calls.append(("seed", seed))
-
-    def load_watermarker(self):
-        self.calls.append(("load_watermarker",))
-        return lambda audio, sr: audio * 0.5
 
     def empty_device_cache(self) -> None:
         self.calls.append(("empty_device_cache",))
@@ -376,23 +388,23 @@ async def test_empty_text_returns_short_silence_without_generating(ref_dir: Path
 
 
 @pytest.mark.asyncio
-async def test_watermark_applied_when_enabled(ref_dir: Path) -> None:
+async def test_watermark_applied_when_enabled(ref_dir: Path, watermark_loads: list[str]) -> None:
     _slot(ref_dir, 1)
-    engine, fake = _engine()
+    engine, _fake = _engine()
     engine.load()
     data = await engine.synthesize("Hello there.", _params())
-    assert "load_watermarker" in fake.names()
+    assert watermark_loads == ["load_watermarker"]
     assert _wav_samples(data)[0] == int(0.125 * 32767)  # fake watermarker halves the signal
 
 
 @pytest.mark.asyncio
-async def test_watermark_skipped_when_disabled(ref_dir: Path, monkeypatch) -> None:
+async def test_watermark_skipped_when_disabled(ref_dir: Path, monkeypatch, watermark_loads: list[str]) -> None:
     monkeypatch.setenv("TTS_MLX_WATERMARK", "false")
     _slot(ref_dir, 1)
-    engine, fake = _engine()
+    engine, _fake = _engine()
     engine.load()
     data = await engine.synthesize("Hello there.", _params())
-    assert "load_watermarker" not in fake.names()
+    assert watermark_loads == []
     assert _wav_samples(data)[0] == int(0.25 * 32767)
 
 
@@ -621,16 +633,28 @@ def test_watermarker_call_matches_perth(monkeypatch: pytest.MonkeyPatch) -> None
             return signal * 0.5
 
     monkeypatch.setitem(sys.modules, "perth", SimpleNamespace(PerthImplicitWatermarker=Perth))
-    apply = _real_adapter_with(None).load_watermarker()
+    apply = _real_load_watermarker()
     out = apply(np.ones(4, np.float32), 24000)
     assert seen == [(np.ndarray, 1, 24000)]
     assert out.tolist() == [0.5] * 4
 
 
+def test_watermarker_is_built_once_per_process(monkeypatch: pytest.MonkeyPatch) -> None:
+    built: list[int] = []
+
+    class Perth:
+        def __init__(self) -> None:
+            built.append(1)
+
+    monkeypatch.setitem(sys.modules, "perth", SimpleNamespace(PerthImplicitWatermarker=Perth))
+    assert _real_load_watermarker() is _real_load_watermarker()
+    assert built == [1]
+
+
 def test_missing_perth_implementation_names_the_setting(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setitem(sys.modules, "perth", SimpleNamespace(PerthImplicitWatermarker=None))
     with pytest.raises(MlxUnavailableError, match="TTS_MLX_WATERMARK"):
-        _real_adapter_with(None).load_watermarker()
+        _real_load_watermarker()
 
 
 # --- HTTP contract -----------------------------------------------------------

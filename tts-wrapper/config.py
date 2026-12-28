@@ -92,9 +92,7 @@ class Config:
     # Percent of device VRAM in use (after cleanup) that triggers a restart at a
     # chunk boundary. 0 disables.
     vram_limit_percent: int = 90
-    # MLX engine only (TTS_DEVICE=mlx): Hugging Face repo ids, so a pin can change
-    # without code, and whether to apply Resemble's PerTh watermark that the MLX
-    # ports skip.
+    # MLX only: HF repo ids, and whether to apply the PerTh watermark the MLX ports skip.
     mlx_turbo_repo: str = "mlx-community/chatterbox-turbo-8bit"
     mlx_multilingual_repo: str = "mlx-community/chatterbox-multilingual-v3"
     mlx_watermark: bool = True

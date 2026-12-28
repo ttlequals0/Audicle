@@ -1,20 +1,8 @@
-"""MLX engine: Chatterbox Turbo and Multilingual on Apple GPUs through mlx-audio.
-
-Selected with ``TTS_DEVICE=mlx``. It reuses :class:`ChatterboxEngine` for the
-single-flight lock, voice-slot handling, reference rollback, piece splitting and
-silence trimming, and replaces only the model calls. Every ``mlx`` and
-``mlx_audio`` call goes through :class:`MlxAdapter`, imported lazily when the
-engine loads, so no other device ever imports MLX and tests inject a fake.
-
-The call sequence follows ``spikes/macos/02-tts-benchmark/bench.py``
-(``MlxCandidate``): ``load_model(repo)``, ``prepare_conditionals`` once per
-reference, ``model.generate(text=..., **kwargs)`` per piece, ``mx.random.seed``.
-The MLX ports do not apply Resemble's PerTh watermark (upstream Turbo and
-Multilingual both do), so this engine does.
-"""
+"""MLX engine for Chatterbox Turbo and Multilingual (TTS_DEVICE=mlx); all mlx calls go through MlxAdapter, imported lazily."""
 
 from __future__ import annotations
 
+import functools
 import logging
 import sys
 import time
@@ -28,10 +16,10 @@ from chatterbox_engine import ChatterboxEngine, ChatterboxMultilingualEngine
 from config import Config
 from engine import GenerationParams, GPUOutOfMemoryError, max_gen_tokens, pcm16_wav_bytes
 from log_setup import capture_stdout
+from memory import _BYTES_PER_MB
 
 logger = logging.getLogger("tts.mlx")
 
-_BYTES_PER_MB = 1024 * 1024
 # Substrings (lowercase) of MLX out-of-memory RuntimeErrors. "[metal::malloc]" and
 # "[malloc] unable to allocate" are thrown by mlx/backend/metal/allocator.cpp; the
 # other two come from Metal's own command-buffer error text.
@@ -57,6 +45,24 @@ class MlxUnavailableError(RuntimeError):
 def _is_oom(exc: BaseException) -> bool:
     message = str(exc).lower()
     return any(marker in message for marker in _OOM_MARKERS)
+
+
+@functools.lru_cache(maxsize=1)
+def load_watermarker() -> Callable[[np.ndarray, int], np.ndarray]:
+    try:
+        import perth  # lazy: only the MLX engine needs it outside chatterbox
+    except ImportError as exc:
+        raise MlxUnavailableError(
+            "TTS_MLX_WATERMARK is on but resemble-perth is not installed; "
+            f"install it or set TTS_MLX_WATERMARK=false: {exc}"
+        ) from exc
+    if perth.PerthImplicitWatermarker is None:  # perth sets it to None when its model deps fail to import
+        raise MlxUnavailableError(
+            "TTS_MLX_WATERMARK is on but perth.PerthImplicitWatermarker is unavailable; "
+            "set TTS_MLX_WATERMARK=false or fix the resemble-perth install"
+        )
+    watermarker = perth.PerthImplicitWatermarker()
+    return lambda audio, sr: watermarker.apply_watermark(audio, sample_rate=sr)
 
 
 class MlxAdapter:
@@ -105,51 +111,40 @@ class MlxAdapter:
     def seed(self, seed: int) -> None:
         self._mx.random.seed(seed)
 
-    def load_watermarker(self) -> Callable[[np.ndarray, int], np.ndarray]:
-        try:
-            import perth  # lazy: only the MLX engine needs it outside chatterbox
-        except ImportError as exc:
-            raise MlxUnavailableError(
-                "TTS_MLX_WATERMARK is on but resemble-perth is not installed; "
-                f"install it or set TTS_MLX_WATERMARK=false: {exc}"
-            ) from exc
-        if perth.PerthImplicitWatermarker is None:  # perth sets it to None when its model deps fail to import
-            raise MlxUnavailableError(
-                "TTS_MLX_WATERMARK is on but perth.PerthImplicitWatermarker is unavailable; "
-                "set TTS_MLX_WATERMARK=false or fix the resemble-perth install"
-            )
-        watermarker = perth.PerthImplicitWatermarker()
-        return lambda audio, sr: watermarker.apply_watermark(audio, sample_rate=sr)
-
     def _fn(self, name: str) -> Callable[[], Any] | None:
         return getattr(self._mx, name, None) or getattr(getattr(self._mx, "metal", None), name, None)
 
+    @functools.cached_property
+    def _clear_cache(self) -> Callable[[], Any] | None:
+        return self._fn("clear_cache")
+
+    @functools.cached_property
+    def _counters(self) -> tuple[tuple[str, Callable[[], Any]], ...]:
+        names = (
+            ("vram_allocated_mb", "get_active_memory"),
+            ("vram_reserved_mb", "get_cache_memory"),
+            ("vram_peak_mb", "get_peak_memory"),
+        )
+        return tuple((key, fn) for key, name in names if (fn := self._fn(name)) is not None)
+
+    @functools.cached_property
+    def _total_mb(self) -> int | None:
+        info_fn = self._fn("device_info")
+        budget = info_fn().get("max_recommended_working_set_size") if info_fn is not None else None
+        return int(budget) // _BYTES_PER_MB if budget else None
+
     def empty_device_cache(self) -> None:
-        clear = self._fn("clear_cache")
-        if clear is not None:
-            clear()
+        if self._clear_cache is not None:
+            self._clear_cache()
 
     def device_memory_stats(self) -> dict[str, int]:
         """Same keys the MPS path reports; see ``memory.vram_stats``."""
 
-        stats: dict[str, int] = {}
-        for key, name in (
-            ("vram_allocated_mb", "get_active_memory"),
-            ("vram_reserved_mb", "get_cache_memory"),
-            ("vram_peak_mb", "get_peak_memory"),
-        ):
-            fn = self._fn(name)
-            if fn is not None:
-                stats[key] = int(fn()) // _BYTES_PER_MB
+        stats = {key: int(fn()) // _BYTES_PER_MB for key, fn in self._counters}
         if "vram_allocated_mb" in stats:
             stats["vram_used_mb"] = stats["vram_allocated_mb"]
-        info_fn = getattr(self._mx, "device_info", None) or getattr(
-            getattr(self._mx, "metal", None), "device_info", None
-        )
-        if info_fn is not None:
-            budget = info_fn().get("max_recommended_working_set_size")
-            if budget:
-                stats["vram_total_mb"] = int(budget) // _BYTES_PER_MB
+        if self._total_mb is not None:
+            stats["vram_total_mb"] = self._total_mb
         return stats
 
 
@@ -158,6 +153,7 @@ class MlxEngine(ChatterboxEngine):
 
     name = "chatterbox"
     languages: tuple[str, ...] = ("en",)
+    _ignored_params_note = "MLX Turbo ignores cfg_weight (not exposed by the wrapper)"
 
     def __init__(
         self, config: Config, adapter_factory: Callable[[], MlxAdapter] = MlxAdapter
@@ -177,12 +173,6 @@ class MlxEngine(ChatterboxEngine):
     def _repo(self) -> str:
         return self.config.mlx_turbo_repo
 
-    def _log_ignored_params(self) -> None:
-        logger.debug(
-            "MLX Turbo ignores cfg_weight (not exposed by the wrapper)",
-            extra={"event": "tts_mlx_ignored_params"},
-        )
-
     def load(self) -> None:
         self._adapter = self._adapter_factory()
         repo = self._repo()
@@ -196,8 +186,8 @@ class MlxEngine(ChatterboxEngine):
         rate = self._adapter.model_sample_rate(self._model)
         if rate:
             self.sample_rate = rate
-        self._watermark = self._adapter.load_watermarker() if self.config.mlx_watermark else None
-        self._log_ignored_params()
+        self._watermark = load_watermarker() if self.config.mlx_watermark else None
+        logger.debug(self._ignored_params_note, extra={"event": "tts_mlx_ignored_params"})
         self.model_loaded = True
         logger.info(
             "TTS model loaded",
@@ -263,15 +253,12 @@ class MlxMultilingualEngine(MlxEngine):
 
     name = "chatterbox-multilingual"
     languages = ChatterboxMultilingualEngine.languages
+    _ignored_params_note = (
+        "MLX Multilingual has no top_k and keeps the library's 1000-token cap, as the torch path does"
+    )
 
     def _repo(self) -> str:
         return self.config.mlx_multilingual_repo
-
-    def _log_ignored_params(self) -> None:
-        logger.debug(
-            "MLX Multilingual has no top_k and keeps the library's 1000-token cap, as the torch path does",
-            extra={"event": "tts_mlx_ignored_params"},
-        )
 
     def _encode_reference(self, ref_path: Path) -> None:
         assert self._adapter is not None
