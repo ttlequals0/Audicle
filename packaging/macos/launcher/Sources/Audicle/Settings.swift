@@ -1,0 +1,97 @@
+import Foundation
+
+// User choices, kept in UserDefaults. The store takes the defaults object so tests can use a private suite.
+struct SettingsStore {
+    let defaults: UserDefaults
+
+    static let standard = SettingsStore(defaults: .standard)
+
+    static let defaultPort = 8000
+
+    var port: Int {
+        let p = defaults.integer(forKey: "port")
+        return (1...65535).contains(p) ? p : Self.defaultPort
+    }
+
+    // Off unless the user turned it on: by default only this Mac can reach the app.
+    var allowNetwork: Bool {
+        get { defaults.object(forKey: "allowNetwork") as? Bool ?? false }
+        nonmutating set { defaults.set(newValue, forKey: "allowNetwork") }
+    }
+
+    // On unless the user turned it off: a sleeping Mac answers every remote feed request with an error.
+    var keepAwakeForCulvert: Bool {
+        get { defaults.object(forKey: "keepAwakeForCulvert") as? Bool ?? true }
+        nonmutating set { defaults.set(newValue, forKey: "keepAwakeForCulvert") }
+    }
+
+    // On unless the user turned it off: a sleeping Mac stalls an episode that is being narrated.
+    var keepAwakeForJobs: Bool {
+        get { defaults.object(forKey: "keepAwakeForJobs") as? Bool ?? true }
+        nonmutating set { defaults.set(newValue, forKey: "keepAwakeForJobs") }
+    }
+
+    var didPrefetchModel: Bool {
+        get { defaults.bool(forKey: "didPrefetchModel") }
+        nonmutating set { defaults.set(newValue, forKey: "didPrefetchModel") }
+    }
+
+    var lastNotifiedUpdateVersion: String? {
+        get { defaults.string(forKey: "lastNotifiedUpdateVersion") }
+        nonmutating set { defaults.set(newValue, forKey: "lastNotifiedUpdateVersion") }
+    }
+
+    var lastNetworkAddress: String? {
+        get { defaults.string(forKey: "lastNetworkAddress") }
+        nonmutating set { defaults.set(newValue, forKey: "lastNetworkAddress") }
+    }
+}
+
+// Where the launcher keeps user data and logs. Built from one root so tests can point it at a temp folder.
+struct AppPaths: Equatable {
+    let root: URL
+
+    static let standard = AppPaths(root: FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent("Library/Application Support/Audicle", isDirectory: true))
+
+    var data: URL { root.appendingPathComponent("data", isDirectory: true) }
+    var reference: URL { root.appendingPathComponent("reference", isDirectory: true) }
+    var prompts: URL { root.appendingPathComponent("prompts", isDirectory: true) }
+    var corrections: URL { root.appendingPathComponent("corrections", isDirectory: true) }
+    var logs: URL { root.appendingPathComponent("logs", isDirectory: true) }
+
+    func logFile(for name: String) -> URL { logs.appendingPathComponent("\(name).log") }
+
+    var all: [URL] { [data, reference, prompts, corrections, logs] }
+
+    func createDirectories() {
+        for dir in all {
+            try? FileManager.default.createDirectory(
+                at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        }
+    }
+}
+
+// The bundled runtime, relative to Contents/Resources. build_app.sh must produce this layout.
+struct BundleLayout: Equatable {
+    let resources: URL
+
+    static let standard = BundleLayout(resources: Bundle.main.resourceURL ?? Bundle.main.bundleURL)
+
+    var python: URL { resources.appendingPathComponent("python/bin/python3") }
+    var backendDir: URL { resources.appendingPathComponent("app/backend", isDirectory: true) }
+    var ttsDir: URL { resources.appendingPathComponent("app/tts-wrapper", isDirectory: true) }
+    var serverEnv: URL { resources.appendingPathComponent("server.env") }
+    var bin: URL { resources.appendingPathComponent("bin", isDirectory: true) }
+    var lib: URL { resources.appendingPathComponent("lib", isDirectory: true) }
+}
+
+// What the UI and the local API calls need to know about the running server.
+struct Endpoints {
+    let port: Int
+
+    var localBase: String { "http://localhost:\(port)" }
+    var uiURL: URL { URL(string: "\(localBase)/")! }
+    var apiBase: String { "http://127.0.0.1:\(port)" }
+    var healthURL: URL { URL(string: "\(apiBase)/health/live")! }
+}
