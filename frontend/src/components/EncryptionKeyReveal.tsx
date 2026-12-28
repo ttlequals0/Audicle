@@ -1,4 +1,4 @@
-import { useContext, useEffect } from "react";
+import { useContext, useEffect, useRef } from "react";
 import { SECRET_ENCRYPTION_DOCS_URL } from "../lib/docs";
 import { useAcknowledgeKey, useEncryptionKey } from "../lib/encryptionKey";
 import type { SecretEncryption } from "../lib/api";
@@ -21,6 +21,16 @@ export default function EncryptionKeyReveal({
   const { key, error, loading, load, hide } = useEncryptionKey();
   const ack = useAcknowledgeKey();
   const sectionVisible = useContext(SectionVisibleContext);
+  const fieldRef = useRef<HTMLDivElement>(null);
+  const showRef = useRef<HTMLButtonElement>(null);
+  // Set by the buttons only, so a key cleared by collapse, search or a hidden tab never takes focus.
+  const focusNext = useRef<"field" | "show" | null>(null);
+  useEffect(() => {
+    if (focusNext.current === "field" && key) fieldRef.current?.focus();
+    else if (focusNext.current === "show" && !key) showRef.current?.focus();
+    else return;
+    focusNext.current = null;
+  }, [key]);
   useEffect(() => {
     if (!sectionVisible) hide();
   }, [sectionVisible, hide]);
@@ -49,21 +59,41 @@ export default function EncryptionKeyReveal({
       )}
       {key ? (
         <>
-          <EncryptionKeyDisplay keyText={key} />
-          {!encryption.key_acknowledged && (
+          <EncryptionKeyDisplay keyText={key} fieldRef={fieldRef} />
+          {ack.isSuccess ? (
+            <p role="status" className="text-sm text-accent">
+              Key confirmed.
+            </p>
+          ) : !encryption.key_acknowledged && (
             <SavedKeyTick
-              checked={ack.isPending || ack.isSuccess}
+              checked={ack.isPending}
               disabled={ack.isPending}
               onChange={(checked) => checked && ack.mutate()}
               error={ack.error}
             />
           )}
-          <button type="button" className="btn-ghost" onClick={hide}>
+          <button
+            type="button"
+            className="btn-ghost"
+            onClick={() => {
+              focusNext.current = "show";
+              hide();
+            }}
+          >
             Hide encryption key
           </button>
         </>
       ) : (
-        <button type="button" className="btn-ghost" disabled={loading} onClick={load}>
+        <button
+          ref={showRef}
+          type="button"
+          className="btn-ghost"
+          disabled={loading}
+          onClick={() => {
+            focusNext.current = "field";
+            load();
+          }}
+        >
           {loading ? "Loading..." : "Show encryption key"}
         </button>
       )}

@@ -452,6 +452,25 @@ describe("SettingsRoute secret encryption", () => {
       return user;
     }
 
+    it("requests the key once per Show", async () => {
+      await showKey();
+      expect(apiMock.mock.calls.filter((c) => c[0] === "/api/v1/setup/encryption-key")).toHaveLength(1);
+    });
+
+    it("moves focus to the key after Show and back to Show after Hide", async () => {
+      const user = await showKey();
+      expect(screen.getByRole("textbox", { name: "Encryption key" })).toHaveFocus();
+      await user.click(screen.getByRole("button", { name: "Hide encryption key" }));
+      expect(screen.getByRole("button", { name: "Show encryption key" })).toHaveFocus();
+    });
+
+    it("does not take focus when the key is cleared by collapsing the section", async () => {
+      const user = await showKey();
+      await user.click(screen.getByRole("button", { name: /^Admin access/ }));
+      expect(screen.getByRole("button", { name: /^Admin access/ })).toHaveFocus();
+      expect(screen.queryByRole("button", { name: "Show encryption key" })).not.toBeInTheDocument();
+    });
+
     it("clears a shown key when the Admin access section is collapsed", async () => {
       const user = await showKey();
       await user.click(screen.getByRole("button", { name: /^Admin access/ }));
@@ -621,6 +640,21 @@ describe("SettingsRoute secret encryption", () => {
         await waitFor(() => expect(screen.queryByText(/You have not confirmed that you saved this key/)).not.toBeInTheDocument());
         expect(screen.queryByText("You have not confirmed that you saved the encryption key.")).not.toBeInTheDocument();
         expect(screen.queryByRole("checkbox", { name: "I saved this key" })).not.toBeInTheDocument();
+      });
+
+      it("confirms with a status in place of the tick and keeps the key shown", async () => {
+        withKey({});
+        stateAfterAck();
+        await openAdminAccess();
+        const user = userEvent.setup();
+        await user.click(await screen.findByRole("button", { name: "Show encryption key" }));
+        await user.click(await screen.findByRole("checkbox", { name: "I saved this key" }));
+        expect(await screen.findByText("Key confirmed.")).toHaveAttribute("role", "status");
+        expect(screen.queryByRole("checkbox", { name: "I saved this key" })).not.toBeInTheDocument();
+        expect(screen.getByText(SECRET)).toBeInTheDocument();
+        await user.click(screen.getByRole("button", { name: "Hide encryption key" }));
+        await user.click(screen.getByRole("button", { name: "Show encryption key" }));
+        expect(await screen.findByText("Key confirmed.")).toBeInTheDocument();
       });
 
       it("shows no tick once the key is confirmed", async () => {

@@ -1,3 +1,4 @@
+import { Fragment, StrictMode } from "react";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -41,17 +42,20 @@ function setState(over: Record<string, unknown>) {
   state = { complete: false, password_set: false, token_required: false, is_mac_app: false, crypto_ready: true, key_source: "generated", key_acknowledged: true, steps: allUndone, ...over };
 }
 
-function renderSetup() {
+function renderSetup(strict = false) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const Mode = strict ? StrictMode : Fragment;
   render(
-    <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={["/setup"]}>
-        <Routes>
-          <Route path="/" element={<h1>Home</h1>} />
-          <Route path="/setup" element={<Setup />} />
-        </Routes>
-      </MemoryRouter>
-    </QueryClientProvider>
+    <Mode>
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={["/setup"]}>
+          <Routes>
+            <Route path="/" element={<h1>Home</h1>} />
+            <Route path="/setup" element={<Setup />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>
+    </Mode>
   );
 }
 
@@ -422,6 +426,20 @@ describe("Setup", () => {
       await screen.findByRole("heading", { name: "All set" });
       expect(screen.queryByRole("heading", { name: "Save your encryption key" })).not.toBeInTheDocument();
       expect(callsTo("/api/v1/setup/encryption-key")).toHaveLength(0);
+    });
+
+    it("requests the key once when the step mounts", async () => {
+      setState(keyReady);
+      renderSetup();
+      await screen.findByRole("textbox", { name: "Encryption key" });
+      expect(callsTo("/api/v1/setup/encryption-key")).toHaveLength(1);
+    });
+
+    it("requests the key once when the step mounts in development StrictMode", async () => {
+      setState(keyReady);
+      renderSetup(true);
+      await screen.findByRole("textbox", { name: "Encryption key" });
+      expect(callsTo("/api/v1/setup/encryption-key")).toHaveLength(1);
     });
 
     it("shows the key and keeps Continue disabled until the tick is set", async () => {

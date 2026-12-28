@@ -1,13 +1,15 @@
+import type { Ref } from "react";
 import { useCopy } from "../lib/useCopy";
 import StatusMessage from "./StatusMessage";
 
 // The key in a read-only monospace box that wraps on a narrow screen, with a copy button.
-export default function EncryptionKeyDisplay({ keyText }: { keyText: string }) {
+export default function EncryptionKeyDisplay({ keyText, fieldRef }: { keyText: string; fieldRef?: Ref<HTMLDivElement> }) {
   const { copied, failed, copy } = useCopy();
   return (
     <div className="space-y-1">
       <div className="flex flex-col sm:flex-row sm:items-center gap-2">
         <div
+          ref={fieldRef}
           role="textbox"
           aria-readonly="true"
           aria-label="Encryption key"

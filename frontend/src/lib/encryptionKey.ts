@@ -1,4 +1,4 @@
-import { useCallback } from "react";
+import { useCallback, useRef } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "./api";
 import { errorMessage, SETTINGS_KEY } from "./feeds";
@@ -9,8 +9,15 @@ export const NO_PASSWORD_KEY_MESSAGE = "Set the admin password before viewing th
 // A mutation, not a query: its data stays in the observer, and gcTime 0 drops it from the cache once it settles.
 // reset() detaches the observer, so a response that lands after Hide is not shown.
 export function useEncryptionKey() {
+  // One request at a time: development StrictMode runs a mount effect twice, and each run calls mutate.
+  const inflight = useRef<Promise<{ key: string }> | null>(null);
   const m = useMutation({
-    mutationFn: () => api<{ key: string }>("/api/v1/setup/encryption-key"),
+    mutationFn: () => {
+      inflight.current ??= api<{ key: string }>("/api/v1/setup/encryption-key").finally(() => {
+        inflight.current = null;
+      });
+      return inflight.current;
+    },
     gcTime: 0,
   });
   const { mutate, reset } = m;
