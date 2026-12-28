@@ -13,6 +13,7 @@ import { useHealthLive } from "../lib/useHealthLive";
 import { useUnsavedChanges } from "../lib/useUnsavedChanges";
 import CollapsibleSection from "../components/CollapsibleSection";
 import CulvertSettings from "../components/CulvertSettings";
+import EncryptionKeyReveal from "../components/EncryptionKeyReveal";
 import EncryptionNotice from "../components/EncryptionNotice";
 import FeedRulesWidget from "../components/FeedRulesSettings";
 import FeedsWidget from "../components/FeedsSettings";
@@ -478,7 +479,7 @@ const WIDGET_SEARCH_TERMS: Record<string, string[]> = {
   Feeds: ["title", "description", "author", "email", "language", "category", "artwork", "explicit", "retention days", "FEED_TITLE", "FEED_AUTH_ENABLED", "FEED_AUTH_KEY", "RETENTION_DAYS", "authenticated feed", "access key", "feed URL", "regenerate key", "recreate", "delete feed", "default feed", "inherit"],
   "Feed rules": ["host", "domain", "website", "assign", "route", "source"],
   "Pronunciation corrections": ["word", "spoken", "override", "spell", "case sensitive", "lexicon", "export"],
-  "Admin access": ["current password", "new password", "change password", "remove password"],
+  "Admin access": ["current password", "new password", "change password", "remove password", "encryption key", "show encryption key", "master passphrase"],
 };
 
 // Runs once at import. An entry that matches neither a GROUPS key nor a widget
@@ -925,7 +926,10 @@ export default function SettingsRoute() {
     Feeds: <FeedsWidget />,
     "Feed rules": <FeedRulesWidget />,
     "Admin access": authStatus ? (
-      <SecuritySection passwordSet={authStatus.password_set} onChanged={refreshAuth} />
+      <>
+        <SecuritySection passwordSet={authStatus.password_set} onChanged={refreshAuth} />
+        <EncryptionKeyReveal passwordSet={authStatus.password_set} />
+      </>
     ) : null,
     "Sidecar settings": <SidecarSettingsWidget />,
     Culvert: <CulvertSettings />,

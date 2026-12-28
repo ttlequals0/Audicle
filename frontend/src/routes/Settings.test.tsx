@@ -399,6 +399,85 @@ describe("SettingsRoute secret encryption", () => {
     expect(screen.queryByText(/plain text|cannot be read|cannot be stored/)).not.toBeInTheDocument();
   });
 
+  describe("encryption key reveal", () => {
+    const SECRET = "k3y-c2V0dGluZ3MtdGVzdC1rZXktdmFsdWUtMDEyMzQ1Njc4OWFi";
+    const crypto = { ...healthy, key_source: "generated" };
+
+    function withKey(setup: Record<string, unknown>, passwordSet = true) {
+      renderSystem()(crypto);
+      const base = apiMock.getMockImplementation()!;
+      apiMock.mockImplementation((path: string, options?: RequestInit) => {
+        if (path === "/api/v1/auth/status") return Promise.resolve({ password_set: passwordSet, authenticated: true });
+        if (path === "/api/v1/setup/state") return Promise.resolve({ key_source: "generated", key_acknowledged: false, is_mac_app: false, ...setup });
+        if (path === "/api/v1/setup/encryption-key") return Promise.resolve({ key: SECRET });
+        return base(path, options);
+      });
+    }
+
+    async function openAdminAccess() {
+      renderWithAuth("system");
+      await userEvent.setup().click(await screen.findByRole("button", { name: /^Admin access/ }));
+    }
+
+    it("shows the reminder and reveals and hides the key, which also copies", async () => {
+      withKey({});
+      await openAdminAccess();
+      expect(await screen.findByText(/You have not confirmed that you saved this key/)).toBeInTheDocument();
+      expect(screen.getByText(".encryption_key")).toBeInTheDocument();
+      expect(screen.queryByText(SECRET)).not.toBeInTheDocument();
+      const user = userEvent.setup();
+      const writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+      await user.click(screen.getByRole("button", { name: "Show encryption key" }));
+      expect(await screen.findByText(SECRET)).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Copy key" }));
+      expect(writeText).toHaveBeenCalledWith(SECRET);
+      await user.click(screen.getByRole("button", { name: "Hide encryption key" }));
+      expect(screen.queryByText(SECRET)).not.toBeInTheDocument();
+      expect(document.body.textContent).not.toContain(SECRET);
+      expect(screen.queryByText(/plain text|cannot be read|cannot be stored/)).not.toBeInTheDocument();
+    });
+
+    it("drops the reminder once the key is acknowledged but still offers the key", async () => {
+      withKey({ key_acknowledged: true });
+      await openAdminAccess();
+      expect(await screen.findByRole("button", { name: "Show encryption key" })).toBeInTheDocument();
+      expect(screen.queryByText(/You have not confirmed/)).not.toBeInTheDocument();
+    });
+
+    it("uses the Mac wording in the Mac app", async () => {
+      withKey({ is_mac_app: true });
+      await openAdminAccess();
+      await screen.findByRole("button", { name: "Show encryption key" });
+      expect(screen.queryByText(".encryption_key")).not.toBeInTheDocument();
+    });
+
+    it("is absent for an environment passphrase", async () => {
+      withKey({ key_source: "env" });
+      await openAdminAccess();
+      await screen.findByLabelText(/current password/i);
+      expect(screen.queryByRole("button", { name: "Show encryption key" })).not.toBeInTheDocument();
+    });
+
+    it("asks nothing and shows nothing while no password is set", async () => {
+      withKey({}, false);
+      await openAdminAccess();
+      await screen.findByLabelText(/^Password \(minimum/);
+      expect(screen.queryByRole("button", { name: "Show encryption key" })).not.toBeInTheDocument();
+      expect(apiMock.mock.calls.some((c) => c[0] === "/api/v1/setup/state")).toBe(false);
+    });
+
+    it("shows the server's refusal", async () => {
+      withKey({});
+      const base = apiMock.getMockImplementation()!;
+      apiMock.mockImplementation((path: string, options?: RequestInit) =>
+        path === "/api/v1/setup/encryption-key" ? Promise.reject(apiError(401, "login required")) : base(path, options)
+      );
+      await openAdminAccess();
+      await userEvent.setup().click(await screen.findByRole("button", { name: "Show encryption key" }));
+      expect(await screen.findByText("login required")).toBeInTheDocument();
+    });
+  });
+
   it("shows the server's message when saving an API key is refused", async () => {
     const user = userEvent.setup();
     const message = "Secret encryption must be set up before API keys can be saved. Set AUDICLE_MASTER_PASSPHRASE and restart.";
