@@ -103,7 +103,8 @@ def render(
     }
     fg.title(title)
     fg.description(settings.FEED_DESCRIPTION.strip() or "Articles read aloud by Audicle.")
-    if author:
+    # feedgen rejects an author without a name.
+    if "name" in author:
         fg.author(author)
     fg.language(settings.FEED_LANGUAGE)
     # Order matters: feedgen's channel ``<link>`` is bound to the LAST link()
@@ -138,8 +139,9 @@ def render(
     fg.lastBuildDate(last_build)
     if settings.FEED_AUTHOR:
         fg.podcast.itunes_author(settings.FEED_AUTHOR)
-    if author:
-        fg.podcast.itunes_owner(name=author.get("name"), email=author.get("email"))
+    # itunes:owner is valid only with both a name and an email.
+    if len(author) == 2:
+        fg.podcast.itunes_owner(name=author["name"], email=author["email"])
     fg.podcast.itunes_category(settings.FEED_CATEGORY)
     fg.podcast.itunes_explicit("yes" if settings.FEED_EXPLICIT else "no")
     fg.podcast.itunes_summary(settings.FEED_DESCRIPTION)
