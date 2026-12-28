@@ -1,37 +1,37 @@
 # Installation
 
-You need Docker with Compose. The app boots unconfigured and a fresh install needs no `.env`: Compose pulls the `latest` images. The first visit opens a setup page for the admin password, LLM provider, reference voice, and feed details (see First start).
+You need Docker with Compose. The app boots unconfigured and a fresh install requires no `.env`: Compose pulls the `latest` images. The first visit opens a setup page for the admin password, LLM provider, reference voice, and feed details (see First start).
 
 ```bash
 git clone https://github.com/ttlequals0/Audicle && cd Audicle
 docker compose up -d
 ```
 
-To control upgrades, copy `.env.example` to `.env` and set `BUILD_VERSION` to the release tag you want to run. A pinned tag never changes under you; `latest` moves with every release. On a host without a GPU, use `-f docker-compose.yml -f docker-compose.cpu.yml` for the CPU wrapper (`latest-cpu` by default).
+To control upgrades, copy `.env.example` to `.env` and set `BUILD_VERSION` to the release tag you want to run. A pinned tag never changes; `latest` follows every release. On a host without a GPU, use `-f docker-compose.yml -f docker-compose.cpu.yml` for the CPU wrapper (`latest-cpu` by default).
 
 ## First start
 
 Open the web UI. On a fresh install, you are sent to the setup page (`/setup`) with five steps, plus a sixth that appears when Audicle generated the encryption key:
 
-1. Admin password. You are signed in when it is saved. "Continue without a password" keeps open mode, where anyone who can reach the app can change its settings. It is not offered when a setup token is required.
+1. Admin password. You are signed in once it is saved. "Continue without a password" retains open mode, where anyone who can reach the app can change its settings. It is not offered when a setup token is required.
 2. AI provider. Select a provider, enter the key or base URL, choose a model, and test the connection.
-3. Voice. Upload a reference clip into slot 1, or skip if your speech backend needs none.
+3. Voice. Upload a reference clip into slot 1, or skip if your speech backend requires none.
 4. Feed. Set the title, author, and optional artwork URL of the default feed.
-5. Feed access. Choose the Culvert relay, your own address, or local network only. The Culvert choice displays the privacy notice first and turns Culvert on only when you select Turn on Culvert and continue. It requires secret encryption, whose key a fresh install generates at first start; see [Culvert](culvert.md) and [Secret encryption](secret-encryption.md).
+5. Feed access. Choose the Culvert relay, your own address, or local network only. The Culvert choice displays the privacy notice first and enables Culvert only when you select Turn on Culvert and continue. It requires secret encryption, whose key a fresh install generates at first start; see [Culvert](culvert.md) and [Secret encryption](secret-encryption.md).
 6. Save your encryption key. Copy the key shown, store it outside the data folder, and select I saved this key and then Continue, or select Skip for now and confirm it later in Settings. Audicle uses it to encrypt the API keys, cookie jars, and Culvert address it saves. A copy is kept in the data folder as `.encryption_key`. If you lose the key, you must re-enter the saved secrets. Setting `AUDICLE_MASTER_PASSPHRASE` instead skips this step; see [Secret encryption](secret-encryption.md).
 
 See [Web interface](web-interface.md#setup) for what each screen does and [Secret encryption](secret-encryption.md#viewing-the-generated-key) for the key.
 
-On the AI provider, Voice, Feed, and Feed access steps, an unfinished step displays Do this later in Settings, and a finished step displays Continue. Progress comes from the server, so a reload resumes at the first step still open. The last screen shows the feed URL with Copy and QR, and Open Audicle ends setup.
+On the AI provider, Voice, Feed, and Feed access steps, an unfinished step displays Do this later in Settings, and a finished step displays Continue. Progress comes from the server, so a reload resumes at the first step still open. The last screen displays the feed URL with Copy and QR, and Open Audicle ends setup.
 
 An install that already has a password, or that is already configured, is not sent to the setup page. Until setup is complete, Settings displays a Finish setup link and a Skip setup button. Skip setup marks setup complete, so the link does not return after a reload.
 
 When no admin password exists, every admin route is open (convenience mode). Setting the first password is guarded by a setup token.
 
-- No token is required when you open the UI from the same machine or from a private network address (10.x, 172.16-31.x, 192.168.x, link-local, and the IPv6 equivalents). The request must not have come through a reverse proxy.
-- A token is required through a reverse proxy (any `X-Forwarded-*`, `Forwarded`, `X-Real-IP` or `Via` header), from any other address, and from everyone when `AUDICLE_SETUP_TOKEN_REQUIRED=true`.
-- Audicle generates the token on first start and prints it once in the app log (`docker compose logs app`) at WARNING. It is stored in the database and deleted when the password is set. It is never returned by the API.
-- To choose your own token, set `AUDICLE_SETUP_TOKEN`. It takes precedence over the generated one. Remove it after setup.
+- No token is required when you open the UI from the same machine or from a private network address (10.x, 172.16-31.x, 192.168.x, link-local, and the IPv6 equivalents). The request must not have come via a reverse proxy.
+- A token is required via a reverse proxy (any `X-Forwarded-*`, `Forwarded`, `X-Real-IP` or `Via` header), from any other address, and from everyone when `AUDICLE_SETUP_TOKEN_REQUIRED=true`.
+- Audicle generates the token on first start and prints it once in the app log (`docker compose logs app`) at WARNING. It is stored in the database and deleted once the password is set. It is never returned by the API.
+- To choose your own token, set `AUDICLE_SETUP_TOKEN`. It takes precedence over the generated token. Remove it after setup.
 - The token authorizes only setting the first password. Send it in the `X-Audicle-Setup-Token` header; the setup page displays a token field when one is needed and sends it for you. A missing or incorrect token returns 403 with "Setup token is missing or incorrect.", and repeated failures lock the request out with 423.
 
 In the Mac app (`AUDICLE_MAC_APP=true`), open mode applies to this Mac only. A request from any other address receives `403` until you set a password in the app window, and no setup token changes that.
@@ -80,7 +80,7 @@ If you set `FORWARDED_ALLOW_IPS` for uvicorn, list IPv4 proxies in mapped form t
 
 ## File permissions
 
-The app and TTS wrapper run as uid 1000. The renderer starts with limited privileges to configure its firewall, then drops to uid 1000. If you bind-mount host directories (or set `user:` in compose), make them writable by uid 1000. The app writes the database and media there and seeds the default prompt and corrections:
+The app and TTS wrapper run as uid 1000. The renderer starts with limited privileges to configure its firewall, then drops to uid 1000. If you bind-mount host directories (or set `user:` in compose), make them writable by uid 1000. The app writes the database and media there and seeds the default prompt and corrections. Run this command to set the ownership:
 
 ```bash
 chown -R 1000:1000 ./data ./backend/app/prompts ./backend/app/corrections ./backend/app/reference
@@ -90,7 +90,7 @@ When upgrading from a TTS image that ran as root, stop the stack and run `sudo c
 
 ## First-run model download
 
-The first run downloads about 2 GB of model weights. They persist on the `./data` volume under `hf_cache/` and `tts_home/` (the wrapper sets `HF_HOME`/`TTS_HOME` there), so restarts load from disk.
+The first run downloads about 2 GB of model weights. They persist on the `./data` volume under `hf_cache/` and `tts_home/` (the wrapper sets `HF_HOME` and `TTS_HOME` there), so restarts load from disk.
 
 ## CPU-only deployment
 
