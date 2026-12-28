@@ -145,3 +145,20 @@ def test_ascii_punctuation_keeps_accented_letters() -> None:
     assert cleanup_output.ascii_punctuation("Ren\u00e9e Nu\u00f1ez\u2019s caf\u00e9") == (
         "Ren\u00e9e Nu\u00f1ez's caf\u00e9"
     )
+
+
+def test_extract_keeps_full_section_followed_by_sentinel() -> None:
+    body = "The committee met on Tuesday and voted on the measure. " * 20
+    raw = f"{cleanup_output.BEGIN_MARKER}\n{body}\n{cleanup_output.EMPTY_SECTION_SENTINEL}"
+    part = cleanup_output.extract_clean_output(raw)
+    assert part == body.strip()
+    assert not cleanup_output.is_empty_section(part)
+    bold = f"{raw[: -len(cleanup_output.EMPTY_SECTION_SENTINEL)]}\n**{cleanup_output.EMPTY_SECTION_SENTINEL}**."
+    assert cleanup_output.extract_clean_output(bold) == body.strip()
+
+
+def test_extract_leaves_sentinel_with_short_or_trailing_prose() -> None:
+    short = f"{cleanup_output.BEGIN_MARKER}\nSkip to main content\n{cleanup_output.EMPTY_SECTION_SENTINEL}"
+    assert cleanup_output.is_empty_section(cleanup_output.extract_clean_output(short))
+    leading = f"{cleanup_output.EMPTY_SECTION_SENTINEL}\n\n" + "Subscribe to our newsletter today. " * 30
+    assert cleanup_output.is_empty_section(cleanup_output.extract_clean_output(leading))

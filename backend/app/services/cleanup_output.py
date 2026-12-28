@@ -49,6 +49,12 @@ FIDELITY_RETRY_INSTRUCTION = (
 
 _MARKER_SCRUB_RE = re.compile(re.escape(BEGIN_MARKER) + "|" + re.escape(END_MARKER))
 
+# A real article section is longer than this; refusals and disclaimers are shorter.
+_SHORT_OUTPUT_CHARS = 600
+
+# Quotes, bold markers, and whitespace a model may put around a trailing sentinel.
+_SENTINEL_WRAP_CHARS = " \t\r\n\"'`*"
+
 # Backstops for when the model ignores the sentinel and writes a refusal in prose.
 # Assistant-offer phrasing ("if you paste the article...") is conclusive on its
 # own -- a real article never says it. The "there is no article..." opener can
@@ -139,7 +145,8 @@ def extract_clean_output(raw: str) -> str:
 
     Slices between the begin/end markers (dropping any preamble or trailing
     slop); if the model ignored the markers, strips a leading conversational
-    paragraph as a fallback. Any stray marker token is scrubbed either way.
+    paragraph as a fallback. Any stray marker token is scrubbed either way, and
+    a sentinel that trails a full section is removed.
     """
 
     text = raw.strip()
@@ -155,7 +162,14 @@ def extract_clean_output(raw: str) -> str:
         result = body
     else:
         result = _strip_preamble(text)
-    return _MARKER_SCRUB_RE.sub("", result).strip()
+    result = _MARKER_SCRUB_RE.sub("", result).strip()
+    # The sentinel after a full section (the model omitted the end marker) is not an empty window.
+    tail = result.rstrip(_SENTINEL_WRAP_CHARS + ".")
+    if tail.endswith(EMPTY_SECTION_SENTINEL):
+        section = tail[: -len(EMPTY_SECTION_SENTINEL)].rstrip(_SENTINEL_WRAP_CHARS)
+        if len(section) >= _SHORT_OUTPUT_CHARS:
+            return section
+    return result
 
 
 def is_empty_section(text: str) -> bool:
@@ -169,7 +183,7 @@ def is_empty_section(text: str) -> bool:
     # Backstop only: a short output (a real article section is long). The offer
     # phrasing is conclusive; the "no article" opener needs a supplied-input
     # signal so a real "There is no article this week..." column is not dropped.
-    if len(stripped) >= 600:
+    if len(stripped) >= _SHORT_OUTPUT_CHARS:
         return False
     if _DISCLAIMER_OFFER_RE.match(stripped):
         return True
@@ -185,7 +199,7 @@ def is_refusal_output(text: str) -> bool:
     "there is no article" disclaimers that ``is_empty_section`` already covers."""
 
     stripped = text.strip()
-    return len(stripped) < 600 and bool(_PREAMBLE_RE.match(stripped))
+    return len(stripped) < _SHORT_OUTPUT_CHARS and bool(_PREAMBLE_RE.match(stripped))
 
 
 def needs_compliance_retry(raw: str, part: str) -> bool:
