@@ -15,6 +15,7 @@ import sqlite3
 from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Annotated
+from urllib.parse import urlsplit
 
 from fastapi import Depends, HTTPException, Request
 
@@ -22,7 +23,7 @@ from app.api.access_log import safe_path
 from app.config import Settings, get_settings
 from app.core import database
 from app.core.net import normalize_ip, parse_ip
-from app.services import auth, csrf, feed_auth, feeds, runtime_settings, voices
+from app.services import auth, csrf, feed_auth, feeds, runtime_settings, setup_token, voices
 
 logger = logging.getLogger("app.api.deps")
 
@@ -105,17 +106,41 @@ MAC_OPEN_MODE_REMOTE_CODE = "mac_open_mode_remote"
 MAC_OPEN_MODE_REMOTE_MESSAGE = "Set an admin password on the Mac before connecting from another device."
 
 
-def mac_open_mode_remote(request: Request, settings: Settings, password_set: bool) -> bool:
-    """True for a Mac app with no admin password and a caller that is not on loopback.
+def mac_open_mode_untrusted(request: Request, settings: Settings, password_set: bool) -> bool:
+    """True for a Mac app with no admin password and a caller that is not the app's own page.
 
-    Reads the socket peer only: the Mac app has no trusted proxy, so a forwarded header
-    is attacker-controlled and ``TRUST_PROXY_HEADERS`` is deliberately ignored here.
+    Needs a loopback socket peer, a local Host, no proxy marker header and no cross-site
+    browser signal. ``TRUST_PROXY_HEADERS`` is deliberately ignored: the Mac app has no
+    trusted proxy, so a forwarded header is attacker-controlled.
     """
 
     if not settings.AUDICLE_MAC_APP or password_set:
         return False
     peer = parse_ip(request.client.host) if request.client else None
-    return peer is None or not peer.is_loopback
+    if peer is None or not peer.is_loopback:
+        return True
+    headers = request.headers
+    if any(name in headers for name in setup_token.PROXY_MARKER_HEADERS):
+        return True
+    # A rebound hostile domain reaches loopback with its own name in Host.
+    host = headers.get("host")
+    if not host or not setup_token.host_is_local(host):
+        return True
+    # Cross-site pages can fire simple requests at loopback; only same-origin or native passes.
+    if headers.get("sec-fetch-site", "same-origin") not in {"same-origin", "none"}:
+        return True
+    origin = headers.get("origin")
+    if origin is None:
+        return False
+    try:
+        parts = urlsplit(origin)
+        return (
+            parts.scheme != "http"
+            or not setup_token.host_is_local(parts.netloc)
+            or (parts.port or 80) != (urlsplit(f"//{host}").port or 80)
+        )
+    except ValueError:
+        return True
 
 
 def reject_mac_open_mode_remote() -> HTTPException:
@@ -140,7 +165,7 @@ def require_admin(
     password_set = auth.is_password_set(conn)
     if password_set:
         check_session_and_csrf(request, conn)
-    elif mac_open_mode_remote(request, settings, password_set):
+    elif mac_open_mode_untrusted(request, settings, password_set):
         raise reject_mac_open_mode_remote()
 
 

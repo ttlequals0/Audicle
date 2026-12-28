@@ -1,4 +1,4 @@
-"""Mac app in open mode (no admin password): only loopback callers get admin access."""
+"""Mac app in open mode (no admin password): only the app's own loopback page and native client get admin access."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from app.api.deps import MAC_OPEN_MODE_REMOTE_CODE, mac_open_mode_remote
+from app.api.deps import MAC_OPEN_MODE_REMOTE_CODE, mac_open_mode_untrusted
 from app.api.v1.auth import _LOGIN_LIMITER
 from app.config import Settings, get_settings
 from app.core import database
@@ -111,14 +111,14 @@ def test_first_password_off_the_mac_still_takes_a_token(mac_env: Path, monkeypat
 
 
 @pytest.mark.parametrize("peer", ALL_PEERS)
-def test_forwarded_headers_do_not_make_a_remote_peer_loopback(
+def test_forwarded_headers_never_open_the_mac_app(
     mac_env: Path, monkeypatch, peer: str
 ) -> None:
     _env(monkeypatch, AUDICLE_MAC_APP="1", TRUST_PROXY_HEADERS="true")
     forged = {"X-Forwarded-For": "127.0.0.1", "X-Real-IP": "127.0.0.1"}
     with _client(peer, **forged) as client:
         res = client.get(f"{API}/feeds")
-    assert _is_mac_refusal(res) if peer in REMOTE else res.status_code == 200
+    assert _is_mac_refusal(res)
 
 
 @pytest.mark.parametrize("mac", [True, False])
@@ -187,9 +187,97 @@ def test_keyed_media_needs_the_key_and_public_feeds_stay_public(
     ],
 )
 def test_helper_peer_cases(client, expected: bool) -> None:
-    request = SimpleNamespace(client=client)
+    request = SimpleNamespace(client=client, headers={"host": "127.0.0.1:53981"})
     on = Settings(AUDICLE_MAC_APP=True, _env_file=None)
     off = Settings(AUDICLE_MAC_APP=False, _env_file=None)
-    assert mac_open_mode_remote(request, on, False) is expected
-    assert mac_open_mode_remote(request, on, True) is False
-    assert mac_open_mode_remote(request, off, False) is False
+    assert mac_open_mode_untrusted(request, on, False) is expected
+    assert mac_open_mode_untrusted(request, on, True) is False
+    assert mac_open_mode_untrusted(request, off, False) is False
+
+
+PORT = 53981
+LOCAL_HOST = f"127.0.0.1:{PORT}"
+ALLOWED = [
+    {"host": LOCAL_HOST},
+    {"host": f"localhost:{PORT}"},
+    {"host": f"[::1]:{PORT}"},
+    {"host": "localhost"},
+    {"host": LOCAL_HOST, "sec-fetch-site": "same-origin"},
+    {"host": LOCAL_HOST, "sec-fetch-site": "none"},
+    {"host": LOCAL_HOST, "origin": f"http://127.0.0.1:{PORT}"},
+    {"host": LOCAL_HOST, "origin": f"http://localhost:{PORT}"},
+]
+REFUSED = [
+    {"host": f"evil.example:{PORT}"},
+    {"host": "127.0.0.1.evil.example"},
+    {"host": ""},
+    {"host": LOCAL_HOST, "x-forwarded-for": "203.0.113.9"},
+    {"host": LOCAL_HOST, "forwarded": "for=203.0.113.9"},
+    {"host": LOCAL_HOST, "x-forwarded-host": "evil.example"},
+    {"host": LOCAL_HOST, "x-real-ip": "203.0.113.9"},
+    {"host": LOCAL_HOST, "via": "1.1 proxy"},
+    {"host": LOCAL_HOST, "sec-fetch-site": "cross-site"},
+    {"host": LOCAL_HOST, "sec-fetch-site": "same-site"},
+    {"host": LOCAL_HOST, "origin": "http://evil.example"},
+    {"host": LOCAL_HOST, "origin": f"http://127.0.0.1:{PORT + 1}"},
+    {"host": LOCAL_HOST, "origin": "null"},
+    {"host": LOCAL_HOST, "origin": f"https://127.0.0.1:{PORT}"},
+    {"host": LOCAL_HOST, "origin": f"http://127.0.0.1@evil.example:{PORT}"},
+]
+
+
+def _exercise(headers: dict[str, str]) -> dict[str, object]:
+    with _client("127.0.0.1", **headers) as client:
+        return {
+            "admin_get": client.get(f"{API}/feeds"),
+            "admin_post": client.post(f"{API}/auth/revoke-sessions"),
+            "password": client.put(f"{API}/auth/password", json={"new_password": PW}),
+            "status": client.get(f"{API}/auth/status"),
+        }
+
+
+def _check(results: dict[str, object], trusted: bool) -> None:
+    for name in ("admin_get", "admin_post", "password"):
+        res = results[name]
+        assert (res.status_code == 200) if trusted else _is_mac_refusal(res), name
+    status = results["status"]
+    assert status.status_code == 200
+    assert status.json()["authenticated"] is trusted
+
+
+@pytest.mark.parametrize("headers", ALLOWED)
+def test_own_page_and_native_client_pass(mac_env: Path, monkeypatch, headers: dict[str, str]) -> None:
+    _env(monkeypatch, AUDICLE_MAC_APP="1")
+    _check(_exercise(headers), True)
+
+
+@pytest.mark.parametrize("headers", REFUSED)
+def test_rebinding_proxy_and_cross_site_are_refused(
+    mac_env: Path, monkeypatch, headers: dict[str, str]
+) -> None:
+    _env(monkeypatch, AUDICLE_MAC_APP="1")
+    results = _exercise(headers)
+    _check(results, False)
+    assert results["status"].json()["csrf_token"] is None
+    with database.connection(mac_env) as conn:
+        assert not auth.is_password_set(conn)
+
+
+@pytest.mark.parametrize("headers", ALLOWED + REFUSED)
+def test_flag_off_ignores_host_and_fetch_metadata(mac_env: Path, monkeypatch, headers: dict[str, str]) -> None:
+    _env(monkeypatch, AUDICLE_MAC_APP="0", AUDICLE_SETUP_TOKEN_REQUIRED="0")
+    with _client("127.0.0.1", **headers) as client:
+        assert client.get(f"{API}/feeds").status_code == 200
+        assert client.get(f"{API}/auth/status").json()["authenticated"] is True
+
+
+@pytest.mark.parametrize("headers", ALLOWED + REFUSED)
+def test_password_set_ignores_host_and_fetch_metadata(
+    mac_env: Path, monkeypatch, headers: dict[str, str]
+) -> None:
+    _env(monkeypatch, AUDICLE_MAC_APP="1")
+    _set_password(mac_env)
+    with _client("127.0.0.1", **headers) as client:
+        res = client.get(f"{API}/feeds")
+        assert res.status_code == 401
+        assert not _is_mac_refusal(res)
