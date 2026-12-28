@@ -19,10 +19,12 @@ PY=$R/python/bin/python$PBS_PYTHON_MINOR
 
 TMP=$(mktemp -d)
 PIDS=
+HOLDERS=$TMP/holders.pids
 stop_holders() {
   local p
-  [ -f "${HOLDERS:-}" ] || return 0
+  [ -f "$HOLDERS" ] || return 0
   while read -r p; do kill "$p" 2>/dev/null || true; done < "$HOLDERS"
+  : > "$HOLDERS"  # a second call must not signal a reused pid
 }
 cleanup() {
   local p
@@ -33,6 +35,7 @@ cleanup() {
   rm -rf "$TMP"
 }
 trap cleanup EXIT
+trap 'exit 130' INT TERM  # so the EXIT trap also runs on Ctrl-C
 touch "$TMP/marker"
 sleep 1
 
@@ -183,20 +186,23 @@ wait_healthy() {
 }
 
 # Same order as the launcher: wrapper, then web, then worker, all running together. Each child runs through
-# parent_guard.py with an open stdin pipe, as in ProcessPlan (the guard exits its child on end of file, so /dev/null
-# would stop it at once). Each child gets its own anonymous pipe, as from the launcher; a holder process that only
-# sleeps has the write end, so stopping the holders gives every child end of file. A named FIFO is not used: macOS
-# did not always report its end of file to a reader that was already waiting.
+# parent_guard.py with its own anonymous stdin pipe, as in ProcessPlan. A sleeping holder has the write end, so
+# stop_holders gives every child end of file. No named FIFO: macOS missed its end of file for a waiting reader.
 GUARD=$R/parent_guard.py
-HOLDERS=$TMP/holders.pids
 : > "$HOLDERS"
 start() { # start NAME DIR ARGS...
-  local name=$1 dir=$2
+  local name=$1 dir=$2 want
   shift 2
+  want=$(($(wc -l < "$HOLDERS") + 1))
   # shellcheck disable=SC2016  # $$ and $0 belong to the holder's shell
-  (cd "$dir" && exec "$PY" "$GUARD" "$@") < <(sh -c 'echo $$ >> "$0"; exec sleep 3600' "$HOLDERS") \
+  (cd "$dir" && exec "$PY" "$GUARD" "$@") < <(sh -c 'echo $$ >> "$0"; exec sleep 86400' "$HOLDERS") \
     > "$TMP/$name.log" 2>&1 &
   STARTED_PID=$!
+  # The holder writes its pid itself; wait for it so stop_holders cannot miss it.
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    [ "$(wc -l < "$HOLDERS")" -ge "$want" ] && break
+    sleep 0.5
+  done
   PIDS="$PIDS $STARTED_PID"
 }
 
@@ -255,8 +261,9 @@ if [ -n "$STILL" ]; then
     ps -o pid=,stat=,etime=,command= -p "$pid" >&2 || true
     lsof -a -p "$pid" -d 0 >&2 || true
   done
-  # The web log has the temporary setup token and the host name; leave both out of shared output.
-  tail -n 20 "$TMP"/*.log | grep -vE 'setup token|app_starting' >&2 || true
+  # The web log has the temporary setup token (setup_token.announce_generated_token) and the host name
+  # (app_starting); leave both out of shared output.
+  tail -n 20 "$TMP"/*.log | grep -viE 'token|app_starting' >&2 || true
   die "the guard did not stop the children within 10 s of the stdin pipe closing (still running:$STILL)"
 fi
 # shellcheck disable=SC2086  # PIDS is a space-separated list

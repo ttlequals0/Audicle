@@ -3,6 +3,9 @@ import runpy
 import select
 import sys
 import threading
+import time
+
+_LAUNCHER_PID = os.getppid()
 
 
 def _exit_when_launcher_is_gone() -> None:
@@ -14,14 +17,11 @@ def _exit_when_launcher_is_gone() -> None:
                 continue
             if not os.read(0, 4096):
                 break
-        except BlockingIOError:  # an event loop may have made stdin non-blocking
-            continue
         except OSError:
-            break
+            time.sleep(1.0)  # stdin is non-blocking or unusable; the parent check still applies
     os._exit(0)
 
 
-_LAUNCHER_PID = os.getppid()
 # The launcher holds the write end of our stdin pipe; EOF or a new parent means the launcher is gone.
 threading.Thread(target=_exit_when_launcher_is_gone, daemon=True).start()
 sys.path.insert(0, os.getcwd())  # `python -m` puts the working directory on the path; a script does not.
