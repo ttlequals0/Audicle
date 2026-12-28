@@ -265,6 +265,12 @@ export interface Episode {
   updated_at: string;
   has_cleaned_text: boolean;
   has_chapters: boolean;
+  // Links to load as returned: they carry the feed key when the feed has keys on.
+  audio_url: string;
+  artwork_url: string;
+  transcript_url: string;
+  chapters_url: string | null;
+  text_url: string | null;
   // Source provenance (0.30.0). 'upload' episodes have a synthetic upload:// URL
   // and render the filename instead of a hyperlink; reprocess routes differently.
   source_type: "url" | "upload";

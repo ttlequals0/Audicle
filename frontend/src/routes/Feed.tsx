@@ -341,7 +341,7 @@ export default function Feed() {
             </div>
             <div className="mt-3 pt-3 border-t border-line">
               <AudioPlayer
-                src={`/media/${ep.id}.mp3`}
+                src={ep.audio_url}
                 context={ep.title ?? ep.source_filename ?? sourceDomain(ep.original_url)}
                 persistenceKey={`${ep.id}:${ep.updated_at}`}
               />
@@ -354,23 +354,23 @@ export default function Feed() {
                   {
                     label: "Transcript",
                     hint: "webvtt with cue timings",
-                    href: `/media/${ep.id}.vtt`,
+                    href: ep.transcript_url,
                   },
-                  ...(ep.has_chapters
+                  ...(ep.chapters_url
                     ? [
                         {
                           label: "Chapters",
                           hint: "podcasting 2.0 json",
-                          href: `/media/${ep.id}.chapters.json`,
+                          href: ep.chapters_url,
                         },
                       ]
                     : []),
-                  ...(ep.has_cleaned_text
+                  ...(ep.text_url
                     ? [
                         {
                           label: "Cleaned text",
                           hint: "the article as narrated",
-                          href: `/media/${ep.id}.txt`,
+                          href: ep.text_url,
                         },
                       ]
                     : []),
@@ -459,7 +459,7 @@ export default function Feed() {
 
 /**
  * Per-episode artwork: the episode's own JPG when present, else the seeded
- * default podcast art at /media/default.jpg. Falls back to a green tile only
+ * default podcast art. Falls back to a green tile only
  * if that image fails to load (e.g. default not seeded yet).
  */
 function EpisodeArtwork({ ep }: { ep: Episode }) {
@@ -472,8 +472,7 @@ function EpisodeArtwork({ ep }: { ep: Episode }) {
       />
     );
   }
-  const src = ep.artwork_path ? `/media/${ep.id}.jpg` : "/media/default.jpg";
-  return <img src={src} alt="" className="artwork" onError={() => setFailed(true)} />;
+  return <img src={ep.artwork_url} alt="" className="artwork" onError={() => setFailed(true)} />;
 }
 
 function sourceDomain(url: string): string {
