@@ -1,0 +1,179 @@
+# Audicle macOS launcher
+
+A Swift package that builds the `Audicle` executable, the menu bar and Dock app that runs Audicle on an Apple silicon Mac. It starts three bundled Python processes, displays the web UI in a window, and stops everything when you quit.
+
+This is the first version. It has not been compiled or tested on a Mac yet. The bundle and signing scripts live in `packaging/macos` on another branch.
+
+The launcher sets `APP_PORT` and `TTS_PORT`. It requires the port settings added in the same release: the `listen` modules must read those variables, as the `listen.py` files on branch `mac/ports` do. Until they do, the modules bind port 8000 and the launcher stops with a message, because its listener check finds no listener of its own on the chosen port.
+
+## Build and test
+
+Building requires macOS 15 or later and Xcode command line tools (Swift 6.0 or later). The package declares `.macOS(.v15)` and builds in Swift 5 language mode.
+
+```
+cd packaging/macos/launcher
+swift build -c release
+swift test
+```
+
+The tests cover everything that does not need AppKit: environment construction, the process plan, port selection, the restart policy, settings, update parsing, the exposure rules, the server gate, the first-run bridge's pure parts, and the parent-death guard. `.github/workflows/macos-tests.yml` runs the same two commands on a macOS runner when files in this directory change.
+
+## Bundle layout the launcher expects
+
+The launcher reads these paths under `Contents/Resources`. `packaging/macos/build_app.sh` produces them.
+
+| Path | Contents |
+|---|---|
+| `python/bin/python3.14` | Bundled Python with the backend and wrapper dependencies installed |
+| `parent_guard.py` | A copy of `Resources/parent_guard.py` from this directory |
+| `app` | The backend working directory: the `app` package, `VERSION`, and `static/ui` |
+| `tts-wrapper` | The wrapper's flat module files, including `listen.py` |
+| `server.env` | Static defaults, from `packaging/macos/server.env` |
+| `bin`, `lib` | `ffmpeg` and `ffprobe`, first on `PATH`, and optional libraries for `DYLD_FALLBACK_LIBRARY_PATH` |
+
+This folder contains no `server.env`. The parser and its tests remain here. The launcher expects the bundled file to provide these keys:
+
+| Key | Value | Why |
+|---|---|---|
+| `TTS_DEVICE` | `mlx` | The wrapper runs the model with MLX on the Apple GPU |
+| `AUDICLE_SETUP_TOKEN_REQUIRED` | `true` | Before a password exists, only the app's own window may set one without the setup token |
+| `SESSION_COOKIE_SECURE` | `false` | The window loads plain HTTP on loopback, where a Secure cookie is not stored |
+
+The file may also set `PYTHONDONTWRITEBYTECODE` and `PYTHONUNBUFFERED`. Per-launch values take precedence over the file.
+
+## Process model
+
+Below, `python` means `python/bin/python3.14`, and `guard` means `parent_guard.py`. Every child runs as `python guard <module or script> <arguments>`.
+
+| Order | Process | Command | Starts when |
+|---|---|---|---|
+| 1 | `tts-wrapper` | `python guard listen.py`, in `tts-wrapper` | Immediately |
+| 2 | `web` | `python guard app.listen`, in `app` | The wrapper responds on `/health/live` and holds its port |
+| 3 | `worker` | `python guard app.worker`, in `app` | The web process responds on `/health/live` and holds its port |
+
+- The `listen` modules read `APP_PORT`, `APP_BIND_HOST`, `TTS_PORT`, and `TTS_BIND_HOST` from the environment, and the launcher sets all four. The wrapper's port is a free loopback port that the kernel picks at each launch. The web port is 8000 unless the `port` default is set.
+- Each child has its own process group and its own log file. The window opens when the web process is ready.
+- If the web process or the worker exits unexpectedly, the launcher restarts it after 1 s, then 3 s. A third failure of the same child within 60 s stops everything and displays an alert with an Open log folder button.
+- If the wrapper exits unexpectedly, the launcher stops the web process and the worker, then starts all three with a new speech service secret and a new port. The web process and worker hold the old secret and address, so the old secret is never sent to an unverified listener. Three such exits within 60 s stop everything.
+- On quit, the launcher sends SIGTERM to every child, waits up to 10 s, then sends SIGKILL to the process groups that remain.
+- The launcher records child process IDs in `children.pids` in the data root. After a force-kill of the launcher, the next launch stops any leftover process, but only if its executable is this bundle's Python.
+- Render service and local LLM service are not started. `RENDER_URL` remains unset, so the app falls back to its extraction cascade. Each service is one more entry in `ProcessPlan.make`. A process spec with a `port` gets the port checks described below, so a new service inherits them.
+
+### Parent-death guard
+
+A force-killed launcher cannot run cleanup, so each child watches for it. The launcher creates a pipe per child, passes the read end as the child's stdin, and retains the write end. The write end is marked close-on-exec, so no other child inherits it. `parent_guard.py` starts a daemon thread that blocks on `sys.stdin` and calls `os._exit(0)` at end of file. It then runs the real module with `runpy`, or the script when the first argument ends in `.py`. The kernel closes the write end when the launcher dies by any means, so the children exit within moments. The stub also puts the working directory on `sys.path`, as `python -m` does. The tests run the stub with the system Python.
+
+## Where things live
+
+Root: `~/Library/Application Support/Audicle`.
+
+| Folder | Used for |
+|---|---|
+| `data` | `DATA_DIR`: database, media, the generated encryption key |
+| `reference` | `REFERENCE_DIR`: reference voices |
+| `prompts` | `PROMPTS_DIR` |
+| `corrections` | `CORRECTIONS_DIR` |
+| `logs` | `tts-wrapper.log`, `web.log`, `worker.log` |
+
+Folders are created with mode 0700 and log files with mode 0600. A log file over 10 MB moves to `<name>.log.1` the next time its process starts. Model files go to the Hugging Face cache in the home folder.
+
+## Environment the launcher sets
+
+Children do not inherit the launcher's environment. Each receives `HOME`, `USER`, `TMPDIR`, `LANG`, the values in `server.env`, and the variables below. Per-launch values take precedence over `server.env`.
+
+| Variable | Process | Why |
+|---|---|---|
+| `PATH`, `DYLD_FALLBACK_LIBRARY_PATH` | all | Point to the bundled `bin` and `lib` |
+| `DATA_DIR` | all | Data folder under the root |
+| `PYTORCH_ENABLE_MPS_FALLBACK=1` | all | Run operations that Metal lacks on the CPU rather than failing |
+| `TTS_BIND_HOST=127.0.0.1`, `TTS_PORT` | wrapper | Keep the wrapper off the network, on the free port |
+| `TTS_SERVICE_SECRET` | wrapper, web, worker | Random at every start. The app sends it on every wrapper call |
+| `TTS_REFERENCE_PATH` | wrapper | `<root>/reference/voice.wav`, so the wrapper and the app share voice slots |
+| `REFERENCE_DIR`, `PROMPTS_DIR`, `CORRECTIONS_DIR` | web, worker | Writable folders outside the signed bundle |
+| `WEB_WORKERS=1` | web, worker | One server process, so the worker and web agree on state |
+| `TTS_URL=http://127.0.0.1:<port>` | web, worker | The wrapper's address |
+| `AUDICLE_MAC_APP=true` | web, worker | The setup page reports it is running in the Mac app |
+| `BASE_URL` | web, worker | Feed and artwork address: `http://127.0.0.1:<port>` while the web process is bound to loopback, or the Mac's `.local` name or IPv4 address while it is exposed to the network |
+| `APP_BIND_HOST`, `APP_PORT` | web | Bind address and port |
+| `AUDICLE_APP_LAUNCHER_SECRET` | web only | Random at every web process start. Allows the app window to set the first password without a setup token |
+
+Secrets come from `SecRandomCopyBytes`. They live in launcher memory and in the child environment only. They are never logged or written to disk. `ProcessSpec.logDescription` is the only way a process spec is turned into text, and it masks every secret value.
+
+## One loopback address
+
+The launcher uses the literal `127.0.0.1` for the window, the health checks, the API calls, the cookie lookup, and the navigation allow-list. It never uses `localhost`, which can resolve to `::1`, where another local process could be listening and would then receive the session cookie and the first-run secret. A link to any other origin, including `localhost`, opens in the default browser.
+
+`BASE_URL` is `http://127.0.0.1:<port>` while the web process is bound to loopback. The backend accepts this: its setup-token rule treats a `127.0.0.1` Host header as local, and its open-mode warning treats a `127.0.0.1` base URL as local. The session cookie is host-only, so it belongs to `127.0.0.1`.
+
+The port check connects to `127.0.0.1` and `[::1]`, and binds `0.0.0.0` and `[::]`, so it finds a listener on any address of either family. The free-port picker returns only ports that pass the whole check.
+
+## Network exposure requires an admin password
+
+An install with no admin password is in open mode, where every admin route accepts requests from anyone. So Allow other devices on my network takes effect only when the server reports a password.
+
+| Setting | Password state | Web process binds |
+|---|---|---|
+| Off | Any | `127.0.0.1` |
+| On | Set | `0.0.0.0` |
+| On | Unset, unknown, or the status check failed | `127.0.0.1` |
+
+The rule has one invariant: the web process always starts on loopback, the only transition to all interfaces is `evaluateExposure` after a fresh read that says a password is set, and any doubt returns it to loopback. A web process that crashes comes back on loopback, never on its previous address. A closed gate counts as a failed check, and turning the setting off ends the exposure before any check matters.
+
+- `evaluateExposure` reads `GET /api/v1/auth/status`. When the setting is on and `password_set` is true, it reads the status again immediately before the restart, and restarts the stack bound to all interfaces only if the second response also indicates a password. The restart covers the worker too, because both share `BASE_URL`.
+- The menu item only saves the setting, then calls `evaluateExposure`. If you turn it on while no password is set, nothing is saved. An alert explains that a password is required first and offers a button that opens the window at `/settings?category=system&section=admin-access`.
+- The check runs every 5 s while the server is exposed and every 30 s otherwise. It also runs immediately when a page finishes loading in the window, when the first-run bridge sets a password, when the app becomes active, when the Mac wakes, and when the network path changes. A password change made inside the page is detected at the next of those events.
+- If the password is removed, or the setting is turned off, while the server is exposed, the next check restarts the stack on loopback. It dismisses an open dialog instead of waiting for it. Removing the password also displays an alert.
+- A failed status check while exposed is retried after 1 s. A second failure in a row restarts the stack on loopback and displays an alert. A failed check never exposes a server that is on loopback.
+- Only the decision to expose may wait, while a quit or restart confirmation is showing. Every confirmation and notice is a sheet on the main window, not a modal loop, so an open one never blocks a return to loopback. The notice that the server returned to loopback appears once the restarted server is ready.
+- The setting is off by default. `NetworkExposure` holds the decisions as pure functions with tests.
+
+## Credentials reach only the launcher's own server
+
+Every action that sends credentials goes through one gate, `ServerGate`: API calls, page loads and reloads, cookie reads, the menu actions that use them, and the first-run bridge. The gate is open only while the supervisor reports that the current web child answered its health check, is the only listener on the configured port, and is running on the current port.
+
+- The readiness flag belongs to one web child. It clears when that child starts, exits, or stops, and when the server stops.
+- The same two checks apply to every child with a port. Before it starts, the port must pass the full IPv4 and IPv6 check. For the wrapper the launcher picks another port when the check fails, and for the web process it stops. After the child's health response, the child must be the only listener on its port.
+- The listener check runs `lsof` as the current user, so it cannot see a listener owned by another user. A check with `proc_pidfdinfo` would require no subprocess, but it could not be tested without a Mac, so it is not used.
+- When the gate closes, the window stops loading, removes its user scripts and the message handler, loads `about:blank`, closes any popup, and cancels in-app navigation to the app's origin. When the gate reopens, the window loads the app again.
+
+## First run in the app window
+
+With `AUDICLE_SETUP_TOKEN_REQUIRED=true`, the backend asks for a setup token from every caller unless the request includes the launcher secret and comes from a loopback address. The window never puts that secret in page JavaScript. While the server reports no password, it installs a first-run bridge:
+
+- A page-world script wraps `fetch`. It holds no secret. For `GET /api/v1/setup/state` and `PUT /api/v1/auth/password` on `http://127.0.0.1:<port>` only, it sends the method, the path, a short list of headers (`content-type`, `accept`, `x-csrf-token`), and the body to a native message handler, then builds a `Response` from the reply. Any other request passes through untouched.
+- The native handler accepts a call only from the main frame of the main web view at the exact origin, only while the gate is open, and only for those two method and path pairs. It sends the request with `URLSession` to the fixed origin, adds `X-Audicle-Launcher-Secret` and the web view's cookies for that origin, rejects redirects, and replies with the status, the content type, and the body.
+- `PUT /api/v1/auth/password` stores the session in the `audicle_session` cookie and the CSRF token in the `audicle_csrf` cookie, through `Set-Cookie`. The native handler copies those two cookies into the web view's cookie store, so the page's session is the one the route created. The route has no CSRF check of its own, so the forwarded CSRF header does not matter for it.
+- The handler is registered only while `password_set` is false. It is removed once the password is set, and whenever the gate closes.
+- A script in the page can still call the handler for those two requests while it is registered. It cannot read the secret, and the capability ends when a password exists. The launcher secret changes at every web process start. The web child and the bridge read the same current value.
+
+The allow-list, the request building, and the cookie rules are pure functions in `FirstRunBridge.swift`, with tests. The WebKit parts of that file have not been compiled.
+
+## What the launcher calls
+
+| Call | Used for |
+|---|---|
+| `GET /health/live` on each process | Readiness |
+| `GET /api/v1/auth/status` | Whether to install the first-run bridge, and whether the web process may bind all interfaces |
+| `GET /api/v1/jobs?status=processing` and `status=queued`, `per_page=1` | Job count from the `X-Total-Count` header: keep awake, quit and restart confirmations |
+| `GET /api/v1/culvert` | Culvert state for the status line and keep awake |
+| `GET /api/v1/feeds` | The feed address for Add to my phone |
+| `GET https://api.github.com/repos/ttlequals0/Audicle/releases/latest` | Update notice every 6 hours |
+| Hugging Face download of `mlx-community/chatterbox-turbo-8bit` | First-run model download |
+
+Audicle has no launcher-only endpoints. The admin calls reuse the session cookie from the app window's web view, so they respond only after you sign in there, or while no password is set. Until then the job count reads as 0. The launcher sends no analytics and makes no other network calls.
+
+## Menu and behavior
+
+- Closing the window leaves Audicle running. Clicking the Dock icon reopens it. Quit stops everything.
+- Allow other devices on my network is off by default. It requires an admin password, as described above.
+- Keep Mac awake while Audicle is working is on by default. It holds an idle-sleep assertion while any job is processing or queued, and never blocks display sleep.
+- Keep Mac awake for Culvert is on by default. It holds the same kind of assertion while Culvert is on.
+- Add to my phone displays a QR code for the default feed address. While the server is bound to loopback, it appears only when Culvert is on.
+- Download speech model appears while the model has not downloaded, and is also the retry after a failure. Progress appears in the status line.
+
+## Not implemented yet
+
+- Render service and local LLM service.
+- Reconnecting Culvert after wake or a network change. The backend has no route for it.
+- Rotation of log files while a process is running.
+- Restarting only the web process. A change of exposure restarts all three.
