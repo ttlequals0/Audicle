@@ -39,7 +39,7 @@ The file is `packaging/macos/server.env`, and `build_app.sh` copies it. The pars
 | `TTS_DEVICE` | `mlx` | The wrapper runs the model with MLX on the Apple GPU |
 | `AUDICLE_SETUP_TOKEN_REQUIRED` | `true` | Before a password exists, only the app's own window may set one without the setup token |
 | `SESSION_COOKIE_SECURE` | `false` | The window loads plain HTTP on loopback, where a Secure cookie is not stored |
-| `CAMOUFOX_BROWSER` | `official/159.0-beta.43` | The browser build that the first-run download fetches. It is not a secret, so it stays in every child's environment |
+| `CAMOUFOX_BROWSER` | `official/159.0-beta.43` | The browser build that the first-run download fetches. It is not a secret, so it remains in every child's environment |
 | `CAMOUFOX_BROWSER_SHA256` | 64 hex characters | The SHA-256 of that build's macOS arm64 release asset. The download is checked against it and removed on a mismatch |
 
 The file may also set `PYTHONDONTWRITEBYTECODE` and `PYTHONUNBUFFERED`. Per-launch values take precedence over the file.
@@ -98,7 +98,7 @@ Root: `~/Library/Application Support/Audicle`.
 | `logs` | `tts-wrapper.log`, `render.log`, `web.log`, `worker.log` |
 | `cache/numba` | `NUMBA_CACHE_DIR` |
 | `cache/matplotlib` | `MPLCONFIGDIR` |
-| `cache/browser` | `XDG_CACHE_HOME` for the render service. Camoufox keeps the browser in `camoufox` inside it. It receives only a verified build |
+| `cache/browser` | `XDG_CACHE_HOME` for the render service. Camoufox keeps the browser in `camoufox` within it. It receives only a verified build |
 | `cache/browser-staging` | `XDG_CACHE_HOME` for the browser download only. The render service never reads it |
 
 Folders are created with mode 0700 and log files with mode 0600. A log file over 10 MB moves to `<name>.log.1` the next time its process starts. Model files go to the Hugging Face cache in the home folder (`~/.cache/huggingface`) because the launcher does not set `HF_HOME`.
@@ -117,13 +117,13 @@ Children do not inherit the launcher's environment. Each receives `HOME`, `USER`
 | `TTS_SERVICE_SECRET` | wrapper, web, worker | Random at every start. The app sends it on every wrapper call |
 | `TTS_REFERENCE_PATH` | wrapper | `<root>/reference/voice.wav`, so the wrapper and the app share voice slots |
 | `RENDER_BIND_HOST=127.0.0.1`, `RENDER_PORT` | render | Keep the render service off the network, on the free port |
-| `RENDER_SERVICE_SECRET` | render, web, worker | Random at every start. The app sends it on every render call. Web and worker receive it only while the render process is enabled |
+| `RENDER_SERVICE_SECRET` | render, web, worker | Random at every start. The app sends it on every render call. Web and worker receive it only when the render process is enabled |
 | `RENDER_HEADLESS=true`, `RENDER_EGRESS_FILTER=true` | render | Render with no window, and block page requests to loopback and the local network |
 | `XDG_CACHE_HOME` | render | `<root>/cache/browser`, where Camoufox finds the downloaded browser |
 | `REFERENCE_DIR`, `PROMPTS_DIR`, `CORRECTIONS_DIR` | web, worker | Writable folders outside the signed bundle |
 | `WEB_WORKERS=1` | web, worker | One server process, so the worker and the web process agree on state |
 | `TTS_URL=http://127.0.0.1:<port>` | web, worker | The wrapper's address |
-| `RENDER_URL=http://127.0.0.1:<port>` | web, worker | The render service's address. Not set while the render process is disabled |
+| `RENDER_URL=http://127.0.0.1:<port>` | web, worker | The render service's address. Not set when the render process is disabled |
 | `AUDICLE_MAC_APP=true` | web, worker | The setup state indicates that the server runs in the Mac app |
 | `BASE_URL` | web, worker | Feed and artwork address: `http://127.0.0.1:<port>` when the web process is bound to loopback, or the Mac's `.local` name or IPv4 address when it is exposed to the network |
 | `APP_BIND_HOST`, `APP_PORT` | web | Bind address and port |
@@ -213,13 +213,13 @@ After the server is ready, the launcher downloads what is missing, in this order
 
 The two steps are recorded separately, and the model is not downloaded a second time after a browser failure. Quit cancels the running step.
 
-The browser counts as done only when `prefetchedBrowser` equals the current pin, so an app version with a new pin fetches the new build. If the live cache already contains the verified pinned build, the script downloads nothing. The script fetches into the staging folder, checks the installed executable, version, build, and SHA-256 against the pin, and only then replaces `cache/browser/camoufox` with the staging folder by an atomic rename. The render service never sees an unverified build, a new build replaces the old one, and a failure removes the staging folder and leaves the live cache unchanged. If the install has a different version or build, a different digest, or no digest, the script removes it and exits with code 3 after it prints an error event with `"permanent": true`. If the fetch installed nothing, the exit code is 1 and the failure can be retried. The launcher also treats exit code 3 as permanent, because the event can arrive after the exit. The Docker image runs the same script and check in place, without staging.
+The browser counts as done only if `prefetchedBrowser` equals the current pin, so an app version with a new pin fetches the new build. If the live cache already contains the verified pinned build, the script downloads nothing. The script fetches into the staging folder, checks the installed executable, version, build, and SHA-256 against the pin. Only then does it replace `cache/browser/camoufox` with the staging folder by an atomic rename. The render service never sees an unverified build, a new build replaces the old one, and a failure removes the staging folder and leaves the live cache unchanged. If the install has a different version or build, a different digest, or no digest, the script removes it. The script then prints an error event with `"permanent": true` and exits with code 3. If the fetch installed nothing, the exit code is 1 and the failure can be retried. The launcher also treats exit code 3 as permanent, because the event can arrive after the exit. The Docker image runs the same script and check in place, without staging.
 
-- A permanent failure stores the pin in `failedBrowser`. The automatic download, which runs when the server is ready, skips the browser while `failedBrowser` equals the current pin.
+- A permanent failure stores the pin in `failedBrowser`. The automatic download, which runs when the server is ready, skips the browser when `failedBrowser` equals the current pin.
 - The menu item clears `failedBrowser` and tries once more. A successful fetch sets `prefetchedBrowser` and clears `failedBrowser`.
 - Any other failure, such as a network error, is retried at the next launch and by the menu item.
 
-The browser is not part of the app bundle. The app's signature and notarization do not cover it, and it runs with the ad-hoc signature it has when downloaded. Until the download completes, render requests fail and the app uses its extraction cascade. macOS shows a small system panel for about 1 s on the first render after each browser download, and Camoufox downloads the uBlock Origin add-on (16 MB) into the cache on the first render attempt.
+The browser is not part of the app bundle. The app's signature and notarization do not cover it, and it runs with the ad-hoc signature it has when downloaded. Until the download completes, render requests fail and the app uses its extraction cascade. macOS displays a small system panel for about 1 s on the first render after each browser download, and Camoufox downloads the uBlock Origin add-on (16 MB) into the cache on the first render attempt.
 
 ## Not implemented yet
 
