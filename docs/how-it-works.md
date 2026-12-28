@@ -132,12 +132,12 @@ The wrapper checks its resident size after every chunk and logs it as `rss_mb` o
 | Stage | Trigger | Action |
 |---|---|---|
 | Measure | every chunk | log RSS |
-| Soft clean | RSS above `TTS_MEMORY_SOFT_LIMIT_MB` (default 8000) | gc, CUDA or MPS cache flush, `malloc_trim` (glibc only); logs what it reclaimed |
+| Soft clean | RSS above `TTS_MEMORY_SOFT_LIMIT_MB` (default 8000) | gc, CUDA, MPS or MLX cache flush, `malloc_trim` (glibc only); logs what it reclaimed |
 | Controlled restart | still above `TTS_MEMORY_HARD_LIMIT_MB` (default 14000) after cleaning | finish the in-flight response, then restart between chunks |
 | VRAM restart | device VRAM at or above `TTS_VRAM_LIMIT_PERCENT` (default 90) after cleaning, and grown by at least 5 percent of the card since the wrapper started | finish the in-flight response, then restart between chunks |
 | Idle restart | RSS above the soft limit while the job queue is empty | the worker asks the wrapper to restart via `POST /maintenance/restart`, so the reload happens between jobs instead of mid-episode |
 
-On macOS the wrapper reads its current resident size from the system. With `TTS_DEVICE=mps` it measures VRAM as the Metal driver allocation against the recommended working-set size, so the same limits apply to unified memory.
+On macOS the wrapper reads its current resident size from the system. With `TTS_DEVICE=mps` it measures VRAM as the Metal driver allocation against the recommended working-set size, and with `TTS_DEVICE=mlx` as MLX active memory against the same budget, so the same limits apply to unified memory.
 
 A restart the wrapper chooses happens at a chunk boundary, so the client gets the chunk it asked for and only the next request meets a reloading wrapper. The backend rides that out with a connection-retry budget (`TTS_CONNECT_RETRY_MAX_SECONDS`, default 180 s), sized to outlast the wrapper's cold start of 60 to 99 seconds while the models reload. If a chunk still runs out of GPU memory, the wrapper answers 503 with `restarting: true` and restarts at once. The backend treats that as a wrapper restart and waits on the same connection budget. Set any limit to 0 to disable that stage.
 

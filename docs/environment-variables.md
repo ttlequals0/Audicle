@@ -271,27 +271,36 @@ Login protection and cookie policy are runtime settings. Only the signing key an
 
 ## TTS wrapper settings
 
-Use the TTS wrapper controls in Settings or `PUT /api/v1/settings/sidecars`. The app stores these values in its database and reapplies them before claiming the next queued job. For wrapper TTS, jobs with saved settings stay queued until those settings can be applied. A wrapper restart during an active job restores its environment defaults until the next job sync. Keep intentional startup values such as `WHISPER_ENABLED` in Compose. Every variable below is editable this way except `TTS_DEVICE`, `TTS_LANGUAGE`, `TTS_REFERENCE_PATH`, `TTS_SAMPLE_RATE` and `MALLOC_ARENA_MAX`, which stay deployment settings. `TTS_MEMORY_SOFT_LIMIT_MB` must not exceed `TTS_MEMORY_HARD_LIMIT_MB` unless one is 0.
+Use the TTS wrapper controls in Settings or `PUT /api/v1/settings/sidecars`. The app stores these values in its database and reapplies them before claiming the next queued job. For wrapper TTS, jobs with saved settings stay queued until those settings can be applied. A wrapper restart during an active job restores its environment defaults until the next job sync. Keep intentional startup values such as `WHISPER_ENABLED` in Compose. Every variable below is editable this way except `TTS_DEVICE`, `TTS_LANGUAGE`, `TTS_REFERENCE_PATH`, `TTS_SAMPLE_RATE`, `TTS_MLX_TURBO_REPO`, `TTS_MLX_MULTILINGUAL_REPO`, `TTS_MLX_WATERMARK`, and `MALLOC_ARENA_MAX`, which stay deployment settings. `TTS_MEMORY_SOFT_LIMIT_MB` must not exceed `TTS_MEMORY_HARD_LIMIT_MB` unless one is 0.
 
 | Variable | Default | What it does |
 |---|---|---|
-| `TTS_DEVICE` | `cuda` | `cuda`, `cuda:N`, `cpu` or `mps`. Anything else stops startup with an error |
+| `TTS_DEVICE` | `cuda` | `cuda`, `cuda:N`, `cpu`, `mps` or `mlx`. Anything else stops startup with an error |
 | `TTS_IDLE_UNLOAD_SECONDS` | `300` | Unload idle GPU models after this many seconds; `0` disables unloading |
 | `TTS_LANGUAGE` | `en` | Default narration language |
 | `TTS_REFERENCE_PATH` | `/app/reference/voice.wav` | Anchor for the voice slots directory |
 | `TTS_SAMPLE_RATE` | `24000` | Provisional; the model's own rate replaces it at load |
 | `TTS_REQUEST_TIMEOUT_SECONDS` | `120` | Per-request inference budget |
 | `WHISPER_ENABLED` | `false` | Enable lazy loading of faster-whisper for verification |
-| `WHISPER_DEVICE` | follows `TTS_DEVICE` | Verification device: `cuda`, `cuda:N` or `cpu`. Not `mps`; with `TTS_DEVICE=mps` it follows `cpu` |
+| `WHISPER_DEVICE` | follows `TTS_DEVICE` | Verification device: `cuda`, `cuda:N` or `cpu`. Not `mps` or `mlx`; with either as `TTS_DEVICE` it follows `cpu` |
 | `WHISPER_COMPUTE_TYPE` | `float16` on CUDA, `int8` on CPU | Verification model compute type |
 | `WHISPER_MODEL` | `base` | faster-whisper model size |
 | `TTS_MEMORY_SOFT_LIMIT_MB` | `8000` | RSS above this runs cleanup after a chunk; 0 disables |
 | `TTS_MEMORY_HARD_LIMIT_MB` | `14000` | Still above this after cleanup restarts the wrapper between chunks; 0 disables |
 | `TTS_VRAM_LIMIT_PERCENT` | `90` | Device VRAM use at or above this percent after cleanup restarts the wrapper between chunks. Use must also have grown by at least 5 percent of the card since the wrapper started. 0 disables |
+| `TTS_MLX_TURBO_REPO` | `mlx-community/chatterbox-turbo-8bit` | Hugging Face repository the `chatterbox` model loads with `TTS_DEVICE=mlx` |
+| `TTS_MLX_MULTILINGUAL_REPO` | `mlx-community/chatterbox-multilingual-v3` | Repository the `chatterbox-multilingual` model loads with `TTS_DEVICE=mlx` |
+| `TTS_MLX_WATERMARK` | `true` | With `TTS_DEVICE=mlx`, apply the PerTh watermark that the MLX ports skip. Requires `resemble-perth`; loading fails without it unless this is `false` |
 | `TTS_BIND_HOST` | `` | Bind only this IPv4 or IPv6 address instead of every interface; empty keeps today's dual-stack bind. Anything that is not an IP address stops startup |
 | `MALLOC_ARENA_MAX` | `2` (compose) | Caps glibc arenas, bounding allocator growth |
 
 The memory limits are the [memory ladder](how-it-works.md#the-wrappers-memory-ladder). The VRAM limit reads device-wide use, so it counts other processes on the GPU. On a GPU out-of-memory error the wrapper returns 503 and restarts itself.
+
+### MLX on Apple silicon
+
+`TTS_DEVICE=mlx` runs Chatterbox Turbo and Multilingual on the Apple GPU through MLX instead of PyTorch. It requires macOS and the `mlx==0.33.0` and `mlx-audio==0.6.13` packages, which the Mac build installs separately; Linux and Docker installs never import them. On any other host, or without those packages, the wrapper stops at startup with one error that names the cause. The model names remain `chatterbox` and `chatterbox-multilingual`, so the app needs no change.
+
+The MLX ports do not apply the PerTh watermark, so the wrapper applies it itself, as upstream Chatterbox does. Generation takes the same knobs as the PyTorch engine. Multilingual ignores `top_k` and the generation token cap. The memory limits apply to unified memory: `vram_allocated_mb` reports MLX active memory, `vram_reserved_mb` its cache, `vram_used_mb` the same active memory, and `vram_total_mb` the recommended working-set size. `vram_peak_mb` is reported only on MLX. The cache is released with the soft clean and when a model unloads.
 
 ## Renderer settings
 
