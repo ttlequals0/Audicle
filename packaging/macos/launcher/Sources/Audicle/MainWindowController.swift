@@ -6,7 +6,9 @@ final class MainWindowController: NSObject, WKNavigationDelegate, WKUIDelegate, 
     private let window: NSWindow
     private let webView: WKWebView
     private let endpoints: () -> Endpoints
-    private let launcherSecret: String
+    private let launcherSecret: () -> String
+    private var bridgeInstalled = false
+    private var bridgeHandler: FirstRunBridgeHandler?
     private let isFirstRun: () async -> Bool
     private let isServing: () -> Bool
     private var needsLoad = true
@@ -16,7 +18,7 @@ final class MainWindowController: NSObject, WKNavigationDelegate, WKUIDelegate, 
     private var popupWebView: WKWebView?
 
     init(
-        endpoints: @escaping () -> Endpoints, launcherSecret: String,
+        endpoints: @escaping () -> Endpoints, launcherSecret: @escaping () -> String,
         isServing: @escaping () -> Bool, isFirstRun: @escaping () async -> Bool
     ) {
         self.endpoints = endpoints
@@ -61,7 +63,11 @@ final class MainWindowController: NSObject, WKNavigationDelegate, WKUIDelegate, 
 
     // Opens one page of the app's own origin, such as a Settings deep link.
     func show(url: URL) {
-        guard isServing(), endpoints().isOwnOrigin(url) else { return }
+        guard isServing() else {
+            revokeFirstRunAccess()
+            return
+        }
+        guard endpoints().isOwnOrigin(url) else { return }
         needsLoad = false
         Task { [self] in
             await syncLauncherScript()
@@ -73,7 +79,10 @@ final class MainWindowController: NSObject, WKNavigationDelegate, WKUIDelegate, 
     }
 
     func reload() {
-        guard isServing() else { return }
+        guard isServing() else {
+            revokeFirstRunAccess()
+            return
+        }
         if webView.url == nil {
             load()
         } else {
@@ -88,6 +97,7 @@ final class MainWindowController: NSObject, WKNavigationDelegate, WKUIDelegate, 
 
     private func load() {
         guard isServing() else {
+            revokeFirstRunAccess()
             needsLoad = true
             return
         }
@@ -102,13 +112,31 @@ final class MainWindowController: NSObject, WKNavigationDelegate, WKUIDelegate, 
         }
     }
 
-    // The launcher secret is only installed while no password exists, and only for the app's own origin.
+    // The first-run bridge exists only while no password is set, the server is this launcher's own, and the gate is open.
     private func syncLauncherScript() async {
+        revokeFirstRunAccess()
+        guard isServing(), await isFirstRun(), isServing() else { return }
+        let controller = webView.configuration.userContentController
+        let handler = FirstRunBridgeHandler(
+            endpoints: endpoints, secret: launcherSecret, isServing: isServing, webView: webView,
+            onPasswordSet: { [weak self] in self?.revokeFirstRunAccess() })
+        controller.addScriptMessageHandler(handler, contentWorld: .page, name: FirstRunBridge.handlerName)
+        controller.addUserScript(WKUserScript(
+            source: FirstRunBridge.script(origin: endpoints().origin),
+            injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        bridgeHandler = handler
+        bridgeInstalled = true
+    }
+
+    // Drops the user scripts and the message handler. Called whenever the gate closes and once a password exists.
+    func revokeFirstRunAccess() {
         let controller = webView.configuration.userContentController
         controller.removeAllUserScripts()
-        guard isServing(), await isFirstRun(), isServing() else { return }
-        let source = LauncherScript.make(origin: endpoints().origin, secret: launcherSecret)
-        controller.addUserScript(WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        if bridgeInstalled {
+            controller.removeScriptMessageHandler(forName: FirstRunBridge.handlerName, contentWorld: .page)
+            bridgeInstalled = false
+        }
+        bridgeHandler = nil
     }
 
     // Cookie header for the local server's session, so the launcher can read the admin API the window is signed in to.
@@ -130,7 +158,8 @@ final class MainWindowController: NSObject, WKNavigationDelegate, WKUIDelegate, 
         guard let url = navigationAction.request.url else { return .allow }
         switch route(for: url) {
         case .inApp:
-            return .allow
+            // About and blob pages are inert; the app's own pages load only while its server is the one answering.
+            return endpoints().isOwnOrigin(url) && !isServing() ? .cancel : .allow
         case .external:
             // Embedded frames from other sites are not handed to the browser.
             if navigationAction.targetFrame?.isMainFrame == false { return .allow }
@@ -154,7 +183,9 @@ final class MainWindowController: NSObject, WKNavigationDelegate, WKUIDelegate, 
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
         guard let url = navigationAction.request.url else { return nil }
         switch route(for: url) {
-        case .inApp: return openPopup(for: navigationAction.request, configuration: configuration)
+        case .inApp:
+            if endpoints().isOwnOrigin(url) && !isServing() { return nil }
+            return openPopup(for: navigationAction.request, configuration: configuration)
         case .external: NSWorkspace.shared.open(url)
         case .blocked: break
         }
@@ -324,37 +355,5 @@ final class MainWindowController: NSObject, WKNavigationDelegate, WKUIDelegate, 
             response = await panel.begin()
         }
         return response == .OK ? panel.urls : nil
-    }
-}
-
-// The page-world script that adds the launcher secret to the two first-run requests, for one origin only.
-enum LauncherScript {
-    static let header = "X-Audicle-Launcher-Secret"
-    // The only requests the backend lets the secret act on: reading setup state and setting the first password.
-    static let paths = ["/api/v1/auth/password", "/api/v1/setup/state"]
-
-    static func make(origin: String, secret: String) -> String {
-        let pathList = paths.map { "\"\($0)\"" }.joined(separator: ", ")
-        return """
-        (function () {
-          var ORIGIN = "\(origin)";
-          var SECRET = "\(secret)";
-          var PATHS = [\(pathList)];
-          if (window.location.origin !== ORIGIN) { return; }
-          var original = window.fetch;
-          window.fetch = function (input, init) {
-            try {
-              var url = new URL(typeof input === "string" ? input : input.url, window.location.href);
-              if (url.origin === ORIGIN && PATHS.indexOf(url.pathname) !== -1) {
-                var source = (init && init.headers) || (typeof input === "string" ? undefined : input.headers);
-                var headers = new Headers(source);
-                headers.set("\(header)", SECRET);
-                init = Object.assign({}, init, { headers: headers });
-              }
-            } catch (e) {}
-            return original.call(this, input, init);
-          };
-        })();
-        """
     }
 }

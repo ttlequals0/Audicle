@@ -12,7 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         isServing: { [unowned self] in self.isServing })
     private lazy var mainWindow = MainWindowController(
         endpoints: { Endpoints(port: SettingsStore.standard.port) },
-        launcherSecret: server.secrets.launcher,
+        launcherSecret: { [unowned self] in self.server.secrets.launcher },
         isServing: { [unowned self] in self.isServing },
         isFirstRun: { [unowned self] in await self.passwordState() == .unset })
     private lazy var prefetch = ModelPrefetch(environment: {
@@ -125,6 +125,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func wireCallbacks() {
         server.onStateChange = { [weak self] in self?.refreshStatus() }
+        server.onGateClosed = { [weak self] in self?.mainWindow.revokeFirstRunAccess() }
         server.onReady = { [weak self] in self?.serverBecameReady() }
         server.onPortBusy = { [weak self] port in self?.showPortBusy(port) }
         server.onGaveUp = { [weak self] message in self?.showServerFailure(message) }
