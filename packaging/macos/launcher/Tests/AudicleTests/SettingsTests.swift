@@ -63,6 +63,8 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(paths.prompts.path, "/r/prompts")
         XCTAssertEqual(paths.corrections.path, "/r/corrections")
         XCTAssertEqual(paths.logs.path, "/r/logs")
+        XCTAssertEqual(paths.numbaCache.path, "/r/cache/numba")
+        XCTAssertEqual(paths.matplotlibCache.path, "/r/cache/matplotlib")
         XCTAssertEqual(paths.logFile(for: "web").path, "/r/logs/web.log")
     }
 

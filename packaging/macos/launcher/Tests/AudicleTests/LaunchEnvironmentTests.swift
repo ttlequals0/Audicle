@@ -31,6 +31,8 @@ final class LaunchEnvironmentTests: XCTestCase {
     func testBaseHasPathsAndDoesNotInheritTheParentEnvironment() {
         let env = base()
         XCTAssertEqual(env["DATA_DIR"], paths.data.path)
+        XCTAssertEqual(env["NUMBA_CACHE_DIR"], paths.root.path + "/cache/numba")
+        XCTAssertEqual(env["MPLCONFIGDIR"], paths.root.path + "/cache/matplotlib")
         XCTAssertEqual(env["PYTORCH_ENABLE_MPS_FALLBACK"], "1")
         XCTAssertEqual(env["HOME"], "/Users/test")
         XCTAssertEqual(env["PATH"], "\(layout.bin.path):/usr/bin:/bin:/usr/sbin:/sbin")
@@ -39,8 +41,10 @@ final class LaunchEnvironmentTests: XCTestCase {
     }
 
     func testPerLaunchValuesBeatStaticDefaults() {
-        let env = base(defaults: ["DATA_DIR": "/elsewhere", "PYTORCH_ENABLE_MPS_FALLBACK": "0", "KEEP": "yes"])
+        let env = base(defaults: ["DATA_DIR": "/elsewhere", "NUMBA_CACHE_DIR": "/elsewhere", "MPLCONFIGDIR": "/elsewhere", "PYTORCH_ENABLE_MPS_FALLBACK": "0", "KEEP": "yes"])
         XCTAssertEqual(env["DATA_DIR"], paths.data.path)
+        XCTAssertEqual(env["NUMBA_CACHE_DIR"], paths.numbaCache.path)
+        XCTAssertEqual(env["MPLCONFIGDIR"], paths.matplotlibCache.path)
         XCTAssertEqual(env["PYTORCH_ENABLE_MPS_FALLBACK"], "1")
         XCTAssertEqual(env["KEEP"], "yes")
     }
