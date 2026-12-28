@@ -247,7 +247,8 @@ if [ -n "$STILL" ]; then
     lsof -a -p "$pid" -d 0 >&2 || true
   done
   lsof "$TMP/stdin.fifo" >&2 || true
-  tail -n 20 "$TMP"/*.log >&2 || true
+  # The web log has the temporary setup token and the host name; leave both out of shared output.
+  tail -n 20 "$TMP"/*.log | grep -vE 'setup token|app_starting' >&2 || true
   die "the guard did not stop the children within 10 s of the stdin pipe closing (still running:$STILL)"
 fi
 # shellcheck disable=SC2086  # PIDS is a space-separated list
