@@ -3409,6 +3409,25 @@ components:
           anyOf:
           - $ref: '#/components/schemas/FeedRef'
           - type: 'null'
+        audio_url:
+          type: string
+          title: Audio Url
+        artwork_url:
+          type: string
+          title: Artwork Url
+        transcript_url:
+          type: string
+          title: Transcript Url
+        chapters_url:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Chapters Url
+        text_url:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Text Url
       additionalProperties: false
       type: object
       required:
@@ -3427,6 +3446,11 @@ components:
       - source_type
       - source_filename
       - voice_label
+      - audio_url
+      - artwork_url
+      - transcript_url
+      - chapters_url
+      - text_url
       title: EpisodeListItem
     FeedAuthStatus:
       properties:
@@ -3567,8 +3591,9 @@ components:
         artwork_image_url:
           type: string
           title: Artwork Image Url
-          description: The image in use, for the admin preview; uploaded files carry
-            no key.
+          description: The image in use, for the admin preview. It carries the feed's
+            key when the feed requires one and no admin password is set; with a password
+            it is keyless (a logged-in session loads it without a key).
         explicit:
           type: boolean
           title: Explicit

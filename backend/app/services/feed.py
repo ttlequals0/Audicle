@@ -69,6 +69,7 @@ def render(
     feed_auth_key: str | None = None,
     season_names: dict[int, str] | None = None,
     self_slug: str | None = None,
+    feed_id: str | None = None,
 ) -> bytes:
     """Render the full RSS document (channel + items + PC2 tags) as bytes.
 
@@ -130,7 +131,7 @@ def render(
     artwork_url = _raw_github_url(
         settings.FEED_ARTWORK_URL
         or settings.DEFAULT_ARTWORK_URL
-        or _media_url(settings.BASE_URL, "default", "jpg", key=feed_auth_key)
+        or default_cover_url(settings.BASE_URL, feed_id, feed_auth_key)
     )
     # Artwork URLs stay extension-clean (no ?v=): Apple requires the cover URL to
     # end in .jpg/.png, and apps that validate this drop a query-string URL.
@@ -182,7 +183,7 @@ def render(
         item.podcast.itunes_summary(_episode_summary(ep))
         item.pubDate(_parse_iso(ep.pub_date) or last_build)
         if ep.audio_path:
-            audio_url = _media_url(settings.BASE_URL, ep.id, "mp3", audio_bust, key=feed_auth_key)
+            audio_url = media_url(settings.BASE_URL, ep.id, "mp3", audio_bust, key=feed_auth_key)
             item.enclosure(
                 url=audio_url,
                 length=str(audio_size(ep) or 0),
@@ -196,7 +197,7 @@ def render(
         # png or jpg", crashing the whole feed render with a 500. The URL is
         # extension-clean (no ?v=) so Apple/podcast apps accept the cover.
         item.podcast.itunes_image(
-            _media_url(settings.BASE_URL, ep.id, "jpg", representation_bust, key=feed_auth_key)
+            media_url(settings.BASE_URL, ep.id, "jpg", representation_bust, key=feed_auth_key)
             if ep.artwork_path
             else artwork_url
         )
@@ -357,7 +358,7 @@ def _inject_pc2_tags(
             episode_el = ET.SubElement(item_el, f"{{{_PODCAST_NS}}}episode")
             episode_el.text = str(ep.episode_number)
         if ep.chapters_json:
-            chapters_url = _media_url(
+            chapters_url = media_url(
                 settings.BASE_URL,
                 ep.id,
                 "chapters.json",
@@ -371,7 +372,7 @@ def _inject_pc2_tags(
             )
         if not ep.transcript_vtt:
             continue
-        transcript_url = _media_url(
+        transcript_url = media_url(
             settings.BASE_URL,
             ep.id,
             "vtt",
@@ -404,7 +405,7 @@ def _first_item_index(channel: ET.Element) -> int:
     return len(channel)
 
 
-def _media_url(
+def media_url(
     base_url: str,
     episode_id: str,
     ext: str,
@@ -423,6 +424,13 @@ def _media_url(
     url = f"{base}/media/{episode_id}.{ext}"
     url = _append_version(url, version) or url
     return _append_key(url, key)
+
+
+def default_cover_url(base_url: str, feed_id: str | None, key: str | None = None) -> str:
+    """The built-in cover as ``feed_id`` links it. The id scopes the URL to that feed's
+    auth state, so a public feed's cover stays public while another feed is protected."""
+
+    return media_url(base_url, f"default-{feed_id}" if feed_id else "default", "jpg", key=key)
 
 
 def _append_param(url: str, name: str, value: object) -> str:

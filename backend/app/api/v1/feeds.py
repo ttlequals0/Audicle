@@ -31,7 +31,7 @@ from app.api.v1.uploads import read_upload_capped
 from app.config import Settings, get_settings
 from app.culvert.state import culvert_state_from, settings_db
 from app.culvert.urls import RemoteAddress, remote_feed_url
-from app.services import artwork, episodes, feed, feed_revision, feeds, runtime_settings
+from app.services import artwork, auth, episodes, feed, feed_revision, feeds, runtime_settings
 
 router = APIRouter(tags=["feeds"])
 
@@ -55,7 +55,11 @@ class FeedOut(BaseModel):
         Field(description="Which of the feed's images the feed uses.")
     )
     artwork_image_url: str = Field(
-        description="The image in use, for the admin preview; uploaded files carry no key."
+        description=(
+            "The image in use, for the admin preview. It carries the feed's key when the feed "
+            "requires one and no admin password is set; with a password it is keyless "
+            "(a logged-in session loads it without a key)."
+        )
     )
     explicit: bool
     auth_enabled: bool
@@ -129,9 +133,15 @@ def _remote_address(base: Settings, settings: Settings) -> RemoteAddress | None:
 
 
 def _feed_out(
-    base: Settings, default: feeds.Feed, row: feeds.Feed, episode_count: int, address: RemoteAddress | None
+    base: Settings,
+    default: feeds.Feed,
+    row: feeds.Feed,
+    episode_count: int,
+    address: RemoteAddress | None,
+    media_key: str | None,
 ) -> FeedOut:
-    """``base`` is the settings overlay and ``default`` the default feed, both read once per request."""
+    """``base`` is the settings overlay and ``default`` the default feed, both read once per request.
+    ``media_key`` goes into the artwork link only (see ``feeds.ui_keys_by_id``)."""
 
     resolved = feeds.effective(row, default)
     current = feeds.as_settings(base, row, default)
@@ -151,9 +161,9 @@ def _feed_out(
         artwork_uploaded=bool(row.artwork_version),
         artwork_source=image.source,  # type: ignore[arg-type]
         artwork_image_url=(
-            feeds.artwork_path(row.id, image)
+            feeds.artwork_path(row.id, image, media_key)
             if image.owner is not None
-            else image.url or "/media/default.jpg"
+            else image.url or feed.default_cover_url("", row.id, media_key)
         ),
         explicit=bool(resolved.explicit),
         auth_enabled=bool(resolved.auth_enabled),
@@ -170,8 +180,10 @@ def _feed_out(
     )
 
 
-def _overlay_and_default(conn: sqlite3.Connection, settings: Settings) -> tuple[Settings, feeds.Feed]:
-    default = feeds.get_default(conn)
+def _overlay_and_default(
+    conn: sqlite3.Connection, settings: Settings, default: feeds.Feed | None = None
+) -> tuple[Settings, feeds.Feed]:
+    default = default or feeds.get_default(conn)
     return runtime_settings.validated_overlay(settings, runtime_settings.get_all(conn, default)), default
 
 
@@ -179,7 +191,8 @@ def _one_feed_out(
     conn: sqlite3.Connection, settings: Settings, row: feeds.Feed, episode_count: int
 ) -> FeedOut:
     base, default = _overlay_and_default(conn, settings)
-    return _feed_out(base, default, row, episode_count, _remote_address(base, settings))
+    media_key = feeds.ui_key(row, default, password_set=auth.is_password_set(conn))
+    return _feed_out(base, default, row, episode_count, _remote_address(base, settings), media_key)
 
 
 def _guard_feed_errors(exc: feeds.SlugConflictError | feeds.InvalidFeedValueError) -> HTTPException:
@@ -193,11 +206,20 @@ async def list_feeds(
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> list[FeedOut]:
     counts = episodes.published_counts_by_feed(conn)
-    base, default = _overlay_and_default(conn, settings)
+    rows = feeds.list_feeds(conn)
+    base, default = _overlay_and_default(conn, settings, next(row for row in rows if row.is_default))
     address = _remote_address(base, settings)
+    password_set = auth.is_password_set(conn)
     return [
-        _feed_out(base, default, row, counts.get(row.id, 0), address)
-        for row in feeds.list_feeds(conn)
+        _feed_out(
+            base,
+            default,
+            row,
+            counts.get(row.id, 0),
+            address,
+            feeds.ui_key(row, default, password_set=password_set),
+        )
+        for row in rows
     ]
 
 

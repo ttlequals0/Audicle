@@ -12,7 +12,9 @@ vi.mock("../lib/api", async () => ({
   api: apiMock,
   apiList: apiListMock,
 }));
-vi.mock("../components/AudioPlayer", () => ({ default: () => null }));
+vi.mock("../components/AudioPlayer", () => ({
+  default: ({ src }: { src: string }) => <span data-testid="player" data-src={src} />,
+}));
 
 const feedRowWith = (id: string, title: string, count: number, isDefault = false) =>
   feedRow(id, title, { is_default: isDefault, episode_count: count });
@@ -23,12 +25,14 @@ const episode = (id: string, title: string, feed: ReturnType<typeof ref>, over =
   original_url: `https://a.test/${id}`,
   audio_path: "x",
   audio_size_bytes: null,
-  artwork_path: null,
   duration_secs: 60,
   pub_date: "2026-01-01T00:00:00Z",
   updated_at: "2026-01-01T00:00:00Z",
-  has_cleaned_text: false,
-  has_chapters: false,
+  audio_url: `/media/${id}.mp3?key=k1`,
+  artwork_url: `/media/default-k1.jpg`,
+  transcript_url: `/media/${id}.vtt?key=k1`,
+  chapters_url: null,
+  text_url: null,
   source_type: "url",
   source_filename: null,
   voice_label: null,
@@ -162,6 +166,46 @@ describe("Feed page with several feeds", () => {
     await user.click(await screen.findByRole("button", { name: "Redo actions for Chapter 7" }));
     await user.click(await screen.findByRole("menuitem", { name: /Move to feed/ }));
     expect(screen.getByText(/The whole book moves with it/)).toBeInTheDocument();
+  });
+});
+
+describe("Feed page media links", () => {
+  it("loads the URLs the API returns, keys included, and builds none itself", async () => {
+    const user = userEvent.setup();
+    episodes = [
+      episode("e1", "First story", ref("f1", "Audicle"), {
+        artwork_url: "/media/e1-k1.jpg",
+        chapters_url: "/media/e1.chapters.json?key=k1",
+        text_url: "/media/e1.txt?key=k1",
+      }),
+    ];
+    renderFeed();
+    expect(await screen.findByText("First story")).toBeInTheDocument();
+    expect(screen.getByTestId("player")).toHaveAttribute("data-src", "/media/e1.mp3?key=k1");
+    expect(document.querySelector("img.artwork")).toHaveAttribute("src", "/media/e1-k1.jpg");
+    expect(document.querySelector("img.artwork")).toHaveAttribute("referrerpolicy", "no-referrer");
+    await user.click(screen.getByRole("button", { name: /View/ }));
+    const hrefs = screen.getAllByRole("menuitem").map((el) => el.getAttribute("href"));
+    expect(hrefs).toEqual([
+      "/media/e1.vtt?key=k1",
+      "/media/e1.chapters.json?key=k1",
+      "/media/e1.txt?key=k1",
+    ]);
+  });
+});
+
+describe("UI source", () => {
+  it("builds no /media/ or /rss/ URL by hand", () => {
+    // The API owns these URLs and returns them ready to load, keys included.
+    const sources = import.meta.glob(
+      ["./*.tsx", "../components/*.tsx", "!./*.test.tsx", "!../components/*.test.tsx"],
+      { query: "?raw", import: "default", eager: true },
+    ) as Record<string, string>;
+    expect(Object.keys(sources).length).toBeGreaterThan(10);
+    const offenders = Object.entries(sources)
+      .filter(([, text]) => /["'`]\/(media|rss)\//.test(text))
+      .map(([file]) => file);
+    expect(offenders).toEqual([]);
   });
 });
 

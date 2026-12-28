@@ -180,7 +180,7 @@ def test_precedence_matrix_through_api_and_rss(env: Path) -> None:
         client.patch(f"{API}/feeds/{default_id}", json={"artwork_url": ""})
         source, image, channel, item = state()
         assert source == "builtin"
-        assert image == "/media/default.jpg"
+        assert re.fullmatch(r"/media/default-[0-9a-f]{12}\.jpg", image)
         assert channel == item
         assert channel.endswith("default.jpg") or "branding" in channel
 
@@ -226,8 +226,10 @@ def test_key_enforcement_on_the_image_route(env: Path) -> None:
         fid = feed["id"]
         key = client.put(f"{API}/feeds/{fid}/auth", json={"enabled": True}).json()["key"]
         other_key = client.put(f"{API}/feeds/{other['id']}/auth", json={"enabled": True}).json()["key"]
-        url = _upload(client, fid, _image()).json()["artwork_image_url"]
-        stem = url.removesuffix(".jpg")
+        keyed = _upload(client, fid, _image()).json()["artwork_image_url"]
+        assert keyed.endswith(f"-{key}.jpg")
+        stem = keyed.removesuffix(f"-{key}.jpg")
+        url = f"{stem}.jpg"
         assert client.get(url).status_code == 401
         assert client.get(f"{stem}-{key}.jpg").status_code == 200
         assert client.get(f"{stem}-{other_key}.jpg").status_code == 401
@@ -275,7 +277,8 @@ def test_inheriting_feed_image_is_scoped_to_the_inheriting_feeds_key(env: Path) 
         bare = b_path.removesuffix(f"-{key_b}.jpg") + ".jpg"
         assert client.get(bare).status_code == 401
         assert client.get(bare.removesuffix(".jpg") + f"-{key_a}.jpg").status_code == 401
-        a_stem = a_url.removesuffix(".jpg")
+        assert a_url.endswith(f"-{key_a}.jpg")
+        a_stem = a_url.removesuffix(f"-{key_a}.jpg")
         assert client.get(f"{a_stem}-{key_a}.jpg").status_code == 200
         assert client.get(f"{a_stem}-{key_b}.jpg").status_code == 401
 
@@ -328,6 +331,7 @@ def test_admin_session_is_exempt_from_the_key(env: Path) -> None:
         )
         assert up.status_code == 200
         url = up.json()["artwork_image_url"]
+        assert not re.search(r"-[0-9a-f]{64}\.jpg$", url)
         assert admin.get(url).status_code == 200
         assert public.get(url).status_code == 401
 
