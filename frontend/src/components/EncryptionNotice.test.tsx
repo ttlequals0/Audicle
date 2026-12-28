@@ -62,7 +62,7 @@ describe("EncryptionNotice", () => {
     const alert = screen.getByRole("alert");
     expect(alert).not.toHaveTextContent(/AUDICLE_MASTER_PASSPHRASE|restart Audicle/);
     expect(screen.queryByRole("link", { name: "How to set it up" })).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "What this means" })).toHaveAttribute("href", SECRET_ENCRYPTION_LOST_KEY_DOCS_URL);
+    expect(screen.getByRole("link", { name: "What losing the key means" })).toHaveAttribute("href", SECRET_ENCRYPTION_LOST_KEY_DOCS_URL);
   });
 
   it("keeps the set-up hint when there is no key and some secrets are unreadable", () => {

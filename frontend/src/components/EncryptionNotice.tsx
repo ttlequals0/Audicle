@@ -44,7 +44,7 @@ export default function EncryptionNotice({
       {crypto_ready && unreadable_secrets > 0 && (
         <p>
           <a href={SECRET_ENCRYPTION_LOST_KEY_DOCS_URL} target="_blank" rel="noreferrer" className="underline hover:no-underline">
-            What this means
+            What losing the key means
           </a>
         </p>
       )}

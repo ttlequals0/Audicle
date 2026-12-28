@@ -390,6 +390,7 @@ describe("Setup", () => {
       expect(screen.getByText(/encrypt the API keys, cookie jars and Culvert address it saves/)).toBeInTheDocument();
       expect(screen.getByText(".encryption_key")).toBeInTheDocument();
       expect(screen.getByRole("link", { name: "How to set it up" })).toHaveAttribute("href", expect.stringContaining("secret-encryption.md"));
+      expect(screen.getByRole("link", { name: "What losing the key means" })).toHaveAttribute("href", expect.stringContaining("#losing-the-key"));
       const next = screen.getByRole("button", { name: "Continue" });
       expect(next).toBeDisabled();
       await user.click(screen.getByRole("checkbox", { name: "I saved this key" }));

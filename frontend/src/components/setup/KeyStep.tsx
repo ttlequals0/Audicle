@@ -45,7 +45,7 @@ export default function KeyStep({
       <p className="text-sm text-mute">
         If you lose the key, you must enter the saved secrets again.{" "}
         <a href={SECRET_ENCRYPTION_LOST_KEY_DOCS_URL} target="_blank" rel="noreferrer" className="underline hover:no-underline">
-          What this means
+          What losing the key means
         </a>
         . To manage the key yourself, set <code className="font-mono">AUDICLE_MASTER_PASSPHRASE</code> instead.{" "}
         <a href={SECRET_ENCRYPTION_DOCS_URL} target="_blank" rel="noreferrer" className="underline hover:no-underline">
