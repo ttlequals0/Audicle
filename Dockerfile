@@ -22,10 +22,11 @@ RUN npm run build
 FROM ghcr.io/astral-sh/uv:0.14.0 AS uv
 
 # ---- Stage 2b: static ffmpeg ----
-# Pinned BtbN GPL static build per arch, sha256-verified. Audicle only
-# subprocesses the ffmpeg binary, so a static binary is a drop-in, and it
-# removes apt ffmpeg's mesa/GL/SDL/pango/mbedcrypto dependency tree. ffprobe/
-# ffplay are not shipped (nothing uses them). The tarballs (BtbN
+# Pinned BtbN GPL static build per arch, sha256-verified. Audicle
+# runs only the ffmpeg and ffprobe binaries (probe_duration for the M4B export),
+# both taken from this tarball, so a static build is a drop-in, and it removes
+# apt ffmpeg's mesa/GL/SDL/pango/mbedcrypto dependency tree. ffplay is not
+# shipped (nothing uses it). The tarballs (BtbN
 # autobuild-2026-12-12-12-49, linux64 and linuxarm64) are mirrored to this
 # repo's releases: BtbN deletes daily autobuilds after ~14 days. To bump:
 # mirror both new BtbN assets to a new release tag, update the tag/version in
@@ -47,7 +48,9 @@ FROM ffmpeg-${TARGETARCH} AS ffmpeg
 RUN apt-get update && apt-get install -y --no-install-recommends xz-utils \
     && tar -xJf /tmp/ffmpeg.tar.xz -C /tmp \
     && mv /tmp/ffmpeg-*/bin/ffmpeg /ffmpeg \
+    && mv /tmp/ffmpeg-*/bin/ffprobe /ffprobe \
     && /ffmpeg -version \
+    && /ffprobe -version \
     && rm -rf /tmp/ffmpeg.tar.xz /tmp/ffmpeg-* /var/lib/apt/lists/*
 
 # ---- Stage 3: Python runtime ----
@@ -91,6 +94,7 @@ RUN pkgs='libsqlite3-0=3.54.1-2' \
     && rm -f /tmp/pkgs.before /tmp/pkgs.after
 
 COPY --from=ffmpeg /ffmpeg /usr/local/bin/ffmpeg
+COPY --from=ffmpeg /ffprobe /usr/local/bin/ffprobe
 COPY --from=uv /uv /usr/local/bin/uv
 
 WORKDIR /app
