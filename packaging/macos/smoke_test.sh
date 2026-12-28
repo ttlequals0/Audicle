@@ -177,15 +177,17 @@ wait_healthy() {
 }
 
 # Same order as the launcher: wrapper, then web, then worker, all running together. Each child runs through
-# parent_guard.py with an open stdin pipe, as in ProcessPlan; a FIFO that this shell holds open stands in for it
-# (the guard exits its child on end of file, so /dev/null would stop it at once).
+# parent_guard.py with an open stdin pipe, as in ProcessPlan; a FIFO stands in for it (the guard exits its child on
+# end of file, so /dev/null would stop it at once). Only this shell holds the write end (fd 9, read-write so the
+# open does not block); each child gets a read-only end (fd 8), so closing fd 9 gives every child end of file.
 GUARD=$R/parent_guard.py
 mkfifo "$TMP/stdin.fifo"
 exec 9<>"$TMP/stdin.fifo"
+exec 8<"$TMP/stdin.fifo"
 start() { # start NAME DIR ARGS...
   local name=$1 dir=$2
   shift 2
-  (cd "$dir" && exec "$PY" "$GUARD" "$@") <&9 9<&- > "$TMP/$name.log" 2>&1 &
+  (cd "$dir" && exec "$PY" "$GUARD" "$@") <&8 8<&- 9<&- > "$TMP/$name.log" 2>&1 &
   STARTED_PID=$!
   PIDS="$PIDS $STARTED_PID"
 }
@@ -203,6 +205,7 @@ start web "$R/app" app.listen
 WEB_PID=$STARTED_PID
 start worker "$R/app" app.worker
 WORKER_PID=$STARTED_PID
+exec 8<&-
 wait_healthy "http://127.0.0.1:$APP_PORT/health/live" "$WEB_PID" "$TMP/web.log" 120
 curl -fsS "http://127.0.0.1:$APP_PORT/health/ready" >/dev/null || die "/health/ready failed"
 INDEX=$(curl -fsS "http://127.0.0.1:$APP_PORT/")
@@ -229,7 +232,21 @@ if [ "${SMOKE_SKIP_TTS:-0}" != 1 ]; then
   fi
 fi
 
+# Closing the write end must stop every child through the guard, as the launcher's exit does.
 exec 9<&-
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+  STILL=
+  for pid in $PIDS; do
+    if kill -0 "$pid" 2>/dev/null; then STILL="$STILL $pid"; fi
+  done
+  [ -z "$STILL" ] && break
+  sleep 1
+done
+if [ -n "$STILL" ]; then
+  # shellcheck disable=SC2086  # STILL is a space-separated list
+  kill $STILL 2>/dev/null || true
+  die "the guard did not stop the children within 10 s of the stdin pipe closing (still running:$STILL)"
+fi
 # shellcheck disable=SC2086  # PIDS is a space-separated list
 kill $PIDS 2>/dev/null || true
 # shellcheck disable=SC2086
