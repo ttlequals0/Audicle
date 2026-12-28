@@ -85,7 +85,7 @@ The feed is open by default: anyone with the URL can read it. Turning on "Requir
 
 The Feed page shows the subscribe URL with the key included. Regenerating the key changes every protected URL, so existing subscriptions need the new feed URL. Disabling authentication removes the key from generated URLs. The same controls sit behind `GET`/`POST /api/v1/feed-auth` and `POST /api/v1/feed-auth/regenerate`. Regeneration returns 409 while authentication is off and is rate limited to 3 per hour. Re-enabling reuses the stored key.
 
-The web app's own pages load audio, transcripts, chapters, text, and cover art through links that `GET /episodes` and `GET /feeds` return with the key already in them. That works with or without an admin password. Without one, anyone who can open the UI can already read every key from the API, so the links reveal nothing new. Other clients still require the key.
+The web app's own pages load audio, transcripts, chapters, text, and cover art through links that `GET /episodes` and `GET /feeds` return. Without an admin password, those links include the feed's key, because nothing else exempts the page. Anyone who can open the UI can already read every key from the API, so the links reveal nothing new. With a password set, the links have no key, and a logged-in session loads them without one. Other clients still require the key.
 
 With [Culvert](culvert.md) (Beta) on, every feed requires a key and the switch cannot be turned off. A relayed request needs the feed's key, and the relay operator and Cloudflare can see it in transit. Each feed then also has a Remote URL beside the Local one, each with Copy and QR.
 
