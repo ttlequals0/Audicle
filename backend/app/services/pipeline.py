@@ -1282,7 +1282,7 @@ async def _stage_cleanup(job_id: str, markdown: str, settings: Settings) -> str:
     if fidelity_failed or len(cleaned) < settings.MIN_CLEANUP_CHARS:
         # The LLM produced too little -- it balked: a refusal, a chat deflection, or the
         # NO_ARTICLE_CONTENT sentinel (which some models emit to refuse real content, so
-        # it is not trusted as authoritative). Deterministically bin the obvious
+        # it is trusted only for a minority share of the article). Deterministically bin the obvious
         # boilerplate from the extraction and narrate that instead of failing. This
         # doubles as the article detector: a real article survives the strip
         # (>= floor -> ship); a genuinely cruft-only page strips to near-nothing
