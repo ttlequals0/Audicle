@@ -1,6 +1,6 @@
 """Render-result contract and the browser-agnostic decision helpers.
 
-The sidecar's job is to load a page in a real (headful) browser, click any
+The sidecar's job is to load a page in a real browser, click any
 "EXPAND TO CONTINUE READING"-style control until the body stops growing, and hand
 back the final HTML. The actual browser drive lives in ``camoufox_renderer`` (it
 needs Camoufox installed); everything here is pure and unit-testable without a
@@ -233,6 +233,32 @@ _TRANSITION_NETWORKS = tuple(
 )
 
 
+def is_public_address(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    """True for a globally routable unicast address.
+
+    ``not is_global`` is the canonical "public address" test: it rejects private,
+    loopback, link-local, reserved, unspecified AND shared/CGNAT space (100.64.0.0/10),
+    which a hand-rolled predicate list misses."""
+
+    classified = getattr(ip, "ipv4_mapped", None) or ip
+    return not (
+        not classified.is_global
+        or classified.is_multicast
+        or any(classified in net for net in _TRANSITION_NETWORKS)
+    )
+
+
+def env_flag(name: str) -> bool:
+    """Strict boolean env var, default false. Anything but a known spelling is an error."""
+
+    raw = os.environ.get(name, "").strip().lower()
+    if raw in {"", "false", "0", "no", "off"}:
+        return False
+    if raw in {"true", "1", "yes", "on"}:
+        return True
+    raise ValueError(f"{name} must be one of true/false/1/0/yes/no/on/off, got {raw!r}")
+
+
 def is_public_url(url: str, proxied: bool = False) -> bool:
     """Defense in depth: refuse to drive the browser at a private/loopback host.
 
@@ -262,16 +288,4 @@ def is_public_url(url: str, proxied: bool = False) -> bool:
             ]
         except OSError:
             return proxied
-    # ``not is_global`` is the canonical "public address" test: it rejects private,
-    # loopback, link-local, multicast, reserved, unspecified AND shared/CGNAT space
-    # (100.64.0.0/10), which a hand-rolled predicate list misses. Reject if ANY
-    # resolved address is non-global.
-    for ip in addresses:
-        classified = getattr(ip, "ipv4_mapped", None) or ip
-        if (
-            not classified.is_global
-            or classified.is_multicast
-            or any(classified in net for net in _TRANSITION_NETWORKS)
-        ):
-            return False
-    return True
+    return all(is_public_address(ip) for ip in addresses)

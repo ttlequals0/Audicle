@@ -33,7 +33,7 @@ build-backend = "setuptools.build_meta"
 # Flat layout: declare the top-level modules explicitly (modern setuptools won't
 # auto-discover a multi-module flat layout).
 [tool.setuptools]
-py-modules = ["main", "renderer", "camoufox_renderer", "log_config"]
+py-modules = ["main", "renderer", "camoufox_renderer", "log_config", "egress_filter"]
 
 [dependency-groups]
 dev = [

@@ -1,4 +1,4 @@
-"""The real browser-driving renderer (Camoufox + headful Firefox under xvfb).
+"""The real browser-driving renderer (Camoufox + Firefox, headful under xvfb or headless).
 
 Kept in its own module because importing it pulls in Camoufox/Playwright; the
 sidecar imports it lazily (only when no renderer is injected), so the pure
@@ -26,6 +26,7 @@ from renderer import (
     RenderOptions,
     RenderResult,
     default_runtime_config,
+    env_flag,
     expandable_targets,
     is_captcha_wall,
     is_public_url,
@@ -36,16 +37,6 @@ from renderer import (
 )
 
 logger = logging.getLogger("render.camoufox")
-
-# Set by the stack when the sidecar sits behind the egress proxy.
-_PROXY_URL = os.environ.get("RENDER_PROXY_URL")
-if _PROXY_URL:
-    # Egress proxy is on this host, so the exit IP is ours and geoip has nothing to correct.
-    warnings.filterwarnings(
-        "ignore",
-        message="When using a proxy, it is heavily recommended",
-        category=RuntimeWarning,
-    )
 
 # Per-page budgets, each overridable from the environment so the loop can be retuned
 # without a rebuild. The navigation budget is generous because the page also has to
@@ -232,10 +223,25 @@ async def _submit_registration(page, email: str, options: RenderOptions | None =
 
 
 class CamoufoxRenderer:
-    """Loads a page in a fresh headful Camoufox context, clicks the expander, and
+    """Loads a page in a fresh Camoufox context, clicks the expander, and
     returns the final HTML. A new context per attempt keeps each render stateless
     (fresh fingerprint, no carried session) -- which is also what lets a retry clear a
-    probabilistic DataDome wall."""
+    probabilistic DataDome wall.
+
+    ``proxy_url`` defaults to ``RENDER_PROXY_URL`` (the Docker egress proxy). ``filtered``
+    means the proxy is the in-process egress filter, which resolves names itself."""
+
+    def __init__(self, proxy_url: str | None = None, filtered: bool = False) -> None:
+        self._proxy_url = proxy_url or os.environ.get("RENDER_PROXY_URL")
+        self._filtered = filtered
+        self._headless = env_flag("RENDER_HEADLESS")
+        if self._proxy_url:
+            # The proxy is on this host, so the exit IP is ours and geoip has nothing to correct.
+            warnings.filterwarnings(
+                "ignore",
+                message="When using a proxy, it is heavily recommended",
+                category=RuntimeWarning,
+            )
 
     async def render(
         self,
@@ -246,7 +252,7 @@ class CamoufoxRenderer:
         budget_seconds: float | None = None,
         options: RenderOptions | None = None,
     ) -> RenderResult:
-        if not is_public_url(url, proxied=bool(_PROXY_URL)):
+        if not is_public_url(url, proxied=bool(self._proxy_url) and not self._filtered):
             logger.warning(
                 "refused non-public render target", extra={"event": "render_blocked_host"}
             )
@@ -304,8 +310,11 @@ class CamoufoxRenderer:
 
         submitted = False
         try:
-            proxy = {"server": _PROXY_URL} if _PROXY_URL else None
-            async with AsyncCamoufox(headless=False, proxy=proxy) as browser:
+            proxy = {"server": self._proxy_url} if self._proxy_url else None
+            # WebRTC can bypass an HTTP proxy, so block it whenever the filter is the guard.
+            async with AsyncCamoufox(
+                headless=self._headless, proxy=proxy, block_webrtc=self._filtered
+            ) as browser:
                 page = await browser.new_page()
                 if cookies:
                     await page.context.add_cookies(parse_cookie_header(cookies, url))
