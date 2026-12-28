@@ -1,6 +1,6 @@
 # macOS app packaging
 
-These scripts build a self-contained Apple silicon app (arm64, macOS 15.0 or later) and a DMG. They run on a Mac only. Nothing in this directory has been run on a Mac yet: every "expected" line below describes what the script is written to do, not something observed.
+These scripts build a self-contained Apple silicon app (arm64, macOS 15.0 or later) and a DMG. They run on a Mac only. Nothing in this directory has been run on a Mac yet: every "expected" line below describes what the script is written to do.
 
 The app bundles Python from python-build-standalone, the backend, the TTS wrapper, the built web UI, a static LGPL ffmpeg, and a Swift launcher. The launcher lives in `packaging/macos/launcher`; see its README for what it does.
 
@@ -13,7 +13,7 @@ No Apple credentials are needed for any step here. Signing is ad-hoc, and the re
    - `xcode-select -p` prints a path. If not, run `xcode-select --install`.
    - `swift --version` prints 6.0 or later. If not, install a full Xcode.
    - `uv --version` prints 0.13.10 or later, and `node --version` prints 26.x.
-   - `df -h /` shows at least 30 GB free. This is an estimate, not a measurement: torch, MLX, the ffmpeg sources, and the bundle are large, and the DMG adds a second copy of the bundle.
+   - `df -h /` shows at least 30 GB free. This figure is an estimate: torch, MLX, the ffmpeg sources, and the bundle are large, and the DMG adds a second copy of the bundle.
 2. Fill the Python checksum. Run `packaging/macos/checksums.sh pbs`, read the output, and paste the `PBS_SHA256=...` line into `packaging/macos/versions.env`, replacing the empty `PBS_SHA256=` line.
 3. Compile and test the launcher first, because it has never been compiled:
    ```
@@ -24,9 +24,9 @@ No Apple credentials are needed for any step here. Signing is ad-hoc, and the re
    ```
    Compile errors are expected on the first try. The riskiest files are the ones that use AppKit and WebKit, which no test exercises: `FirstRunBridge.swift` (its WebKit parts have never been compiled), `MainWindowController.swift`, `AppDelegate.swift`, `ServerController.swift`, and `NetworkExposure.swift`. Swift 6 toolchain strictness (the package builds in Swift 5 language mode) and the `lsof` listener check in `ServerGate.swift` are the next suspects. Fix the build before moving on.
 4. Build ffmpeg with `packaging/macos/build_ffmpeg.sh`. It ends with `built ffmpeg 9.1 into dist/macos-cache/prefix`.
-5. Build the app with `packaging/macos/build_app.sh`. It ends with `built dist/Audicle.app (<VERSION>)`, needs network, and takes the longest.
+5. Build the app with `packaging/macos/build_app.sh`. It ends with `built dist/Audicle.app (<VERSION>)`, requires network access, and takes the longest.
 6. Sign and package with `SIGN_IDENTITY=- packaging/macos/sign_and_package.sh`. The smoke test requires a valid signature, and ad-hoc is enough.
-7. Run the smoke test with `SMOKE_REFERENCE_WAV=/path/to/voice.wav packaging/macos/smoke_test.sh`. The WAV is a few seconds of clean speech you own. Without it the `/generate` call is skipped. The first run downloads the MLX model, which can take a long time. Add `SMOKE_SKIP_TTS=1` to skip the wrapper.
+7. Run the smoke test with `SMOKE_REFERENCE_WAV=/path/to/voice.wav packaging/macos/smoke_test.sh`. The WAV is a few seconds of clean speech that you own. Without it, the `/generate` call is skipped. The first run downloads the MLX model, which can take a long time. Add `SMOKE_SKIP_TTS=1` to skip the wrapper.
 8. Launch the app by hand with `open dist/Audicle.app`. If macOS blocks it, use right-click, then Open. Look for:
    - a Dock icon and a menu bar item, then a window that shows the Audicle setup page within about a minute;
    - the status line moving from starting to running, and Download speech model offering the model download;
