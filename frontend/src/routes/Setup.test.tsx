@@ -228,7 +228,10 @@ describe("Setup", () => {
     await screen.findByRole("heading", { name: "Feed access" });
     const radio = screen.getByRole("radio", { name: /Culvert relay/ });
     expect(radio).toBeDisabled();
-    expect(screen.getByText(/Needs secret encryption/)).toHaveTextContent("AUDICLE_MASTER_PASSPHRASE");
+    const hint = screen.getByText(/Needs secret encryption/);
+    expect(hint).toHaveTextContent("AUDICLE_MASTER_PASSPHRASE");
+    expect(hint.closest("label")).toBeNull();
+    expect(radio).toHaveAccessibleDescription(/Needs secret encryption/);
     await user.click(radio);
     expect(screen.queryByText(/becomes public through the Culvert relay/)).not.toBeInTheDocument();
     expect(screen.getByRole("radio", { name: /Local network only/ })).toBeEnabled();

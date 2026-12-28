@@ -52,32 +52,36 @@ export default function FeedAccessStep({ cryptoReady }: { cryptoReady: boolean }
       <legend className="text-sm text-mute mb-2">Choose how podcast apps will reach your feed.</legend>
       {CHOICES.map((c) => {
         const blocked = c.id === "culvert" && !cryptoReady;
+        const hintId = `feed-access-${c.id}-hint`;
         return (
-          <label key={c.id} className={`card p-3 flex gap-3 items-start min-h-[44px] ${blocked ? "opacity-60" : "cursor-pointer"}`}>
-            <input
-              type="radio"
-              name="feed-access"
-              className="mt-1"
-              checked={choice === c.id}
-              disabled={blocked}
-              onChange={() => {
-                setChoice(c.id);
-                status.clear();
-              }}
-            />
-            <span>
-              <span className="block font-semibold">
-                {c.label}
-                {c.id === "culvert" && <span className="format-badge normal-case ml-2">Beta</span>}
-              </span>
-              <span className="block text-sm text-mute">{c.detail}</span>
-              {blocked && (
-                <span className="block text-sm text-warning">
-                  Needs secret encryption. <EncryptionHint />
+          <div key={c.id} className="space-y-1">
+            <label className={`card p-3 flex gap-3 items-start min-h-[44px] ${blocked ? "opacity-60" : "cursor-pointer"}`}>
+              <input
+                type="radio"
+                name="feed-access"
+                className="mt-1"
+                checked={choice === c.id}
+                disabled={blocked}
+                aria-describedby={blocked ? hintId : undefined}
+                onChange={() => {
+                  setChoice(c.id);
+                  status.clear();
+                }}
+              />
+              <span>
+                <span className="block font-semibold">
+                  {c.label}
+                  {c.id === "culvert" && <span className="format-badge normal-case ml-2">Beta</span>}
                 </span>
-              )}
-            </span>
-          </label>
+                <span className="block text-sm text-mute">{c.detail}</span>
+              </span>
+            </label>
+            {blocked && (
+              <p id={hintId} className="px-3 text-sm text-warning">
+                Needs secret encryption. <EncryptionHint />
+              </p>
+            )}
+          </div>
         );
       })}
       {askingCulvert && (

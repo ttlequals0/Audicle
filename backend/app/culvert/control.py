@@ -89,6 +89,7 @@ async def update(
     want_enabled = current.enabled if enabled is None else enabled
     supplied = server_url is not None
     if not want_enabled and not current.enabled and not supplied:
+        # Intentional no-op: nothing is written, so the validated_overlay check below is skipped.
         return
     new_url = current.server_url if server_url is None else server_url
     if (supplied or want_enabled) and not valid_setting_url(new_url):
