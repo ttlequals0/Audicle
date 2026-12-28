@@ -130,22 +130,23 @@ def _enforce_setup_token(request: Request, conn: sqlite3.Connection) -> None:
 @router.get("/status", response_model=StatusResponse)
 async def get_status(
     request: Request,
+    settings: Annotated[Settings, Depends(get_settings)],
     conn: Annotated[sqlite3.Connection, Depends(get_conn)],
 ) -> StatusResponse:
     password_set = auth.is_password_set(conn)
     # Convenience mode (no password) reports authenticated=true, except to a untrusted Mac caller.
     authenticated = (
-        not password_set and not mac_open_mode_untrusted(request, get_settings(), password_set)
+        not password_set and not mac_open_mode_untrusted(request, settings, password_set)
     ) or auth.session_is_current(conn, request.session.get(SESSION_KEY_USER))
     csrf_token = request.cookies.get(csrf.CSRF_COOKIE_NAME) if authenticated else None
     return StatusResponse(
         password_set=password_set,
         authenticated=authenticated,
         csrf_token=csrf_token,
-        is_mac_app=get_settings().AUDICLE_MAC_APP,
+        is_mac_app=settings.AUDICLE_MAC_APP,
         setup_complete=setup.is_complete(conn, password_set),
         setup_needed=setup.needs_setup(
-            conn, runtime_settings.overlay_from_conn(get_settings(), conn), password_set
+            conn, runtime_settings.overlay_from_conn(settings, conn), password_set
         ),
     )
 
@@ -203,7 +204,7 @@ async def put_password(
     verified_generation: int | None = None
     if not already_set:
         # On the Mac the owner sets the first password in the app window; no token opens it remotely.
-        if mac_open_mode_untrusted(request, get_settings(), already_set):
+        if mac_open_mode_untrusted(request, settings, already_set):
             raise reject_mac_open_mode_remote()
         _enforce_setup_token(request, conn)
     # Changing an existing password requires the current one; first-time set
