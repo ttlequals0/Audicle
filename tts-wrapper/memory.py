@@ -79,6 +79,9 @@ def mps_available(torch_module: object) -> bool:
 def empty_device_cache(torch_module: object) -> None:
     """Release cached allocator blocks on whichever GPU backend is in use."""
 
+    if hasattr(torch_module, "device_memory_stats"):  # MLX adapter, not a torch module
+        torch_module.empty_device_cache()  # type: ignore[attr-defined]
+        return
     if torch_module.cuda.is_available():  # type: ignore[attr-defined]
         torch_module.cuda.empty_cache()  # type: ignore[attr-defined]
     if mps_available(torch_module):
@@ -249,6 +252,8 @@ def vram_stats(torch_module: object | None) -> dict[str, int]:
 
     if torch_module is None:
         return {}
+    if hasattr(torch_module, "device_memory_stats"):  # MLX adapter, not a torch module
+        return torch_module.device_memory_stats()  # type: ignore[attr-defined]
     try:
         cuda = torch_module.cuda  # type: ignore[attr-defined]
         if not cuda.is_available():
