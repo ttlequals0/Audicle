@@ -47,7 +47,9 @@ FROM ffmpeg-${TARGETARCH} AS ffmpeg
 RUN apt-get update && apt-get install -y --no-install-recommends xz-utils \
     && tar -xJf /tmp/ffmpeg.tar.xz -C /tmp \
     && mv /tmp/ffmpeg-*/bin/ffmpeg /ffmpeg \
+    && mv /tmp/ffmpeg-*/bin/ffprobe /ffprobe \
     && /ffmpeg -version \
+    && /ffprobe -version \
     && rm -rf /tmp/ffmpeg.tar.xz /tmp/ffmpeg-* /var/lib/apt/lists/*
 
 # ---- Stage 3: Python runtime ----
@@ -91,6 +93,7 @@ RUN pkgs='libsqlite3-0=3.54.1-2' \
     && rm -f /tmp/pkgs.before /tmp/pkgs.after
 
 COPY --from=ffmpeg /ffmpeg /usr/local/bin/ffmpeg
+COPY --from=ffmpeg /ffprobe /usr/local/bin/ffprobe
 COPY --from=uv /uv /usr/local/bin/uv
 
 WORKDIR /app

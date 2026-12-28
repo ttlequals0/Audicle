@@ -3,6 +3,7 @@ HEALTHCHECK probes /health/live with Python's stdlib instead."""
 
 from __future__ import annotations
 
+import ast
 import re
 from pathlib import Path
 
@@ -57,3 +58,42 @@ def test_shared_sid_packages_use_the_same_floor_version_everywhere() -> None:
             seen.setdefault(package, {})[name] = version
     for package, versions in seen.items():
         assert len(set(versions.values())) == 1, f"{package} floors disagree: {versions}"
+
+
+_SUBPROCESS_CALLS = {"run", "Popen", "check_call", "check_output", "call", "create_subprocess_exec"}
+
+
+def _str(node: ast.AST) -> str | None:
+    return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else None
+
+
+def _program_names(root: Path) -> dict[str, set[str]]:
+    found: dict[str, set[str]] = {}
+    for path in root.rglob("*.py"):
+        for node in ast.walk(ast.parse(path.read_text())):
+            name = None
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.args:
+                if node.func.attr in _SUBPROCESS_CALLS:
+                    arg = node.args[0]
+                    name = _str(arg.elts[0]) if isinstance(arg, ast.List) and arg.elts else _str(arg)
+            elif isinstance(node, ast.List) and len(node.elts) > 1:
+                # command lists built in a variable and passed on, e.g. ["ffmpeg", "-y", ...]
+                first, second = _str(node.elts[0]), _str(node.elts[1])
+                if first and second and second.startswith("-") and re.fullmatch(r"[a-z][a-z0-9_-]*", first):
+                    name = first
+            if name:
+                found.setdefault(name, set()).add(path.name)
+    return found
+
+
+def test_every_program_the_backend_runs_is_installed_by_the_app_dockerfile() -> None:
+    installed = {
+        Path(m.group(1)).name
+        for i in _instructions("Dockerfile")
+        for m in [re.match(r"COPY --from=\S+ \S+ (/usr/local/bin/\S+)", i)]
+        if m
+    }
+    programs = _program_names(_ROOT / "backend" / "app")
+    assert {"ffmpeg", "ffprobe"} <= programs.keys(), "scan found no ffmpeg/ffprobe calls; update the scanner"
+    missing = {p: sorted(f) for p, f in programs.items() if p not in installed}
+    assert not missing, f"programs run by the backend but not installed by the Dockerfile: {missing}"
