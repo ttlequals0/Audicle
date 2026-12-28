@@ -2,9 +2,9 @@
 
 A Swift package that builds the `Audicle` executable, the menu bar and Dock app that runs Audicle on an Apple silicon Mac. It starts three bundled Python processes, displays the web UI in a window, and stops everything when you quit.
 
-This is the first version. It has not been compiled or tested on a Mac yet. The bundle and signing scripts live in `packaging/macos` on another branch.
+This is the first version. It has not been compiled or tested on a Mac yet. The bundle and signing scripts are in `packaging/macos`.
 
-The launcher sets `APP_PORT` and `TTS_PORT`. It requires the port settings added in the same release: the `listen` modules must read those variables, as the `listen.py` files on branch `mac/ports` do. Until they do, the modules bind port 8000 and the launcher stops with a message, because its listener check finds no listener of its own on the chosen port.
+The launcher sets `APP_PORT` and `TTS_PORT`, which the `listen` modules read. A module that ignored them would bind port 8000, and the launcher would stop with a message, because its listener check finds no listener of its own on the chosen port.
 
 ## Build and test
 
@@ -25,13 +25,13 @@ The launcher reads these paths under `Contents/Resources`. `packaging/macos/buil
 | Path | Contents |
 |---|---|
 | `python/bin/python3.14` | Bundled Python with the backend and wrapper dependencies installed |
-| `parent_guard.py` | A copy of `Resources/parent_guard.py` from this directory |
+| `parent_guard.py` | A copy of `Resources/parent_guard.py` from this directory, made by `build_app.sh` |
 | `app` | The backend working directory: the `app` package, `VERSION`, and `static/ui` |
 | `tts-wrapper` | The wrapper's flat module files, including `listen.py` |
 | `server.env` | Static defaults, from `packaging/macos/server.env` |
 | `bin`, `lib` | `ffmpeg` and `ffprobe`, first on `PATH`, and optional libraries for `DYLD_FALLBACK_LIBRARY_PATH` |
 
-This folder contains no `server.env`. The parser and its tests remain here. The launcher expects the bundled file to provide these keys:
+The file is `packaging/macos/server.env`, and `build_app.sh` copies it. The parser and its tests are in this folder. The launcher expects the bundled file to provide these keys:
 
 | Key | Value | Why |
 |---|---|---|
@@ -75,7 +75,7 @@ Root: `~/Library/Application Support/Audicle`.
 | `corrections` | `CORRECTIONS_DIR` |
 | `logs` | `tts-wrapper.log`, `web.log`, `worker.log` |
 
-Folders are created with mode 0700 and log files with mode 0600. A log file over 10 MB moves to `<name>.log.1` the next time its process starts. Model files go to the Hugging Face cache in the home folder.
+Folders are created with mode 0700 and log files with mode 0600. A log file over 10 MB moves to `<name>.log.1` the next time its process starts. Model files go to the Hugging Face cache in the home folder (`~/.cache/huggingface`), because the launcher does not set `HF_HOME`.
 
 ## Environment the launcher sets
 

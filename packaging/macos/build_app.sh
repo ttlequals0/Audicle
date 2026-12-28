@@ -12,7 +12,7 @@ INCLUDE_RENDER=${INCLUDE_RENDER:-0}
 case "$INCLUDE_RENDER" in 0 | 1) ;; *) die "INCLUDE_RENDER must be 0 or 1" ;; esac
 
 [ -x "$DEPS_PREFIX/bin/ffmpeg" ] && [ -x "$DEPS_PREFIX/bin/ffprobe" ] || die "run packaging/macos/build_ffmpeg.sh first"
-[ -f "$MAC_DIR/launcher/Package.swift" ] || die "packaging/macos/launcher is missing. The Swift launcher is written on branch mac/launcher; merge it into this branch first."
+[ -f "$MAC_DIR/launcher/Package.swift" ] || die "packaging/macos/launcher/Package.swift is missing"
 [ -n "$PBS_SHA256" ] || die "PBS_SHA256 is empty in packaging/macos/versions.env; run packaging/macos/checksums.sh pbs and paste the line"
 
 note "building Audicle $APP_VERSION on macOS $(sw_vers -productVersion) for macOS $MACOS_MIN_VERSION or later"
@@ -108,10 +108,12 @@ cp "$ROOT/VERSION" "$RES/app/VERSION"
 cp "$ROOT/scripts/rotate_master_passphrase.py" "$RES/app/scripts/"
 rsync -a --delete "$ROOT/frontend/dist/" "$RES/app/static/ui/"
 cp "$ROOT"/tts-wrapper/*.py "$RES/tts-wrapper/"
-for f in main.py listen.py config.py engine.py chatterbox_engine.py; do
+for f in main.py listen.py config.py engine.py chatterbox_engine.py mlx_engine.py; do
   [ -f "$RES/tts-wrapper/$f" ] || die "tts-wrapper/$f was not copied"
 done
 cp "$MAC_DIR/server.env" "$RES/server.env"
+# The launcher starts every child through this stub (BundleLayout.parentGuard).
+cp "$MAC_DIR/launcher/Resources/parent_guard.py" "$RES/parent_guard.py"
 
 note "helper binaries and licenses"
 cp "$DEPS_PREFIX/bin/ffmpeg" "$DEPS_PREFIX/bin/ffprobe" "$RES/bin/"
@@ -141,7 +143,7 @@ note "import check from the bundle"
 SCRATCH=$TMP/scratch
 mkdir -p "$SCRATCH"
 run_py() { (cd "$1" && shift && env -i PATH=/usr/bin:/bin PYTHONDONTWRITEBYTECODE=1 HOME="$SCRATCH" DATA_DIR="$SCRATCH/data" \
-  TTS_DEVICE=mps "$PY" -B "$@"); }
+  TTS_DEVICE=mlx "$PY" -B "$@"); }
 run_py "$RES/app" - "$MAC_DIR/requirements-macos.txt" <<'PY'
 import importlib
 import importlib.metadata as md
@@ -171,10 +173,16 @@ PY
 run_py "$RES/tts-wrapper" - <<'PY'
 import importlib
 
-for name in ("main", "chatterbox_engine", "chatterbox.tts_turbo", "chatterbox.mtl_tts", "perth", "librosa", "numba",
-             "faster_whisper", "transformers", "mlx.core", "mlx_audio", "sounddevice", "miniaudio", "sentencepiece"):
+for name in ("main", "listen", "chatterbox_engine", "mlx_engine", "chatterbox.tts_turbo", "chatterbox.mtl_tts", "perth",
+             "librosa", "numba", "faster_whisper", "transformers", "mlx.core", "mlx_audio", "sounddevice", "miniaudio",
+             "sentencepiece"):
     importlib.import_module(name)
 from mlx_audio.tts.utils import load_model  # noqa: F401,E402
+
+# The MLX engine applies the PerTh watermark by default and refuses to load when this is None.
+import perth  # noqa: E402
+
+assert perth.PerthImplicitWatermarker is not None, "perth.PerthImplicitWatermarker is None (resemble-perth deps missing)"
 
 print("wrapper and MLX imports ok")
 PY

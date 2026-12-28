@@ -1,18 +1,20 @@
 #!/usr/bin/env bash
 # Checks a built bundle the way the launcher runs it. Usage: smoke_test.sh [path/to/Audicle.app]
 #   SMOKE_NO_GPU=1       skip the MPS and MLX tensor checks (a Mac VM with no GPU)
-#   SMOKE_TTS_START=1    also start the TTS wrapper and wait for its model (downloads gigabytes on first run)
+#   SMOKE_SKIP_TTS=1     do not start the TTS wrapper (it loads the MLX model; the first run downloads gigabytes)
+#   SMOKE_REFERENCE_WAV  path to a reference voice (WAV, a few seconds of clean speech); enables the /generate call
+#   SMOKE_HF_HOME        Hugging Face cache to use; default is the real ~/.cache/huggingface, so the model is kept
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 require_mac_arm64
 require_cmd curl otool codesign openssl lsof
+REAL_HOME=$HOME
 
 APP_PATH=${1:-$APP}
 R=$APP_PATH/Contents/Resources
 PY=$R/python/bin/python$PBS_PYTHON_MINOR
 [ -x "$PY" ] || die "no bundle at $APP_PATH"
-PORT=8000   # app/listen.py, tts-wrapper/listen.py and render/listen.py all bind 8000; there is no port setting yet
 
 TMP=$(mktemp -d)
 PIDS=
@@ -30,7 +32,8 @@ sleep 1
 note "bundle shape"
 for p in Info.plist MacOS/$APP_NAME Frameworks Resources/server.env Resources/bin/ffmpeg Resources/bin/ffprobe \
          Resources/app/app/main.py Resources/app/static/ui/index.html Resources/app/VERSION \
-         Resources/tts-wrapper/main.py Resources/tts-wrapper/listen.py Resources/licenses/FFMPEG-NOTICE.txt; do
+         Resources/tts-wrapper/main.py Resources/tts-wrapper/listen.py Resources/tts-wrapper/mlx_engine.py \
+         Resources/parent_guard.py Resources/python/bin/python$PBS_PYTHON_MINOR Resources/licenses/FFMPEG-NOTICE.txt; do
   [ -e "$APP_PATH/Contents/$p" ] || die "bundle lacks Contents/$p"
 done
 PLIST=$APP_PATH/Contents/Info.plist
@@ -71,12 +74,28 @@ set -a; . "$R/server.env"; set +a
 export HOME=$TMP/home
 export PATH=$R/bin:/usr/bin:/bin:/usr/sbin:/sbin
 export DATA_DIR=$SUPPORT/data REFERENCE_DIR=$SUPPORT/reference PROMPTS_DIR=$SUPPORT/prompts CORRECTIONS_DIR=$SUPPORT/corrections
-export APP_BIND_HOST=127.0.0.1 TTS_BIND_HOST=127.0.0.1 BASE_URL="http://localhost:$PORT"
+[ "${TTS_DEVICE:-}" = mlx ] || die "server.env sets TTS_DEVICE=${TTS_DEVICE:-<unset>}, expected mlx"
+# Two free loopback ports, picked together so they differ; the listen modules read APP_PORT and TTS_PORT.
+read -r APP_PORT TTS_PORT < <("$PY" -I -c '
+import socket
+socks = [socket.socket() for _ in range(2)]
+for s in socks:
+    s.bind(("127.0.0.1", 0))
+print(*(s.getsockname()[1] for s in socks))')
+export APP_PORT TTS_PORT
+export APP_BIND_HOST=127.0.0.1 TTS_BIND_HOST=127.0.0.1 BASE_URL="http://127.0.0.1:$APP_PORT"
 AUDICLE_APP_LAUNCHER_SECRET=$(openssl rand -hex 16)
 TTS_SERVICE_SECRET=$(openssl rand -hex 16)
 export AUDICLE_APP_LAUNCHER_SECRET TTS_SERVICE_SECRET
-export TTS_URL="http://127.0.0.1:$PORT" TTS_REFERENCE_PATH=$SUPPORT/reference/voice.wav
-export HF_HOME=$SUPPORT/hf TTS_HOME=$SUPPORT/tts_home XDG_CACHE_HOME=$SUPPORT/cache NUMBA_CACHE_DIR=$SUPPORT/numba MPLCONFIGDIR=$SUPPORT/mpl
+export TTS_URL="http://127.0.0.1:$TTS_PORT" TTS_REFERENCE_PATH=$SUPPORT/reference/voice.wav
+# The launcher passes the real HOME, so the model lands in the real Hugging Face cache; keep that here.
+export HF_HOME=${SMOKE_HF_HOME:-$REAL_HOME/.cache/huggingface}
+export XDG_CACHE_HOME=$SUPPORT/cache NUMBA_CACHE_DIR=$SUPPORT/numba MPLCONFIGDIR=$SUPPORT/mpl
+mkdir -p "$SUPPORT/reference"
+if [ -n "${SMOKE_REFERENCE_WAV:-}" ]; then
+  [ -f "$SMOKE_REFERENCE_WAV" ] || die "SMOKE_REFERENCE_WAV=$SMOKE_REFERENCE_WAV does not exist"
+  cp "$SMOKE_REFERENCE_WAV" "$TTS_REFERENCE_PATH"
+fi
 
 note "ffmpeg: license and Audicle's own commands"
 "$R/bin/ffmpeg" -hide_banner -version | sed -n 1,2p
@@ -115,7 +134,7 @@ echo "mp3 encode, loudnorm, m4b with chapters and cover, and upload decode all w
 
 note "python stack"
 (cd "$R/app" && "$PY" -B -c "import app.main, app.worker, soundfile, torch; print('backend imports ok')")
-(cd "$R/tts-wrapper" && "$PY" -B -c "import main, chatterbox_engine, mlx.core, mlx_audio; print('wrapper imports ok')")
+(cd "$R/tts-wrapper" && "$PY" -B -c "import main, chatterbox_engine, mlx_engine, mlx.core, mlx_audio, perth; assert perth.PerthImplicitWatermarker is not None; print('wrapper imports ok')")
 if [ "${SMOKE_NO_GPU:-0}" = 1 ]; then
   echo "SMOKE_NO_GPU=1: skipping the MPS and MLX tensor checks"
 else
@@ -134,8 +153,10 @@ print("torch MPS and MLX Metal ok")
 PY
 fi
 
-# lsof exits 0 and prints when something already listens.
-if lsof -nP -iTCP:"$PORT" -sTCP:LISTEN >/dev/null 2>&1; then die "port $PORT is in use; stop what listens there first"; fi
+for port in "$APP_PORT" "$TTS_PORT"; do
+  # lsof exits 0 and prints when something already listens.
+  if lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1; then die "port $port is in use; rerun to pick other ports"; fi
+done
 
 wait_healthy() {
   local url=$1 pid=$2 log=$3 limit=$4 deadline=$((SECONDS + $4))
@@ -146,34 +167,63 @@ wait_healthy() {
   done
 }
 
-note "web process and worker on 127.0.0.1:$PORT"
-(cd "$R/app" && exec "$PY" -m app.listen) > "$TMP/web.log" 2>&1 &
-WEB_PID=$!
-PIDS="$WEB_PID"
-(cd "$R/app" && exec "$PY" -m app.worker) > "$TMP/worker.log" 2>&1 &
-WORKER_PID=$!
-PIDS="$PIDS $WORKER_PID"
-wait_healthy "http://127.0.0.1:$PORT/health/live" "$WEB_PID" "$TMP/web.log" 120
-curl -fsS "http://127.0.0.1:$PORT/health/ready" >/dev/null || die "/health/ready failed"
-INDEX=$(curl -fsS "http://127.0.0.1:$PORT/")
+# Same order as the launcher: wrapper, then web, then worker, all running together. Each child runs through
+# parent_guard.py with an open stdin pipe, as in ProcessPlan; a FIFO that this shell holds open stands in for it
+# (the guard exits its child on end of file, so /dev/null would stop it at once).
+GUARD=$R/parent_guard.py
+mkfifo "$TMP/stdin.fifo"
+exec 9<>"$TMP/stdin.fifo"
+start() { # start NAME DIR ARGS...
+  local name=$1 dir=$2
+  shift 2
+  (cd "$dir" && exec "$PY" "$GUARD" "$@") <&9 9<&- > "$TMP/$name.log" 2>&1 &
+  STARTED_PID=$!
+  PIDS="$PIDS $STARTED_PID"
+}
+
+if [ "${SMOKE_SKIP_TTS:-0}" = 1 ]; then
+  echo "SMOKE_SKIP_TTS=1: TTS wrapper not started"
+else
+  note "tts wrapper on 127.0.0.1:$TTS_PORT (loads the MLX model; the first run downloads it)"
+  start tts "$R/tts-wrapper" listen.py
+  TTS_PID=$STARTED_PID
+fi
+
+note "web process and worker on 127.0.0.1:$APP_PORT"
+start web "$R/app" app.listen
+WEB_PID=$STARTED_PID
+start worker "$R/app" app.worker
+WORKER_PID=$STARTED_PID
+wait_healthy "http://127.0.0.1:$APP_PORT/health/live" "$WEB_PID" "$TMP/web.log" 120
+curl -fsS "http://127.0.0.1:$APP_PORT/health/ready" >/dev/null || die "/health/ready failed"
+INDEX=$(curl -fsS "http://127.0.0.1:$APP_PORT/")
 grep -qi '<div id="root"' <<<"$INDEX" || die "the web UI is not served at /"
 sleep 3
 kill -0 "$WORKER_PID" 2>/dev/null || { tail -n 40 "$TMP/worker.log" >&2; die "the worker exited"; }
 echo "web /health/live, /health/ready and the UI answered; worker still running"
-kill "$WEB_PID" "$WORKER_PID" 2>/dev/null || true
-wait "$WEB_PID" "$WORKER_PID" 2>/dev/null || true
-PIDS=
 
-if [ "${SMOKE_TTS_START:-0}" = 1 ]; then
-  note "tts wrapper (waits for the model; first run downloads it)"
-  (cd "$R/tts-wrapper" && exec "$PY" listen.py) > "$TMP/tts.log" 2>&1 &
-  TTS_PID=$!
-  PIDS="$TTS_PID"
-  wait_healthy "http://127.0.0.1:$PORT/health/live" "$TTS_PID" "$TMP/tts.log" 3600
+if [ "${SMOKE_SKIP_TTS:-0}" != 1 ]; then
+  wait_healthy "http://127.0.0.1:$TTS_PORT/health/live" "$TTS_PID" "$TMP/tts.log" 3600
   echo "wrapper /health/live answered"
-else
-  echo "TTS wrapper start skipped (SMOKE_TTS_START=1 runs it)"
+  # /health needs the secret and answers 503 until a reference voice is loaded, so read the body without -f.
+  curl -sS -H "X-Audicle-Service-Secret: $TTS_SERVICE_SECRET" "http://127.0.0.1:$TTS_PORT/health" > "$TMP/tts-health.json"
+  "$PY" -I -c 'import json, sys; d = json.load(open(sys.argv[1])); assert d.get("device") == "mlx", d; print("wrapper /health device:", d["device"], "engine:", d.get("engine"))' \
+    "$TMP/tts-health.json" || { cat "$TMP/tts-health.json" >&2; die "wrapper /health does not report device mlx"; }
+  if [ -f "$TTS_REFERENCE_PATH" ]; then
+    curl -fsS -H "X-Audicle-Service-Secret: $TTS_SERVICE_SECRET" -H 'Content-Type: application/json' \
+      -d '{"text":"This is a short test of the speech engine.","episode_id":"smoke","chunk_index":0}' \
+      "http://127.0.0.1:$TTS_PORT/generate" > "$TMP/generate.json" || { tail -n 40 "$TMP/tts.log" >&2; die "/generate failed"; }
+    "$PY" -I -c 'import json, sys; d = json.load(open(sys.argv[1])); assert d["duration_secs"] > 0.5 and d["sample_rate"] > 0, d; print("generate ok: %.2f s at %d Hz" % (d["duration_secs"], d["sample_rate"]))' \
+      "$TMP/generate.json" || { cat "$TMP/generate.json" >&2; die "/generate returned an unusable result"; }
+  else
+    echo "no reference voice: /generate skipped (set SMOKE_REFERENCE_WAV to a WAV of a few seconds of clean speech to run it)"
+  fi
 fi
+
+exec 9<&-
+kill $PIDS 2>/dev/null || true
+wait $PIDS 2>/dev/null || true
+PIDS=
 
 note "bundle left untouched"
 CHANGED=$(find "$APP_PATH" -newer "$TMP/marker" -print | head -n 10)

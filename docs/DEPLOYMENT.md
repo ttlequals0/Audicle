@@ -110,7 +110,7 @@ PY
 - Login is rate limited (`LOGIN_RATE_LIMIT`, default `10/minute`) with an IP lockout on repeated failures. IPv6 clients are keyed by their /64 network, so rotating addresses inside one /64 does not evade either. Behind a reverse proxy, set `TRUST_PROXY_HEADERS=true` and `TRUSTED_PROXY_HOPS` or every client shares the proxy's IP for lockout purposes; do not enable it without a trusted proxy in front.
 - [Authenticated feeds](feeds-and-podcasting.md#authenticated-feeds) gate the public feed and media. The render sidecar and TTS wrapper are internal-only; never expose them.
 
-Publish only `GET` and `HEAD` for the configured RSS path and referenced `/media/` assets. Keep `/`, `/api/v1/`, `/redoc`, health routes, and port 8000 on the private administration origin. Preserve feed-key query parameters and keyed artwork paths at the edge. Protected responses use `private, no-store`; bypass and purge shared caches when rotating a feed key.
+Publish only `GET` and `HEAD` for the configured RSS path and referenced `/media/` assets. Keep `/`, `/api/v1/`, `/redoc`, health routes, and the app port (8000 unless `APP_PORT` changes it) on the private administration origin. Preserve feed-key query parameters and keyed artwork paths at the edge. Protected responses use `private, no-store`; bypass and purge shared caches when rotating a feed key.
 
 The public proxy should use an explicit route allowlist:
 
