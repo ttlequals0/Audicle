@@ -99,7 +99,7 @@ A feed uses the first of these that exists:
 2. Its own artwork URL.
 3. The default feed's uploaded image.
 4. The default feed's artwork URL.
-5. The built-in cover.
+5. The fallback cover: `DEFAULT_ARTWORK_URL` when set, otherwise the built-in cover.
 
 Use an absolute HTTP or HTTPS URL without credentials, spaces, or control characters. An uploaded image takes precedence and stays in place when you set a URL. The editor shows which one is in use. An artwork URL set to an empty value skips steps 3 and 4.
 

@@ -128,10 +128,8 @@ def render(
     # Only the server-local /media/default.jpg fallback is gated, so it is the
     # one that gets keyed (in the path -- it is an image URL). The operator/
     # branded URLs point off-origin at public images we don't serve or gate.
-    artwork_url = _raw_github_url(
-        settings.FEED_ARTWORK_URL
-        or settings.DEFAULT_ARTWORK_URL
-        or default_cover_url(settings.BASE_URL, feed_id, feed_auth_key)
+    artwork_url = _raw_github_url(settings.FEED_ARTWORK_URL) or fallback_cover_url(
+        settings.DEFAULT_ARTWORK_URL, settings.BASE_URL, feed_id, feed_auth_key
     )
     # Artwork URLs stay extension-clean (no ?v=): Apple requires the cover URL to
     # end in .jpg/.png, and apps that validate this drop a query-string URL.
@@ -424,6 +422,14 @@ def media_url(
     url = f"{base}/media/{episode_id}.{ext}"
     url = _append_version(url, version) or url
     return _append_key(url, key)
+
+
+def fallback_cover_url(
+    default_artwork_url: str, base_url: str, feed_id: str | None, key: str | None = None
+) -> str:
+    """The cover podcast apps get when nothing else applies: DEFAULT_ARTWORK_URL, else the built-in one."""
+
+    return _raw_github_url(default_artwork_url) or default_cover_url(base_url, feed_id, key)
 
 
 def default_cover_url(base_url: str, feed_id: str | None, key: str | None = None) -> str:
