@@ -311,16 +311,15 @@ class CamoufoxRenderer:
         submitted = False
         try:
             proxy = {"server": self._proxy_url} if self._proxy_url else None
-            # The filter is the only guard: block WebRTC and send loopback through the proxy too.
-            guard = (
-                {
-                    "block_webrtc": True,
-                    "firefox_user_prefs": {"network.proxy.allow_hijacking_localhost": True},
+            kwargs = {"headless": self._headless, "proxy": proxy}
+            if self._filtered:  # the filter is the only guard: no WebRTC, loopback and failover stay proxied
+                kwargs["block_webrtc"] = True
+                kwargs["firefox_user_prefs"] = {
+                    "network.proxy.allow_hijacking_localhost": True,
+                    "network.proxy.failover_direct": False,
+                    "network.proxy.no_proxies_on": "",
                 }
-                if self._filtered
-                else {}
-            )
-            async with AsyncCamoufox(headless=self._headless, proxy=proxy, **guard) as browser:
+            async with AsyncCamoufox(**kwargs) as browser:
                 page = await browser.new_page()
                 if cookies:
                     await page.context.add_cookies(parse_cookie_header(cookies, url))

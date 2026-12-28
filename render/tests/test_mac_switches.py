@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ipaddress
+import socket
 
 import pytest
 from fastapi.testclient import TestClient
@@ -30,16 +31,14 @@ def test_is_public_address(address: str, public: bool) -> None:
     assert is_public_address(ipaddress.ip_address(address)) is public
 
 
-@pytest.mark.parametrize("raw", ["true", "TRUE", "1", "yes", "On"])
-def test_env_flag_true(monkeypatch, raw) -> None:
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [(v, True) for v in ("true", "TRUE", "1", "yes", "On")]
+    + [(v, False) for v in ("", "false", "0", "No", "OFF")],
+)
+def test_env_flag_values(monkeypatch, raw, expected) -> None:
     monkeypatch.setenv("X_FLAG", raw)
-    assert env_flag("X_FLAG") is True
-
-
-@pytest.mark.parametrize("raw", ["", "false", "0", "No", "OFF"])
-def test_env_flag_false(monkeypatch, raw) -> None:
-    monkeypatch.setenv("X_FLAG", raw)
-    assert env_flag("X_FLAG") is False
+    assert env_flag("X_FLAG") is expected
 
 
 def test_env_flag_unset_and_invalid(monkeypatch) -> None:
@@ -59,10 +58,12 @@ def test_filter_and_proxy_url_together_fail_at_startup(monkeypatch) -> None:
 
 def test_filter_off_by_default_and_invalid_value_rejected(monkeypatch) -> None:
     monkeypatch.delenv("RENDER_EGRESS_FILTER", raising=False)
-    assert main._egress_filter_enabled() is False
+    monkeypatch.delenv("RENDER_PROXY_URL", raising=False)
+    monkeypatch.setattr(main, "_default_renderer", lambda *a, **k: object())
+    assert main.create_app().state.renderer is not None
     monkeypatch.setenv("RENDER_EGRESS_FILTER", "sure")
     with pytest.raises(ValueError):
-        main._egress_filter_enabled()
+        main.create_app()
 
 
 def test_lifespan_starts_filter_and_builds_renderer_with_its_url(monkeypatch) -> None:
@@ -119,7 +120,11 @@ async def test_renderer_passes_headless_proxy_and_block_webrtc(monkeypatch) -> N
         "headless": True,
         "proxy": {"server": "http://127.0.0.1:5555"},
         "block_webrtc": True,
-        "firefox_user_prefs": {"network.proxy.allow_hijacking_localhost": True},
+        "firefox_user_prefs": {
+            "network.proxy.allow_hijacking_localhost": True,
+            "network.proxy.failover_direct": False,
+            "network.proxy.no_proxies_on": "",
+        },
     }
 
 
@@ -138,8 +143,6 @@ def test_invalid_headless_value_fails_at_construction(monkeypatch) -> None:
 
 
 async def test_filtered_renderer_fails_closed_on_dns_failure(monkeypatch) -> None:
-    import socket
-
     def no_dns(*args, **kwargs):
         raise socket.gaierror("no dns")
 

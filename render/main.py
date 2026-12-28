@@ -102,13 +102,6 @@ def _default_renderer(proxy_url: str | None = None, filtered: bool = False) -> R
     return CamoufoxRenderer(proxy_url=proxy_url, filtered=filtered)
 
 
-def _egress_filter_enabled() -> bool:
-    enabled = env_flag("RENDER_EGRESS_FILTER")
-    if enabled and os.environ.get("RENDER_PROXY_URL"):
-        raise ValueError("RENDER_EGRESS_FILTER and RENDER_PROXY_URL cannot both be set")
-    return enabled
-
-
 SECRET_HEADER = "X-Audicle-Service-Secret"
 _LIVENESS_PATH = "/health/live"
 
@@ -136,7 +129,9 @@ class ServiceSecretMiddleware:
 
 
 def create_app(renderer: Renderer | None = None) -> FastAPI:
-    filter_enabled = _egress_filter_enabled()
+    filter_enabled = env_flag("RENDER_EGRESS_FILTER")
+    if filter_enabled and os.environ.get("RENDER_PROXY_URL"):
+        raise ValueError("RENDER_EGRESS_FILTER and RENDER_PROXY_URL cannot both be set")
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
