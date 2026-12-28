@@ -49,14 +49,19 @@ The web and worker processes start together. A lock on the data directory makes 
 
 When Audicle generated the key, two places show it. Both need an admin password and a signed-in session.
 
-- The setup page shows it once in the Save your encryption key step, with a Copy key button and an I saved this key tick. The step is skipped when `AUDICLE_MASTER_PASSPHRASE` is set or when you have already ticked it.
-- Settings > System > Admin access has Show encryption key and Hide encryption key buttons. This stays available after you confirm the key, and a reminder sits above it while you have not.
+- The setup page shows it in the Save your encryption key step until you confirm it, with a Copy key button, an I saved this key checkbox and a Skip for now button. The step is skipped when `AUDICLE_MASTER_PASSPHRASE` is set or when you have already confirmed the key.
+- Settings > System > Admin access has Show encryption key and Hide encryption key buttons. This stays available after you confirm the key, for any signed-in admin.
+
+While you have not confirmed the key, a reminder sits above those buttons and a second one sits at the top of the Settings page. Showing the key in Settings also shows the I saved this key checkbox. Selecting it confirms the key and removes both reminders. This is how an install that skipped the setup step confirms later.
+
+Settings clears a shown key when you select Hide, collapse the section, leave the System category or switch to another browser tab.
 
 Who can read the key:
 
 - Anyone signed in as admin can show the key, including anyone who holds an admin session cookie. The key opens every stored secret in a copy of the database, so protect the admin password and sessions like the key itself.
 - The key routes answer `409` while no admin password exists, and `404` when the passphrase comes from the environment or no key exists. Audicle never returns an environment passphrase.
-- The response is sent with `Cache-Control: no-store`, is limited to 30 requests per hour per client, and is never written to the log. The browser keeps it in page memory only while it is shown.
+- The response is sent with `Cache-Control: no-store`, is limited to 30 requests per hour, and is never written to the log. The browser keeps it in page memory only while it is shown.
+- The limit applies to the key route and to the route that records your confirmation. It is counted per client address. Behind a reverse proxy every admin shares one count unless `TRUST_PROXY_HEADERS` is set.
 - The setup state reports the source and whether you confirmed saving the key, never the key.
 
 ## Fresh install and existing install
@@ -95,7 +100,7 @@ With no key, Audicle cannot encrypt, so it refuses to save a secret instead of w
 - Saving an API key in Settings returns `409` and names `AUDICLE_MASTER_PASSPHRASE`. Other settings in the same request are not saved either. Clearing a key still works.
 - Saving a host rule with a new or changed cookie jar returns `409` with the same advice. A rule with no jar saves as usual. So does a rule whose jar comes back as the mask: the stored jar is kept as it is, with no key needed, so an install from before encryption can still change other rules. Clearing the jar works too, but only with an empty string: a rule that leaves `cookies` out, or sends `null`, keeps its jar.
 - A warning box at the top of the Settings page lists a missing key, the number of secrets still stored as plain text and the number that cannot be read. It is absent when all is well. It shows the `AUDICLE_MASTER_PASSPHRASE` set-up hint only when no key is loaded. When a key is loaded but cannot read some secrets, the box says to restore the previous passphrase or key file, or enter them again, and links to [Losing the key](#losing-the-key). The Culvert section keeps its switch off while there is no key, and a refused save shows the server's message beside the control.
-- Turning Culvert on (in Settings or from the setup page), changing its server and resetting its address return `409`. The message reads "Secret encryption must be set up before Culvert can store its address." The Culvert response reports `crypto_ready`. Every refusal for a missing key carries `details.code` set to `crypto_unavailable`.
+- Turning Culvert on (in Settings or from the setup page), changing its server and resetting its address return `409`. The message reads "Secret encryption must be set up before Culvert can store its address." The Culvert response reports `crypto_ready`. Every refusal for a missing key includes `details.code` set to `crypto_unavailable`.
 - A secret that cannot be decrypted is treated as not set, and the environment value applies. Extraction gets no cookies from a jar that cannot be decrypted. The log names the setting and never the value.
 - With no key, an encrypted jar still shows as set in Settings > Site overrides and is not flagged, because a key would open it. The warning box says the key is missing. With a key loaded that cannot open a jar, the rule reports `cookies_unreadable: true` and the field says the cookies cannot be read with the current key. Saving it unchanged keeps the stored jar, so a restored key reads it again. Enter new cookies to replace it, or save an empty value to delete it. The note under the field mentions replacing only.
 - An unchanged jar is matched to its stored rule by the rule's `id`, and it stays with that rule's host. If the host changes while the cookies are unchanged, the save returns `400` and nothing is stored. A client that sends no `id` is matched by host when exactly one stored rule has that host. Otherwise the save returns `400` as ambiguous, and nothing is stored.
