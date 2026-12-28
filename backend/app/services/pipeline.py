@@ -23,6 +23,7 @@ Conventions enforced here:
 from __future__ import annotations
 
 import asyncio
+import glob
 import logging
 import math
 import re
@@ -219,7 +220,7 @@ class JobCancelledError(Exception):
 
 
 class TTSUnresolvedAbortError(Exception):
-    pass
+    """Its message is shown to the user as the job error."""
 
 
 def _load_job(job_id: str, settings: Settings) -> jobs.Job | None:
@@ -600,15 +601,15 @@ async def _run_stages(
 
 
 def _remove_chunk_wavs(settings: Settings, episode_id: str) -> None:
-    """Delete the per-chunk WAVs (and pitch sidecars) this episode's TTS stage wrote.
-    _stage_audio removes them on its own path; a failed or stopped TTS stage never gets there."""
+    """Delete the per-chunk WAVs and pitch sidecars a TTS stage left behind.
+    Safe by name only because the worker runs one job at a time."""
 
     pattern = re.compile(rf"{re.escape(episode_id)}_chunk_\d+\.wav(\.pitchbest)?")
     try:
-        leftovers = [p for p in media_dir(settings).iterdir() if pattern.fullmatch(p.name)]
+        candidates = list(media_dir(settings).glob(f"{glob.escape(episode_id)}_chunk_*"))
     except OSError:
         return
-    audio.remove_quietly(*leftovers)
+    audio.remove_quietly(*(p for p in candidates if pattern.fullmatch(p.name)))
 
 
 async def _run_stage(
@@ -1932,6 +1933,7 @@ async def _stage_tts(
             },
         )
         # A cancel that landed during this chunk wins over the early stop.
+        # The stop also runs after the last chunk: a mostly degraded job must not publish.
         _raise_if_cancelled(job.id, settings)
         _raise_if_mostly_unresolved(settings, index + 1, unresolved_count, total)
     logger.info(
