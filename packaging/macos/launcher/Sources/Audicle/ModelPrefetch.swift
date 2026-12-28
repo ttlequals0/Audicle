@@ -209,8 +209,8 @@ final class ModelPrefetch {
             onStepFinish?(queue.removeFirst())
             next()
         } else {
-            // The browser script exits 2 for a permanent failure; the error event may arrive after the exit.
-            if let step = queue.first { onStepFailed?(step, permanentFailure || status == 2) }
+            // The browser script exits 3 for a permanent failure; the error event may arrive after the exit.
+            if let step = queue.first { onStepFailed?(step, permanentFailure || status == 3) }
             currentStep = nil
             onProgress?(nil)
             onFinish?(false)

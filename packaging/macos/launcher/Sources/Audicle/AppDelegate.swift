@@ -578,7 +578,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard !confirmingRestart else { return }
         guard server.state == .running else {
             beforeRestart?()
-            server.restart()
+            server.restart(retryRender: true)
             return
         }
         confirmingRestart = true
@@ -590,7 +590,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             confirmingRestart = false
             guard proceed, !terminating, !confirmingQuit else { return }
             beforeRestart?()
-            server.restart()
+            server.restart(retryRender: true)
         }
     }
 

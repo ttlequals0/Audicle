@@ -22,8 +22,8 @@ struct ProcessSpec: Equatable {
     // An unexpected exit stops every process and restarts them all with new secrets and ports, because the
     // other processes hold this one's secret and address.
     let restartsStack: Bool
-    // The app works without this process. A failure to bring it up, or repeated exits, restarts the stack once without it
-    // and never stops the app.
+    // The app works without this process. A failure to bring it up restarts the stack once without it. An exit restarts
+    // the stack with it; the third exit within a minute restarts the stack without it. It never stops the app.
     let optional: Bool
 
     // An optional process that is not up quickly is dropped; the render process answered in under a second in testing.

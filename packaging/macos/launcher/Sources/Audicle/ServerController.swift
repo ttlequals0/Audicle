@@ -52,6 +52,8 @@ final class ServerController {
     private var launchDefaults: [String: String] = [:]
     // Survives full restarts, so a wrapper that keeps dying ends in a stop and not an endless loop.
     private var stackPolicy = RestartPolicy()
+    // Exits of an optional process are counted apart, so they never hide or add to a required one's.
+    private var optionalPolicy = RestartPolicy()
     // Set when an optional process failed; the stack then runs without it until a user-initiated start or restart.
     private(set) var renderDisabled = false
     // True while the web process is bound to all interfaces.
@@ -309,9 +311,9 @@ final class ServerController {
 
     // MARK: stop
 
-    // A restart the user asked for tries the render process again.
-    func restart(exposed: Bool = false) {
-        renderDisabled = false
+    // Only a restart the user asked for tries a dropped render process again; an exposure change keeps it dropped.
+    func restart(exposed: Bool = false, retryRender: Bool = false) {
+        if retryRender { renderDisabled = false }
         stop { [weak self] in self?.launch(exposed: exposed) }
     }
 
@@ -527,12 +529,13 @@ final class ServerController {
 
     // Stops every process, then starts them all again with new secrets and ports.
     private func restartStack(after name: String) {
-        switch stackPolicy.recordExit(at: Date()) {
+        let optionalSpec = specs.first { $0.name == name && $0.optional }
+        let decision = optionalSpec == nil ? stackPolicy.recordExit(at: Date()) : optionalPolicy.recordExit(at: Date())
+        switch decision {
         case .giveUp:
             let message = "\(name) stopped three times within a minute, so Audicle stopped everything."
-            if let spec = specs.first(where: { $0.name == name }), spec.optional {
-                // The exits were the optional process's; the others start with a clean count.
-                stackPolicy.reset()
+            if let spec = optionalSpec {
+                optionalPolicy.reset()
                 specFailed(spec, reason: "stopped three times within a minute", giveUpMessage: message)
             } else {
                 giveUp(message)

@@ -76,7 +76,7 @@ def test_digest_mismatch_removes_the_install_and_is_permanent(
 ) -> None:
     cache.fetch_effect = lambda: cache.install({"version": "159.0", "build": "beta.43", "sha256": "ab" * 32})
     code, events = run(capsys)
-    assert code == 2
+    assert code == 3
     assert events[0]["event"] == "error" and events[0]["permanent"] is True
     assert not cache.folder.exists()
     assert (cache.install_dir / "browsers").is_dir()
@@ -87,7 +87,7 @@ def test_missing_sha256_is_permanent_and_removes_the_install(
 ) -> None:
     cache.fetch_effect = lambda: cache.install({"version": "159.0", "build": "beta.43"})
     code, events = run(capsys)
-    assert code == 2
+    assert code == 3
     assert events[0]["permanent"] is True and "no SHA-256" in events[0]["message"]
     assert not cache.folder.exists()
 
@@ -97,7 +97,7 @@ def test_wrong_build_is_permanent_and_removes_the_install(
 ) -> None:
     cache.fetch_effect = lambda: cache.install({"version": "160.0", "build": "beta.1", "sha256": DIGEST})
     code, events = run(capsys)
-    assert code == 2
+    assert code == 3
     assert events[0]["permanent"] is True and "160.0-beta.1" in events[0]["message"]
     assert not cache.folder.exists()
 
@@ -156,9 +156,9 @@ def test_remove_guard_refuses_a_folder_outside_the_browsers_folder(tmp_path: Pat
 
 
 def test_bad_arguments_are_permanent(capsys: pytest.CaptureFixture[str]) -> None:
-    assert run(capsys, digest="nothex")[0] == 2
-    assert run(capsys, build="official")[0] == 2
-    assert fetch_browser.main(["fetch_browser.py"]) == 2
+    assert run(capsys, digest="nothex")[0] == 3
+    assert run(capsys, build="official")[0] == 3
+    assert fetch_browser.main(["fetch_browser.py"]) == 3
 
 
 def _live(tmp_path: Path) -> Path:
@@ -200,7 +200,7 @@ def test_staging_digest_mismatch_leaves_the_live_cache_untouched(
     marker = _old_live_install(live)
     cache.fetch_effect = lambda: cache.install({"version": "159.0", "build": "beta.43", "sha256": "ab" * 32})
     code, events = run(capsys, live=live)
-    assert code == 2
+    assert code == 3
     assert events[0]["permanent"] is True
     assert marker.is_file()
     assert not cache.install_dir.exists()

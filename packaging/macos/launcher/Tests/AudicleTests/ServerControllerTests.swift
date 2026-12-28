@@ -101,6 +101,22 @@ final class ServerControllerTests: XCTestCase {
         XCTAssertEqual(controller.specs.map(\.name), ["tts-wrapper", "web", "worker"])
     }
 
+    func testAnExposureRestartKeepsRenderDropped() async throws {
+        let controller = try makeController()
+        controller.specs = plan()
+        let first = expectation(description: "first start without render")
+        controller.onGaveUp = { _ in first.fulfill() }
+        controller.specFailed(controller.specs[1], reason: "failed in the test", giveUpMessage: "unused")
+        await fulfillment(of: [first], timeout: 30)
+
+        let second = expectation(description: "second start, still without render")
+        controller.onGaveUp = { _ in second.fulfill() }
+        controller.restart(exposed: true)
+        XCTAssertTrue(controller.renderDisabled)
+        await fulfillment(of: [second], timeout: 30)
+        XCTAssertEqual(controller.specs.map(\.name), ["tts-wrapper", "web", "worker"])
+    }
+
     func testAUserRestartTriesRenderAgain() async throws {
         let controller = try makeController()
         controller.specs = plan()
@@ -112,7 +128,7 @@ final class ServerControllerTests: XCTestCase {
 
         let second = expectation(description: "second start with render")
         controller.onGaveUp = { _ in second.fulfill() }
-        controller.restart()
+        controller.restart(retryRender: true)
         XCTAssertFalse(controller.renderDisabled)
         await fulfillment(of: [second], timeout: 30)
         XCTAssertEqual(controller.specs.map(\.name), ["tts-wrapper", "render", "web", "worker"])

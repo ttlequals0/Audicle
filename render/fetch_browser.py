@@ -7,7 +7,7 @@ must point at a staging folder that nothing else reads: the script fetches and v
 staging camoufox folder into <cache home>/camoufox, so the live cache only ever receives a verified build.
 
 Stdout carries one JSON event per failure; camoufox prints its own progress text there too.
-Exit codes: 0 verified, 1 failed and worth retrying, 2 permanent (wrong build, digest mismatch, no digest).
+Exit codes: 0 verified, 1 failed and worth retrying, 3 permanent (wrong build, digest mismatch, no digest).
 """
 
 from __future__ import annotations
@@ -23,7 +23,8 @@ import sys
 from pathlib import Path
 
 EXIT_RETRY = 1
-EXIT_PERMANENT = 2
+# Not 2: the interpreter itself exits 2 when it cannot open the script.
+EXIT_PERMANENT = 3
 SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 
 
@@ -76,7 +77,7 @@ def clear_staging(staging: Path, live: Path) -> None:
     if staging.name != "camoufox" or staging.resolve() == live.resolve() or live.resolve().is_relative_to(
         staging.resolve()
     ):
-        raise FetchError(f"refusing to clear {staging}: it is not a staging folder apart from {live}")
+        raise FetchError(f"refusing to clear {staging}: it is not a staging folder apart from {live}", permanent=True)
     if staging.exists():
         remove_within(staging, staging.parent)
 
