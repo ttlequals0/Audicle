@@ -16,6 +16,7 @@ from app.services import auth, feeds, llm, settings_store, voices
 SETUP_STARTED_KEY = "setup_started"
 SETUP_COMPLETED_KEY = "setup_completed"
 FEED_ACCESS_KEY = "setup_feed_access"
+KEY_ACKNOWLEDGED_KEY = "encryption_key_acknowledged"
 FEED_ACCESS_CHOICES = ("culvert", "own_address", "local_only")
 
 
@@ -29,6 +30,14 @@ def mark_complete(conn: sqlite3.Connection) -> None:
 
 def set_feed_access(conn: sqlite3.Connection, choice: str) -> None:
     settings_store.set_(conn, FEED_ACCESS_KEY, choice)
+
+
+def acknowledge_key(conn: sqlite3.Connection) -> None:
+    settings_store.set_(conn, KEY_ACKNOWLEDGED_KEY, "1")
+
+
+def key_acknowledged(conn: sqlite3.Connection) -> bool:
+    return settings_store.get(conn, KEY_ACKNOWLEDGED_KEY) == "1"
 
 
 def is_complete(conn: sqlite3.Connection, password_set: bool | None = None) -> bool:

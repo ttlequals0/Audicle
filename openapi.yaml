@@ -1632,6 +1632,39 @@ paths:
       - {}
       - AdminSession: []
         CsrfToken: []
+  /api/v1/setup/encryption-key:
+    get:
+      tags:
+      - setup
+      summary: The generated encryption key
+      operationId: get_encryption_key_api_v1_setup_encryption_key_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EncryptionKey'
+      security:
+      - {}
+      - AdminSession: []
+  /api/v1/setup/encryption-key/acknowledge:
+    post:
+      tags:
+      - setup
+      summary: Record that the key was saved
+      operationId: post_acknowledge_key_api_v1_setup_encryption_key_acknowledge_post
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KeyAcknowledged'
+      security:
+      - {}
+      - AdminSession: []
+        CsrfToken: []
   /api/v1/episodes:
     get:
       tags:
@@ -3364,6 +3397,15 @@ components:
       - id
       - files_removed
       title: DeleteEpisodeResponse
+    EncryptionKey:
+      properties:
+        key:
+          type: string
+          title: Key
+      type: object
+      required:
+      - key
+      title: EncryptionKey
     EncryptionStatus:
       properties:
         crypto_ready:
@@ -3935,6 +3977,15 @@ components:
       - chapter
       - reprocess
       title: JobListItem
+    KeyAcknowledged:
+      properties:
+        key_acknowledged:
+          type: boolean
+          title: Key Acknowledged
+      type: object
+      required:
+      - key_acknowledged
+      title: KeyAcknowledged
     LoginRequest:
       properties:
         password:
@@ -4311,6 +4362,9 @@ components:
           - generated
           - none
           title: Key Source
+        key_acknowledged:
+          type: boolean
+          title: Key Acknowledged
       type: object
       required:
       - complete
@@ -4320,6 +4374,7 @@ components:
       - is_mac_app
       - crypto_ready
       - key_source
+      - key_acknowledged
       title: SetupState
     SetupSteps:
       properties:
