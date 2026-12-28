@@ -236,11 +236,11 @@ describe("Feed page with one feed", () => {
   });
 
   it("falls back to default artwork before the green tile when an episode cover fails to load", async () => {
-    episodes = [episode("e1", "With cover", ref("f1", "Audicle"), { artwork_path: "/data/media/e1.jpg" })];
+    episodes = [episode("e1", "With cover", ref("f1", "Audicle"), { artwork_path: "/data/media/e1.jpg", artwork_url: "/media/e1-k1.jpg" })];
     renderFeed();
     await screen.findByText("With cover");
     const img = document.querySelector("img.artwork") as HTMLImageElement;
-    expect(img).toHaveAttribute("src", "/media/e1.jpg");
+    expect(img).toHaveAttribute("src", "/media/e1-k1.jpg");
     fireEvent.error(img);
     expect(document.querySelector("img.artwork")).toHaveAttribute("src", "/media/default.jpg");
     fireEvent.error(document.querySelector("img.artwork")!);

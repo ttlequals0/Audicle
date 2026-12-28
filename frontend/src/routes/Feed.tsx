@@ -281,7 +281,7 @@ export default function Feed() {
             aria-label={`Episode ${ep.title ?? ep.source_filename ?? sourceDomain(ep.original_url)}`}
           >
             <div className="flex gap-3">
-              <EpisodeArtwork ep={ep} />
+              <EpisodeArtwork ep={ep} fallbackUrl={feeds.find((f) => f.id === ep.feed?.id)?.artwork_image_url} />
               <div className="flex-1 min-w-0">
                 <div className="flex flex-wrap items-start gap-2 mb-1">
                   {ep.source_type === "upload" ? (
@@ -464,9 +464,12 @@ export default function Feed() {
  * the seeded default). Falls back to a green tile only if the image fails to
  * load (for example, the default is not seeded yet).
  */
-function EpisodeArtwork({ ep }: { ep: Episode }) {
-  const [failed, setFailed] = useState(false);
-  if (failed) {
+function EpisodeArtwork({ ep, fallbackUrl }: { ep: Episode; fallbackUrl: string | undefined }) {
+  const [stage, setStage] = useState<"episode" | "default" | "fallback">("episode");
+  useEffect(() => {
+    setStage("episode");
+  }, [ep.id, ep.artwork_url]);
+  if (stage === "fallback") {
     return (
       <div
         className="artwork"
@@ -474,7 +477,18 @@ function EpisodeArtwork({ ep }: { ep: Episode }) {
       />
     );
   }
-  return <img src={ep.artwork_url} alt="" className="artwork" referrerPolicy="no-referrer" onError={() => setFailed(true)} />;
+  const src = stage === "episode" ? ep.artwork_url : fallbackUrl;
+  return (
+    <img
+      src={src}
+      alt=""
+      className="artwork"
+      referrerPolicy="no-referrer"
+      onError={() =>
+        setStage((s) => (s === "episode" && fallbackUrl && fallbackUrl !== ep.artwork_url ? "default" : "fallback"))
+      }
+    />
+  );
 }
 
 function sourceDomain(url: string): string {
