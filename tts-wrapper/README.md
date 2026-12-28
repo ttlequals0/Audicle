@@ -107,7 +107,7 @@ Structural env vars (`TTS_DEVICE`, `TTS_LANGUAGE`, `TTS_SAMPLE_RATE`, the
 memory limits are explained in
 [the memory ladder](../docs/how-it-works.md#the-wrappers-memory-ladder).
 
-`TTS_BIND_HOST` binds the wrapper to one IP address instead of every interface; empty keeps the default. `TTS_SERVICE_SECRET` makes every route except `/health/live` require the `X-Audicle-Service-Secret` header; empty turns the check off.
+`TTS_BIND_HOST` binds the wrapper to one IP address instead of every interface; empty keeps the default. `TTS_PORT` sets the listening port (1 to 65535, default 8000); set `TTS_URL` on the app to match. `TTS_SERVICE_SECRET` makes every route except `/health/live` require the `X-Audicle-Service-Secret` header; empty turns the check off.
 
 ## GPU pinning
 

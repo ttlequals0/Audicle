@@ -227,6 +227,7 @@ The quality gates. WHISPER_BACKEND selects where ASR runs.
 | `QUEUE_POLL_INTERVAL_SECONDS` | `2.0` | yes |
 | `WEB_WORKERS` | `2` | env-only |
 | `APP_BIND_HOST` | `` | env-only |
+| `APP_PORT` | `8000` | env-only |
 | `WEBHOOK_URL` | `` | yes |
 | `WEBHOOK_TIMEOUT_SECONDS` | `10.0` | yes |
 | `LOG_LEVEL` | `INFO` | yes |
@@ -240,6 +241,8 @@ The quality gates. WHISPER_BACKEND selects where ASR runs.
 `REFERENCE_DIR`, `PROMPTS_DIR` and `CORRECTIONS_DIR` move the voice clips (`voices/slot1.wav` to `slot5.wav`), the cleanup prompts and the pronunciation file. Empty keeps the folders inside the app, which is what Docker uses. Set them when the app folder is read-only.
 
 `APP_BIND_HOST` makes the app listen on one IPv4 or IPv6 address (for example `127.0.0.1`) instead of every interface. Empty keeps the current dual-stack bind. A value that is not an IP address stops startup with an error.
+
+`APP_PORT` sets the TCP port the app listens on. It must be an integer from 1 to 65535, and surrounding spaces are ignored. Empty or unset keeps 8000, which is what Docker uses. Any other value stops startup with an error that names the variable. The container health check reads the same variable.
 
 ## Security
 
@@ -289,6 +292,7 @@ Use the TTS wrapper controls in Settings or `PUT /api/v1/settings/sidecars`. The
 | `TTS_MEMORY_HARD_LIMIT_MB` | `14000` | Still above this after cleanup restarts the wrapper between chunks; 0 disables |
 | `TTS_VRAM_LIMIT_PERCENT` | `90` | Device VRAM use at or above this percent after cleanup restarts the wrapper between chunks. Use must also have grown by at least 5 percent of the card since the wrapper started. 0 disables |
 | `TTS_BIND_HOST` | `` | Bind only this IPv4 or IPv6 address instead of every interface; empty keeps today's dual-stack bind. Anything that is not an IP address stops startup |
+| `TTS_PORT` | `8000` | TCP port the wrapper listens on, an integer from 1 to 65535; empty keeps 8000. Anything else stops startup. Set `TTS_URL` on the app to match |
 | `MALLOC_ARENA_MAX` | `2` (compose) | Caps glibc arenas, bounding allocator growth |
 
 The memory limits are the [memory ladder](how-it-works.md#the-wrappers-memory-ladder). The VRAM limit reads device-wide use, so it counts other processes on the GPU. On a GPU out-of-memory error the wrapper returns 503 and restarts itself.
@@ -319,6 +323,7 @@ The renderer network and firewall settings remain deployment configuration:
 | `RENDER_NETWORK_SUBNET` | `172.30.0.0/24` | Dedicated internal renderer-control subnet |
 | `RENDER_CLIENT_IP` | `172.30.0.2` | Fixed renderer IPv4 address allowed by the proxy |
 | `RENDER_BIND_HOST` | `` | Bind only this IPv4 or IPv6 address instead of every interface; empty keeps today's dual-stack bind. Anything that is not an IP address stops startup |
+| `RENDER_PORT` | `8000` | TCP port the sidecar listens on, an integer from 1 to 65535; empty keeps 8000. Anything else stops startup. Set `RENDER_URL` on the app to match |
 
 Choose an unused private subnet if the default overlaps another Docker network. Keep all four values consistent; startup fails closed when an address or port is invalid.
 
