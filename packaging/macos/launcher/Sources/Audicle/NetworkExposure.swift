@@ -20,19 +20,39 @@ enum NetworkExposure {
         allowNetwork && password == .set
     }
 
+    enum Reason: Equatable {
+        case settingOff, passwordRemoved, statusUnavailable
+    }
+
     enum Action: Equatable {
         case none
         case exposeOnAllInterfaces
-        case returnToLoopback(passwordRemoved: Bool)
+        case returnToLoopback(Reason)
+        case retrySoon
     }
 
-    // What to do about the running web process. A failed check never drops a server that is already exposed:
-    // the server is not answering, so nothing is reachable, and the next answer decides.
-    static func action(allowNetwork: Bool, password: PasswordState, exposed: Bool) -> Action {
+    // Consecutive failed checks, while exposed, that end the exposure.
+    static let unknownLimit = 2
+
+    // What to do about the running web process. consecutiveUnknown counts this result and the unknown results
+    // right before it. Fail closed: while exposed, one failed check triggers a quick retry and a second ends the
+    // exposure. While not exposed, an unknown result never exposes anything.
+    static func action(
+        allowNetwork: Bool, password: PasswordState, exposed: Bool, consecutiveUnknown: Int
+    ) -> Action {
         let wanted = shouldBindAllInterfaces(allowNetwork: allowNetwork, password: password)
-        if wanted && !exposed { return .exposeOnAllInterfaces }
-        guard !wanted && exposed else { return .none }
-        if allowNetwork && password == .unknown { return .none }
-        return .returnToLoopback(passwordRemoved: allowNetwork)
+        guard exposed else { return wanted ? .exposeOnAllInterfaces : .none }
+        if wanted { return .none }
+        if !allowNetwork { return .returnToLoopback(.settingOff) }
+        if password == .unknown {
+            return consecutiveUnknown >= unknownLimit ? .returnToLoopback(.statusUnavailable) : .retrySoon
+        }
+        return .returnToLoopback(.passwordRemoved)
+    }
+
+    // Seconds until the next check: quick after a failed check, short while exposed, slower otherwise.
+    static func nextInterval(exposed: Bool, action: Action) -> TimeInterval {
+        if action == .retrySoon { return 1 }
+        return exposed ? 5 : 30
     }
 }

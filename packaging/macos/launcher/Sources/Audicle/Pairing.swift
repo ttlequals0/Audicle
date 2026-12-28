@@ -127,12 +127,16 @@ final class PairingWindowController: NSObject {
 final class AddressWatcher {
     private let monitor = NWPathMonitor()
     private let settings: SettingsStore
+    var onChange: (() -> Void)?
 
     init(settings: SettingsStore) { self.settings = settings }
 
     func start() {
         monitor.pathUpdateHandler = { [weak self] _ in
-            Task { @MainActor in await self?.check() }
+            Task { @MainActor in
+                self?.onChange?()
+                await self?.check()
+            }
         }
         monitor.start(queue: DispatchQueue(label: "Audicle.AddressWatcher"))
     }

@@ -13,6 +13,8 @@ final class MainWindowController: NSObject, WKNavigationDelegate, WKUIDelegate, 
     private let isServing: () -> Bool
     private var needsLoad = true
     private(set) var hasLoadedOnce = false
+    var onNavigationFinished: (() -> Void)?
+    var onPasswordChange: (() -> Void)?
     private var downloadTargets: [ObjectIdentifier: URL] = [:]
     private var popupWindow: NSWindow?
     private var popupWebView: WKWebView?
@@ -83,7 +85,7 @@ final class MainWindowController: NSObject, WKNavigationDelegate, WKUIDelegate, 
             revokeFirstRunAccess()
             return
         }
-        if webView.url == nil {
+        if webView.url == nil || needsLoad {
             load()
         } else {
             needsLoad = false
@@ -119,13 +121,28 @@ final class MainWindowController: NSObject, WKNavigationDelegate, WKUIDelegate, 
         let controller = webView.configuration.userContentController
         let handler = FirstRunBridgeHandler(
             endpoints: endpoints, secret: launcherSecret, isServing: isServing, webView: webView,
-            onPasswordSet: { [weak self] in self?.revokeFirstRunAccess() })
+            onPasswordSet: { [weak self] in
+                self?.revokeFirstRunAccess()
+                self?.onPasswordChange?()
+            })
         controller.addScriptMessageHandler(handler, contentWorld: .page, name: FirstRunBridge.handlerName)
         controller.addUserScript(WKUserScript(
             source: FirstRunBridge.script(origin: endpoints().origin),
             injectionTime: .atDocumentStart, forMainFrameOnly: true))
         bridgeHandler = handler
         bridgeInstalled = true
+    }
+
+    // The gate closed: stop loading, drop the first-run bridge, blank the page, close any popup, and load again
+    // once the gate reopens.
+    func dropCredentials() {
+        webView.stopLoading()
+        revokeFirstRunAccess()
+        if webView.url != nil, webView.url?.absoluteString != "about:blank" {
+            webView.load(URLRequest(url: URL(string: "about:blank")!))
+        }
+        popupWindow?.close()
+        needsLoad = true
     }
 
     // Drops the user scripts and the message handler. Called whenever the gate closes and once a password exists.
@@ -231,6 +248,7 @@ final class MainWindowController: NSObject, WKNavigationDelegate, WKUIDelegate, 
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        if webView !== popupWebView { onNavigationFinished?() }
         guard webView === popupWebView, let title = webView.title, !title.isEmpty else { return }
         popupWindow?.title = title
     }
@@ -250,6 +268,7 @@ final class MainWindowController: NSObject, WKNavigationDelegate, WKUIDelegate, 
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        guard isServing() else { return }
         webView.reload()
     }
 

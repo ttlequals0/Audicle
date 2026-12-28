@@ -11,26 +11,44 @@ final class NetworkExposureTests: XCTestCase {
         XCTAssertTrue(NetworkExposure.shouldBindAllInterfaces(allowNetwork: true, password: .set))
     }
 
+    private func action(_ allow: Bool, _ password: PasswordState, exposed: Bool, unknown: Int = 0) -> NetworkExposure.Action {
+        NetworkExposure.action(allowNetwork: allow, password: password, exposed: exposed, consecutiveUnknown: unknown)
+    }
+
     func testExposesOnceThePasswordIsReported() {
-        XCTAssertEqual(NetworkExposure.action(allowNetwork: true, password: .set, exposed: false), .exposeOnAllInterfaces)
-        XCTAssertEqual(NetworkExposure.action(allowNetwork: true, password: .unset, exposed: false), .none)
-        XCTAssertEqual(NetworkExposure.action(allowNetwork: true, password: .unknown, exposed: false), .none)
-        XCTAssertEqual(NetworkExposure.action(allowNetwork: false, password: .set, exposed: false), .none)
+        XCTAssertEqual(action(true, .set, exposed: false), .exposeOnAllInterfaces)
+        XCTAssertEqual(action(true, .unset, exposed: false), .none)
+        XCTAssertEqual(action(false, .set, exposed: false), .none)
+    }
+
+    func testAnUnknownResultNeverExposes() {
+        for count in 0...5 { XCTAssertEqual(action(true, .unknown, exposed: false, unknown: count), .none) }
     }
 
     func testReturnsToLoopbackWhenThePasswordIsRemoved() {
-        XCTAssertEqual(NetworkExposure.action(allowNetwork: true, password: .unset, exposed: true),
-                       .returnToLoopback(passwordRemoved: true))
+        XCTAssertEqual(action(true, .unset, exposed: true), .returnToLoopback(.passwordRemoved))
     }
 
-    func testReturnsToLoopbackQuietlyWhenTheSettingIsOff() {
-        XCTAssertEqual(NetworkExposure.action(allowNetwork: false, password: .set, exposed: true),
-                       .returnToLoopback(passwordRemoved: false))
+    func testReturnsToLoopbackWhenTheSettingIsOff() {
+        XCTAssertEqual(action(false, .set, exposed: true), .returnToLoopback(.settingOff))
+        XCTAssertEqual(action(false, .unknown, exposed: true, unknown: 1), .returnToLoopback(.settingOff))
     }
 
-    func testAFailedCheckDoesNotDropAnExposedServer() {
-        XCTAssertEqual(NetworkExposure.action(allowNetwork: true, password: .unknown, exposed: true), .none)
-        XCTAssertEqual(NetworkExposure.action(allowNetwork: true, password: .set, exposed: true), .none)
+    func testFailsClosedAfterTwoUnknownResultsWhileExposed() {
+        XCTAssertEqual(action(true, .unknown, exposed: true, unknown: 1), .retrySoon)
+        XCTAssertEqual(action(true, .unknown, exposed: true, unknown: 2), .returnToLoopback(.statusUnavailable))
+        XCTAssertEqual(action(true, .unknown, exposed: true, unknown: 3), .returnToLoopback(.statusUnavailable))
+    }
+
+    func testAnAnswerWhileExposedKeepsTheExposure() {
+        XCTAssertEqual(action(true, .set, exposed: true), .none)
+    }
+
+    func testPollIntervals() {
+        XCTAssertEqual(NetworkExposure.nextInterval(exposed: true, action: .retrySoon), 1)
+        XCTAssertEqual(NetworkExposure.nextInterval(exposed: true, action: .none), 5)
+        XCTAssertEqual(NetworkExposure.nextInterval(exposed: false, action: .none), 30)
+        XCTAssertEqual(NetworkExposure.nextInterval(exposed: false, action: .exposeOnAllInterfaces), 30)
     }
 
     func testParsesTheStatusReply() {
