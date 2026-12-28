@@ -37,7 +37,7 @@ enum LaunchEnvironment {
 
     static func loadDefaults(from file: URL) -> [String: String] {
         guard let text = try? String(contentsOf: file, encoding: .utf8) else {
-            NSLog("Audicle: server.env is missing from the app bundle")
+            LauncherLog.shared.log(.error, "server.env is missing from the app bundle")
             return [:]
         }
         return parseDefaults(text)

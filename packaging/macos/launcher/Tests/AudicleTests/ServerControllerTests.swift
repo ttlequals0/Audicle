@@ -215,4 +215,10 @@ final class ServerControllerTests: XCTestCase {
         await fulfillment(of: [started], timeout: 5)
         XCTAssertEqual(controller.state, .stopped)
     }
+
+    func testDescribeExitDecodesTheWaitStatus() {
+        XCTAssertEqual(ServerController.describeExit(0), "exit code 0")
+        XCTAssertEqual(ServerController.describeExit(1 << 8), "exit code 1")
+        XCTAssertEqual(ServerController.describeExit(9), "signal 9")
+    }
 }

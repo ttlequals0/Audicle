@@ -8,6 +8,7 @@ final class ServerController {
 
     private final class Child {
         let pid: pid_t
+        let started = Date()
         var source: DispatchSourceProcess?
         // Write end of the child's stdin pipe. The child exits when it closes, so it closes only with the launcher or the child.
         private let guardFD: Int32
@@ -61,7 +62,7 @@ final class ServerController {
     // The process whose readiness means the UI can open.
     private static let uiProcess = "web"
     private static let stopTimeout: TimeInterval = 10
-    private static let logRotateBytes = 10_000_000
+    private static let log = LauncherLog.shared
 
     init(settings: SettingsStore = .standard, paths: AppPaths = .standard, layout: BundleLayout = .standard) {
         self.settings = settings
@@ -87,6 +88,7 @@ final class ServerController {
 
     // A start the user asked for tries the render process again.
     func start() {
+        Self.log.log(.info, "start requested")
         renderDisabled = false
         launch()
     }
@@ -127,22 +129,29 @@ final class ServerController {
             return
         }
         guard PortFinder.isFree(port) else {
+            Self.log.log(.error, "port \(port) is busy; waiting for the user")
             setState(.stopped)
             onPortBusy?(port)
             return
         }
         guard let ttsPort = PortFinder.freeLoopbackPort(avoiding: [port]) else {
             setState(.stopped)
-            onGaveUp?("No free port was available for the speech service.")
+            let message = "No free port was available for the speech service."
+            Self.log.log(.error, "gave up: \(message)")
+            onGaveUp?(message)
             return
         }
         let renderPort = renderDisabled ? nil : PortFinder.freeLoopbackPort(avoiding: [port, ttsPort])
         if renderPort == nil, !renderDisabled {
-            NSLog("Audicle: no free port for the render service; running without it")
+            Self.log.log(.warning, "no free port for the render service; running without it")
             renderDisabled = true
         }
         let exposed = wantsExposure
         isExposed = exposed
+        let renderText = renderDisabled ? "off" : "port \(renderPort ?? 0)"
+        Self.log.log(
+            .info,
+            "starting: network setting \(settings.allowNetwork ? "on" : "off"), bind \(exposed ? "0.0.0.0" : "127.0.0.1"), web port \(port), tts port \(ttsPort), render \(renderText)")
         let config = LaunchConfig(
             webPort: port,
             ttsPort: ttsPort,
@@ -186,6 +195,7 @@ final class ServerController {
             return false
         }
         // Only the spec that found its port busy gets a new one.
+        Self.log.log(.warning, "port \(port) for \(spec.name) is busy; picked port \(fresh)")
         let updated = LaunchConfig(
             webPort: config.webPort,
             ttsPort: port == config.ttsPort ? fresh : config.ttsPort,
@@ -199,6 +209,7 @@ final class ServerController {
     private func closeGate() {
         guard webReadyPID != nil else { return }
         webReadyPID = nil
+        Self.log.log(.info, "gate closed")
         onGateClosed?()
     }
 
@@ -246,7 +257,10 @@ final class ServerController {
                             giveUpMessage: "Audicle could not confirm that its own \(name) holds port \(port), so it stopped.")
                         return
                     }
-                    if name == Self.uiProcess { self.webReadyPID = pid }
+                    if name == Self.uiProcess {
+                        self.webReadyPID = pid
+                        Self.log.log(.info, "gate open: web serves port \(port)")
+                    }
                     self.finishReady(index, gen: gen)
                 }
             }
@@ -256,6 +270,10 @@ final class ServerController {
     // Internal so the tests can drive it.
     func finishReady(_ index: Int, gen: Int) {
         guard gen == generation else { return }
+        if let started = children[specs[index].name]?.started {
+            let seconds = String(format: "%.1f", Date().timeIntervalSince(started))
+            Self.log.log(.info, "\(specs[index].name) ready after \(seconds) s")
+        }
         if specs[index].name == Self.uiProcess {
             if state != .running {
                 setState(.running)
@@ -302,7 +320,8 @@ final class ServerController {
     // MARK: stop
 
     // Only a restart the user asked for tries a dropped render process again.
-    func restart(retryRender: Bool = false) {
+    func restart(retryRender: Bool = false, reason: String = "user restart") {
+        Self.log.log(.info, "restarting the stack: \(reason)")
         if retryRender { renderDisabled = false }
         stop { [weak self] in self?.launch() }
     }
@@ -318,11 +337,13 @@ final class ServerController {
             completion()
             return
         }
+        Self.log.log(.info, "stopping \(children.count) processes")
         for child in children.values { kill(child.pid, SIGTERM) }
         waitForExit(deadline: Date().addingTimeInterval(Self.stopTimeout), completion: completion)
     }
 
     func killNow() {
+        if !groups.isEmpty { Self.log.log(.warning, "killing \(groups.count) process groups") }
         for group in groups.values { kill(-group, SIGKILL) }
     }
 
@@ -354,22 +375,25 @@ final class ServerController {
         activePort = nil
         isExposed = false
         try? FileManager.default.removeItem(at: pidFileURL)
+        Self.log.log(.info, "all processes stopped")
         setState(.stopped)
         completion()
     }
 
     private func giveUp(_ message: String) {
+        Self.log.log(.error, "gave up: \(message)")
         stop { [weak self] in self?.onGaveUp?(message) }
     }
 
     // One failure of a process. A required one stops the app; an optional one restarts the stack once without it.
     // Internal so the tests can drive it.
     func specFailed(_ spec: ProcessSpec, reason: String, giveUpMessage: String) {
+        Self.log.log(.warning, "\(spec.name) failed: \(reason)")
         guard spec.optional else {
             giveUp(giveUpMessage)
             return
         }
-        NSLog("Audicle: %@ %@, so Audicle is restarting without it", spec.name, reason)
+        Self.log.log(.warning, "dropping optional \(spec.name); restarting without it")
         renderDisabled = true
         // stop() bumps the generation, so a newer stop or restart that follows cancels this relaunch.
         let expected = generation + 1
@@ -413,7 +437,7 @@ final class ServerController {
         var actions: posix_spawn_file_actions_t? = nil
         posix_spawn_file_actions_init(&actions)
         defer { posix_spawn_file_actions_destroy(&actions) }
-        Self.rotateIfLarge(spec.logFile)
+        LauncherLog.rotateIfLarge(spec.logFile)
         // The file may predate this launcher, so tighten it before the child appends to it.
         let created = open(spec.logFile, O_WRONLY | O_CREAT | O_APPEND, 0o600)
         if created >= 0 { close(created) }
@@ -421,7 +445,7 @@ final class ServerController {
         // stdin is a pipe the launcher keeps open; both ends close on exec so no other child inherits the write end.
         var pipeFDs: [Int32] = [-1, -1]
         guard pipe(&pipeFDs) == 0 else {
-            NSLog("Audicle: pipe failed for %@ (errno %d)", spec.name, errno)
+            Self.log.log(.error, "pipe failed for \(spec.name) (errno \(errno))")
             return false
         }
         _ = fcntl(pipeFDs[0], F_SETFD, FD_CLOEXEC)
@@ -443,10 +467,11 @@ final class ServerController {
         close(pipeFDs[0])
         guard rc == 0 else {
             close(pipeFDs[1])
-            NSLog("Audicle: posix_spawn failed for %@ with code %d", spec.name, rc)
+            Self.log.log(.error, "posix_spawn failed for \(spec.name) with code \(rc)")
             return false
         }
-        NSLog("Audicle: started %@ (pid %d)", spec.name, child)
+        let portText = spec.port.map { ", port \($0)" } ?? ""
+        Self.log.log(.info, "started \(spec.name) (pid \(child)\(portText))")
         children[spec.name] = Child(pid: child, guardFD: pipeFDs[1])
         groups[spec.name] = child
         writePidFile()
@@ -490,12 +515,16 @@ final class ServerController {
         guard children[name]?.pid == pid else { return }
         if name == Self.uiProcess { closeGate() }
         children[name] = nil
-        if intentionalStop { return }
+        let how = Self.describeExit(status)
+        if intentionalStop {
+            Self.log.log(.info, "\(name) exited (pid \(pid), \(how)), intentional")
+            return
+        }
         // Stragglers from the dead leader would keep its port busy.
         if let group = groups[name] { kill(-group, SIGKILL) }
         groups[name] = nil
         writePidFile()
-        NSLog("Audicle: %@ exited unexpectedly (status %d)", name, status)
+        Self.log.log(.warning, "\(name) exited unexpectedly (pid \(pid), \(how))")
         guard let index = specs.firstIndex(where: { $0.name == name }) else { return }
         if specs[index].restartsStack {
             restartStack(after: name)
@@ -506,6 +535,7 @@ final class ServerController {
             specFailed(specs[index], reason: "stopped three times within a minute",
                        giveUpMessage: "\(name) stopped three times within a minute, so Audicle stopped everything.")
         case .restart(let delay):
+            Self.log.log(.info, "restarting \(name) in \(Int(delay)) s: it crashed")
             let gen = generation
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
                 MainActor.assumeIsolated {
@@ -530,6 +560,7 @@ final class ServerController {
                 giveUp(message)
             }
         case .restart(let delay):
+            Self.log.log(.info, "restarting the stack in \(Int(delay)) s: \(name) crashed")
             stop { [weak self] in
                 guard let self else { return }
                 let gen = self.generation
@@ -543,13 +574,12 @@ final class ServerController {
         }
     }
 
-    // MARK: log rotation
+    // MARK: exit status
 
-    private static func rotateIfLarge(_ file: String) {
-        let size = (try? FileManager.default.attributesOfItem(atPath: file))?[.size] as? Int
-        guard (size ?? 0) > logRotateBytes else { return }
-        try? FileManager.default.removeItem(atPath: file + ".1")
-        try? FileManager.default.moveItem(atPath: file, toPath: file + ".1")
+    // The raw wait status as "exit code N" or "signal N".
+    static func describeExit(_ status: Int32) -> String {
+        let signal = status & 0x7f
+        return signal == 0 ? "exit code \((status >> 8) & 0xff)" : "signal \(signal)"
     }
 
     // MARK: leftovers from a force-killed launcher
