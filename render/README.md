@@ -4,10 +4,10 @@ A small internal service that fetches the full article body for pages gated
 behind an "EXPAND TO CONTINUE READING" click (inc.com and similar, which run
 DataDome). FlareSolverr clears the JS challenge but runs a headless browser that
 cannot click, so it returns only the visible front half. This sidecar loads the
-page in a headful Camoufox (anti-fingerprint Firefox) under xvfb, clicks the
-expander until the body stops growing, and returns the final HTML. The backend
+page in a headful Camoufox (anti-fingerprint Firefox) under xvfb and clicks the
+expander until the body stops growing. It then returns the final HTML. The backend
 turns that HTML into article markdown with the same trafilatura path it uses for
-FlareSolverr, and retains it only when it is longer than what the cascade already
+FlareSolverr. It retains the markdown only when it is longer than what the cascade already
 had.
 
 ## API
@@ -24,7 +24,7 @@ timeouts, attempts, total budget). The backend sends these from Settings; the
 defaults and units are in [Renderer settings](../docs/environment-variables.md#renderer-settings).
 
 The backend calls this only for a host whose Site-override rule is the `render`
-strategy (or a solved page that still looks truncated), and never on the request
+strategy (or a solved page that still looks truncated). It never calls it on the request
 path of a normal extraction.
 
 ## Network
@@ -35,7 +35,7 @@ logs the address, and serves uvicorn on it. Never publish this port; the backend
 network.
 
 The browser has no direct route out. `entrypoint.sh` runs as root with only the
-capabilities it needs, installs a default-drop `iptables` OUTPUT policy, then drops
+capabilities it needs and installs a default-drop `iptables` OUTPUT policy. It then drops
 privileges before starting Xvfb and uvicorn as uid 1000 (`render`). Uid 1000 may
 reach only the egress proxy (`RENDER_PROXY_IP`, port `RENDER_PROXY_PORT`, default
 3128) and Docker's embedded DNS; all IPv6 egress is dropped. Uid 1001
@@ -92,8 +92,8 @@ docker build -t audicle-render-egress:dev render/egress-proxy/
 The image includes the Camoufox browser at build time (`camoufox fetch`). If that
 step exceeds the GitHub API rate limit, pass a token as an optional BuildKit secret:
 `GITHUB_TOKEN=<token> docker build --secret id=github_token,env=GITHUB_TOKEN ... render/`.
-It is mounted for that step only and is not stored in the image. DataDome is
-probabilistic and IP-reputation aware, so a fraction of renders still encounter a CAPTCHA
+The token is mounted for that step only and is not stored in the image. DataDome is
+probabilistic and aware of IP reputation, so a fraction of renders still encounter a CAPTCHA
 the sidecar cannot pass; those return `status: "captcha"` and the backend retains
 what the cascade already had.
 

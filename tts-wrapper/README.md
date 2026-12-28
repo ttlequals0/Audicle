@@ -20,7 +20,7 @@ generated audio commercially.
 
 | Method | Path | Purpose |
 |--------|------|---------|
-| POST | /generate | Synthesize a chunk. Body: `text` (1-4000 chars), `episode_id`, `chunk_index`, plus optional `slot` (1-5), `language`, `verify` and the generation knobs below. Returns `{wav_path, duration_secs, sample_rate, transcript, inference_ms, verify_ms, rss_mb}`. |
+| POST | /generate | Synthesize a chunk. Body: `text` (1-4000 characters), `episode_id`, `chunk_index`, plus optional `slot` (1-5), `language`, `verify`, and the generation knobs below. Returns `{wav_path, duration_secs, sample_rate, transcript, inference_ms, verify_ms, rss_mb}`. |
 | GET | /health/live | Liveness: `{ok, model_loaded}`. 503 until the model loads; ignores the reference voice. The compose healthcheck uses this. |
 | GET | /health | Readiness: `ok`, `model_loaded`, `reference_loaded`, version, device, engine, Whisper state, `rss_mb`, and `restart_recommended`. 503 until a model and a voice are loaded. |
 | POST | /select-voice | Switch the active voice to a slot. Body: `{slot}` (1-5). 404 if the slot is empty. |
@@ -28,7 +28,7 @@ generated audio commercially.
 | GET | /models | List the available TTS models and their languages. |
 | POST | /select-model | Swap the loaded model. Body: `{model}` (`chatterbox` or `chatterbox-multilingual`). |
 | POST | /transcribe | Transcribe a WAV under `{data_dir}/media` with faster-whisper. Body: `{wav_path}`. 503 when Whisper is disabled. |
-| GET, PUT | /runtime-config | Read or replace the runtime overrides for the memory, Whisper, timeout and logging settings. The app syncs these from Settings. |
+| GET, PUT | /runtime-config | Read or replace the runtime overrides for the memory, Whisper, timeout, and logging settings. The app syncs these from Settings. |
 | POST | /maintenance/restart | Restart the process between jobs. 503 while an inference is running. |
 
 ## Reference voices
