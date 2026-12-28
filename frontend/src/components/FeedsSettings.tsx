@@ -378,7 +378,7 @@ function FeedEditor({
             >
               <input
                 id={row.id}
-                className="field"
+                className={key === "language" ? "field field-num" : "field"}
                 value={st.value}
                 placeholder={st.inherit ? fallback(key) : undefined}
                 onChange={(e) => setField(key, { value: e.target.value, inherit: false })}
@@ -400,7 +400,7 @@ function FeedEditor({
       >
         <input
           id={`fe-${feed.id}-retention`}
-          className="field w-36"
+          className="field field-num"
           type="number"
           min={0}
           value={retention.value}

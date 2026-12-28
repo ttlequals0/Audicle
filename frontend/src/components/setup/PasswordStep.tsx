@@ -19,7 +19,12 @@ export default function PasswordStep({
   return (
     <div className="space-y-3">
       <p className="text-sm text-mute">Choose the password that protects the admin interface.</p>
-      <SecuritySection passwordSet={false} onChanged={onChanged} setupToken={tokenRequired ? token.trim() : undefined}>
+      <SecuritySection
+        passwordSet={false}
+        onChanged={onChanged}
+        setupToken={tokenRequired ? token.trim() : undefined}
+        hideOpenWarning
+      >
         {tokenRequired && (
           <div>
             <label className="label" htmlFor="setup-token">

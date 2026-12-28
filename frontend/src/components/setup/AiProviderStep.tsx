@@ -69,7 +69,7 @@ export default function AiProviderStep() {
         </label>
         <select
           id="setup-provider"
-          className="field"
+          className="field field-select-sm"
           value={provider}
           onChange={(e) => set("LLM_PROVIDER", e.target.value)}
         >

@@ -89,7 +89,7 @@ export default function CulvertSettings() {
           href={CULVERT_DOCS_URL}
           target="_blank"
           rel="noreferrer"
-          className="text-sm text-accent hover:underline whitespace-nowrap"
+          className="text-sm text-accent hover:underline whitespace-nowrap inline-flex items-center min-h-11"
         >
           Culvert docs
         </a>

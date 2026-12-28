@@ -15,8 +15,14 @@ export default function SavedKeyTick({
 }) {
   return (
     <>
-      <label className="flex items-center gap-2 text-sm min-h-[44px]">
-        <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
+      <label className="flex items-center gap-2.5 text-sm min-h-[44px] cursor-pointer">
+        <input
+          type="checkbox"
+          className="w-4 h-4 shrink-0 accent-accent"
+          checked={checked}
+          disabled={disabled}
+          onChange={(e) => onChange(e.target.checked)}
+        />
         I saved this key
       </label>
       <StatusMessage

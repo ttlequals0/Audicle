@@ -8,12 +8,14 @@ export default function SecuritySection({
   onChanged,
   setupToken,
   children,
+  hideOpenWarning = false,
 }: {
   passwordSet: boolean;
   onChanged: () => void;
   setupToken?: string;
   // Fields shown above the password, inside the form so Enter in them submits it too.
   children?: ReactNode;
+  hideOpenWarning?: boolean;
 }) {
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
@@ -61,7 +63,7 @@ export default function SecuritySection({
   return (
     <form className="space-y-3" onSubmit={submit} noValidate>
       {children}
-      {!passwordSet && (
+      {!passwordSet && !hideOpenWarning && (
         <p className="text-danger text-sm">
           No password is set. Set one below to restrict admin access.
         </p>

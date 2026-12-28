@@ -302,12 +302,14 @@ export default function Feed() {
                   {multiFeed && ep.feed && (
                     <button
                       type="button"
-                      className="format-badge normal-case hover:text-fg order-last max-w-full min-w-0 truncate text-left sm:order-none sm:max-w-[50%] sm:shrink"
+                      className="feed-pill-btn order-last sm:order-none sm:max-w-[50%] sm:shrink"
                       aria-pressed={feedFilter === ep.feed.id}
                       aria-label={`Feed ${ep.feed.title}: filter by this feed`}
                       onClick={() => toggleFeed(ep.feed!.id)}
                     >
-                      {ep.feed.title}
+                      <span className="format-badge normal-case max-w-full truncate">
+                        {ep.feed.title}
+                      </span>
                     </button>
                   )}
                   <span className="tag tag-done">done</span>
@@ -463,8 +465,13 @@ export default function Feed() {
  * if that image fails to load (e.g. default not seeded yet).
  */
 function EpisodeArtwork({ ep }: { ep: Episode }) {
-  const [failed, setFailed] = useState(false);
-  if (failed) {
+  const [stage, setStage] = useState<"episode" | "default" | "fallback">(
+    ep.artwork_path ? "episode" : "default"
+  );
+  useEffect(() => {
+    setStage(ep.artwork_path ? "episode" : "default");
+  }, [ep.id, ep.artwork_path]);
+  if (stage === "fallback") {
     return (
       <div
         className="artwork"
@@ -472,8 +479,15 @@ function EpisodeArtwork({ ep }: { ep: Episode }) {
       />
     );
   }
-  const src = ep.artwork_path ? `/media/${ep.id}.jpg` : "/media/default.jpg";
-  return <img src={src} alt="" className="artwork" onError={() => setFailed(true)} />;
+  const src = stage === "episode" ? `/media/${ep.id}.jpg` : "/media/default.jpg";
+  return (
+    <img
+      src={src}
+      alt=""
+      className="artwork"
+      onError={() => setStage((s) => (s === "episode" ? "default" : "fallback"))}
+    />
+  );
 }
 
 function sourceDomain(url: string): string {

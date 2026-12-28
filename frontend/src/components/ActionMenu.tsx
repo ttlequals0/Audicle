@@ -151,7 +151,7 @@ export default function ActionMenu({
         }}
         onClick={() => setOpen((v) => !v)}
       >
-        &#8635; {label}
+        {label}
         <span
           aria-hidden="true"
           className={`text-mute text-lg leading-none transition-transform motion-reduce:transition-none ${
