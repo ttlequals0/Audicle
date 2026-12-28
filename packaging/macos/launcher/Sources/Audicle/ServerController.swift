@@ -310,7 +310,7 @@ final class ServerController {
     // SIGTERM to every child, then SIGKILL to the groups that are still there after the timeout.
     func stop(completion: @escaping () -> Void) {
         closeGate()
-        pendingStart = nil
+        pendingStart = false
         intentionalStop = true
         generation += 1
         guard isActive else {
