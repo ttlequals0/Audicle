@@ -341,8 +341,23 @@ async def _probe_http(
         return f"unreachable_{type(exc).__name__}"
 
 
+_WRAPPER_DETAIL_KEYS = (
+    "engine",
+    "version",
+    "torch",
+    "device",
+    "model_loaded",
+    "whisper_enabled",
+    "whisper_model",
+    "whisper_loaded",
+)
+
+
 async def _probe_tts_wrapper(
-    base: str | None, timeout_secs: float, headers: dict[str, str] | None = None
+    base: str | None,
+    timeout_secs: float,
+    headers: dict[str, str] | None = None,
+    detail_keys: tuple[str, ...] = _WRAPPER_DETAIL_KEYS,
 ) -> tuple[str, dict[str, Any]]:
     """``GET {base}/health`` -> ``(check_status, component_detail)``.
 
@@ -368,20 +383,7 @@ async def _probe_tts_wrapper(
         payload = {}
     if not isinstance(payload, dict):
         payload = {}
-    detail = {
-        key: payload[key]
-        for key in (
-            "engine",
-            "version",
-            "torch",
-            "device",
-            "model_loaded",
-            "whisper_enabled",
-            "whisper_model",
-            "whisper_loaded",
-        )
-        if key in payload
-    }
+    detail = {key: payload[key] for key in detail_keys if key in payload}
     return ("ok" if r.is_success else f"http_{r.status_code}"), detail
 
 
