@@ -4,7 +4,7 @@ import socket
 
 import pytest
 
-from listen import bind_host, listen_socket
+from listen import bind_host, bind_port, listen_socket
 
 
 def _has_ipv6_loopback() -> bool:
@@ -91,3 +91,52 @@ def test_bind_host_rejects_non_ip(monkeypatch: pytest.MonkeyPatch, value: str) -
     monkeypatch.setenv("RENDER_BIND_HOST", value)
     with pytest.raises(SystemExit, match="RENDER_BIND_HOST must be an IPv4 or IPv6 address"):
         bind_host()
+
+
+def test_bind_port_defaults_to_8000(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("RENDER_PORT", raising=False)
+    assert bind_port() == 8000
+    monkeypatch.setenv("RENDER_PORT", "")
+    assert bind_port() == 8000
+    monkeypatch.setenv("RENDER_PORT", "  ")
+    assert bind_port() == 8000
+
+
+@pytest.mark.parametrize(("value", "expected"), [("9000", 9000), ("  9001\t", 9001), ("1", 1), ("65535", 65535)])
+def test_bind_port_accepts_valid_values(monkeypatch: pytest.MonkeyPatch, value: str, expected: int) -> None:
+    monkeypatch.setenv("RENDER_PORT", value)
+    assert bind_port() == expected
+
+
+@pytest.mark.parametrize("value", ["abc", "80.5", "0", "65536", "-1", "+80", "1_000", "0x50", "8000 8001"])
+def test_bind_port_rejects_invalid_values(monkeypatch: pytest.MonkeyPatch, value: str) -> None:
+    monkeypatch.setenv("RENDER_PORT", value)
+    with pytest.raises(SystemExit, match="RENDER_PORT must be an integer from 1 to 65535"):
+        bind_port()
+
+
+def test_bind_port_is_the_port_the_server_binds(monkeypatch: pytest.MonkeyPatch) -> None:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.bind(("127.0.0.1", 0))
+        free = probe.getsockname()[1]
+    monkeypatch.setenv("RENDER_PORT", f" {free} ")
+    monkeypatch.setenv("RENDER_BIND_HOST", "127.0.0.1")
+    sock, _ = listen_socket(bind_port(), bind_host())
+    with sock:
+        sock.listen()
+        assert sock.getsockname() == ("127.0.0.1", free)
+        assert _connects("127.0.0.1", free)
+
+
+@pytest.mark.skipif(not _has_ipv6_loopback(), reason="host cannot bind ::1")
+def test_bind_port_applies_to_an_ipv6_bind(monkeypatch: pytest.MonkeyPatch) -> None:
+    with socket.socket(socket.AF_INET6, socket.SOCK_STREAM) as probe:
+        probe.bind(("::1", 0))
+        free = probe.getsockname()[1]
+    monkeypatch.setenv("RENDER_PORT", str(free))
+    monkeypatch.setenv("RENDER_BIND_HOST", "::1")
+    sock, _ = listen_socket(bind_port(), bind_host())
+    with sock:
+        sock.listen()
+        assert sock.getsockname()[1] == free
+        assert _connects("::1", free)
