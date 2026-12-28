@@ -11,6 +11,28 @@ Operational reference for a running Audicle. Domains below are placeholders; sub
 
 Model loading time depends on the host and cached weights. `/health/ingestion` reports the wrapper unavailable until its own `/health` succeeds, and job requests wait up to `TTS_REACHABILITY_GRACE_SECONDS` (default 60 s) for startup.
 
+## System status
+
+The System status section at the top of Settings displays the version, the uptime, and a **System health** panel with a **Healthy**, **Warning**, or **Critical** summary. Select the panel to open its rows. `GET /api/v1/system/status` returns the same data to an admin session.
+
+The endpoint reads what the worker recorded and never calls the LLM. The worker records the outcome of its latest LLM call (provider, model, and error class name only) and of its latest TTS job in the `service_events` table. The speech probe is cached for 120 seconds. **Check now** on the **Speech (TTS)** row, or `?probe=1`, forces a fresh probe, at most once per 5 seconds. The **Test provider** button in Settings is not recorded.
+
+| Row | Tone | Meaning | What to do |
+| --- | --- | --- | --- |
+| LLM provider | Neutral | No provider is configured, or no call has been recorded yet | Configure a provider under Settings > Services > LLM. The row updates after the next job |
+| LLM provider | Healthy | The last call succeeded | Nothing |
+| LLM provider | Warning | The last call failed. The row names the error class | Verify the API key, model, and base URL, and read the app log. The next successful call clears it |
+| Speech (TTS) | Neutral | The engine is configured but has not been probed yet | Wait a few seconds. The page checks again |
+| Speech (TTS) | Healthy | The last probe succeeded and the last TTS job did not fail | Nothing |
+| Speech (TTS) | Warning | The engine responds, but the last TTS job failed. The row names the error class | Read the job error and the wrapper log |
+| Speech (TTS) | Critical | The engine is not configured, not reachable, has no model or reference voice loaded, or returned an error. A line under the row gives the reason | Fix the cause, then select **Check now**. See [What the common failures mean](#what-the-common-failures-mean) |
+| Culvert | Neutral | Connecting, or No status yet | Wait a minute |
+| Culvert | Healthy | Connected | Nothing |
+| Culvert | Warning | Reconnecting, Offline, Limited, or Relay version not supported | See [Culvert troubleshooting](culvert.md#troubleshooting) |
+| Culvert | Critical | Address lost, Secret rejected, or In use by another instance | See [Culvert troubleshooting](culvert.md#troubleshooting) |
+
+The Culvert row is hidden while Culvert is disabled. The summary is **Critical** when the speech engine is unavailable. It is **Warning** when the last LLM call failed, the last TTS job failed, or Culvert has a Warning or Critical state other than Reconnecting. Otherwise it is **Healthy**. Neutral rows do not affect the summary.
+
 ## Logs
 
 Structured JSON to stdout (`LOG_FORMAT=json`, the default; `text` for readable local output). `docker compose logs app` / `tts-wrapper` / `render`. `LOG_LEVEL` and `LOG_FORMAT` are runtime settings for the app and worker, so logging can change without a restart.

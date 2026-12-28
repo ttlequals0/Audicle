@@ -87,7 +87,7 @@ The Feed page shows the subscribe URL with the key included. Regenerating the ke
 
 The web app's own pages load audio, transcripts, chapters, text, and cover art through links that `GET /episodes` and `GET /feeds` return. Without an admin password, those links include the feed's key, because nothing else exempts the page. Anyone who can open the UI can already read every key from the API, so the links reveal nothing new. With a password set, the links have no key, and a logged-in session loads them without one. Other clients still require the key.
 
-With [Culvert](culvert.md) (Beta) on, every feed requires a key and the switch cannot be turned off. A relayed request needs the feed's key, and the relay operator and Cloudflare can see it in transit. Each feed then also has a Remote URL beside the Local one, each with Copy and QR.
+With [Culvert](culvert.md) (Beta) on, every feed requires a key and the switch cannot be turned off. A relayed request needs the feed's key, and the relay operator and Cloudflare can see it in transit. Each feed row then also offers its remote URL in the Copy URL menu and in the QR popup.
 
 ## Feed artwork
 
@@ -111,7 +111,7 @@ Each episode's cover goes into the feed (`itunes:image`) and is embedded in the 
 
 ## Chapters
 
-Episodes at least 10 minutes long are eligible for chapters by default. The LLM reads the full transcript text in 45-minute windows and marks topic changes, aiming for chapters around 10 minutes long. A 3-hour episode uses 4 windows, so its chapter count can grow with its length. A window continues the previous topic rather than adding a chapter just because a new window starts. Empty windows and windows shorter than the target are skipped, including a short final window. An eligible episode shorter than the target produces no chapters.
+Episodes at least 10 minutes long (`CHAPTERS_MIN_DURATION_SECS`, default 600 seconds) are eligible for chapters by default. The episode player on the Feed page displays them in a chapter bar; see [Web interface > Feed](web-interface.md#feed). The LLM reads the full transcript text in 45-minute windows and marks topic changes, aiming for chapters around 10 minutes long. A 3-hour episode uses 4 windows, so its chapter count can grow with its length. A window continues the previous topic rather than adding a chapter just because a new window starts. Empty windows and windows shorter than the target are skipped, including a short final window. An eligible episode shorter than the target produces no chapters.
 
 Chapter timestamps come from the measured audio timeline used by the transcript. Boundaries less than 60 seconds apart are deduplicated, and chapters shorter than the configured minimum merge into the previous chapter. The opening chapter at zero is always retained; a missing opening title becomes "Introduction". All eligible windows are analyzed before the boundary cap is applied. If the cap removes boundaries, the remaining changes are spread across the analyzed topics. An episode with fewer topic changes can have fewer chapters than the target implies.
 
