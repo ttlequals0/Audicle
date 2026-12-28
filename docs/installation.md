@@ -34,7 +34,7 @@ When no admin password exists, every admin route is open (convenience mode). Set
 - To choose your own token, set `AUDICLE_SETUP_TOKEN`. It takes precedence over the generated token. Remove it after setup.
 - The token authorizes only setting the first password. Send it in the `X-Audicle-Setup-Token` header; the setup page displays a token field when one is needed and sends it for you. A missing or incorrect token returns 403 with "Setup token is missing or incorrect.", and repeated failures lock the request out with 423.
 
-In the Mac app (`AUDICLE_MAC_APP=true`), open mode applies to this Mac only. A request from any other address receives `403` until you set a password in the app window, and no setup token changes that.
+In the Mac app (`AUDICLE_MAC_APP=true`), open mode applies only to the app's own window. A request from another device, a reverse proxy, or a web page in a browser receives `403` until you set a password in the app window, and no setup token changes this rule.
 
 The web UI is at `http://localhost:8000/`. It is an installable PWA: add it to a phone home screen.
 
