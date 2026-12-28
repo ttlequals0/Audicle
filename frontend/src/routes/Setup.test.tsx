@@ -166,6 +166,25 @@ describe("Setup", () => {
     expect(screen.getByRole("button", { name: /3\. Voice$/ })).toBeInTheDocument();
   });
 
+  it("renders each step label as one text run so the flex button keeps the space before (done)", async () => {
+    setState({ password_set: true, steps: { ...allUndone, password: true, ai_provider: true } });
+    renderSetup();
+    await screen.findByRole("heading", { name: "Voice" });
+    const done = screen.getByRole("button", { name: /1\. Admin password \(done\)/ });
+    expect(done.childElementCount).toBe(1);
+    expect(done.firstElementChild).toHaveTextContent("1. Admin password (done)");
+  });
+
+  it("scrolls the current step into view in the step list", async () => {
+    setState({ password_set: true, steps: { ...allUndone, password: true, ai_provider: true } });
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    renderSetup();
+    await screen.findByRole("heading", { name: "Voice" });
+    expect(scrollIntoView.mock.contexts.at(-1)).toBe(screen.getByRole("button", { name: /3\. Voice/ }));
+    delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+  });
+
   it("skips a step and moves focus to the next heading", async () => {
     setState({ password_set: true, steps: { ...allUndone, password: true } });
     const user = userEvent.setup();

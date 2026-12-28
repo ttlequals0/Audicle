@@ -19,6 +19,7 @@ function SetupFlow({ state }: { state: SetupState }) {
   const { refresh } = useAuth();
   const [index, setIndex] = useState(() => firstUndoneIndex(state));
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const currentStepRef = useRef<HTMLButtonElement>(null);
   const mounted = useRef(false);
   const [openMode, setOpenMode] = useState(false);
   // Fixed on first render so acknowledging the key does not change the step count.
@@ -29,6 +30,8 @@ function SetupFlow({ state }: { state: SetupState }) {
   useEffect(() => {
     if (mounted.current) headingRef.current?.focus();
     mounted.current = true;
+    // Optional call: jsdom has no scrollIntoView.
+    currentStepRef.current?.scrollIntoView?.({ block: "nearest", inline: "center" });
   }, [index]);
 
   const last = titles.length - 1;
@@ -71,25 +74,28 @@ function SetupFlow({ state }: { state: SetupState }) {
 
   return (
     <div className="card p-6 space-y-4 max-w-md mx-auto mt-4">
-      <ol className="flex flex-wrap gap-2" aria-label="Setup steps">
+      <ol className="flex gap-1 overflow-x-auto py-1" aria-label="Setup steps">
         {titles.map((title, i) => {
           const done = i === keyIndex ? state.key_acknowledged : i < last && state.steps[SETUP_STEP_IDS[i]];
           return (
-            <li key={title}>
+            <li key={title} className="shrink-0">
               <button
                 type="button"
-                className={`btn-ghost ${i === index ? "border-accent" : ""}`}
+                ref={i === index ? currentStepRef : undefined}
+                className={`btn-ghost whitespace-nowrap !px-2 ${i === index ? "border-accent" : ""}`}
                 aria-current={i === index ? "step" : undefined}
                 disabled={i !== 0 && !unlocked}
                 onClick={() => go(i)}
               >
-                {i + 1}. {title}
-                {done && (
-                  <>
-                    {" "}
-                    <span className="text-accent">(done)</span>
-                  </>
-                )}
+                <span>
+                  {i + 1}. {title}
+                  {done && (
+                    <>
+                      {" "}
+                      <span className="text-accent">(done)</span>
+                    </>
+                  )}
+                </span>
               </button>
             </li>
           );
