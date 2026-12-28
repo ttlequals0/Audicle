@@ -517,6 +517,12 @@ class Settings(BaseSettings):
     # trigger constants (_ADAPTIVE_WINDOW/_ADAPTIVE_TRIGGER/_ADAPTIVE_FACTOR).
     TTS_ADAPTIVE_MAX_CHARS_ENABLED: bool = True
 
+    # Early stop (pipeline._stage_tts): once TTS_ABORT_MIN_CHUNKS chunks have been
+    # tried and this share of them is still degraded after every regeneration,
+    # the job fails instead of grinding on. 0 turns the guard off.
+    TTS_ABORT_MIN_CHUNKS: int = 30
+    TTS_ABORT_UNRESOLVED_RATIO: float = 0.3
+
     # Post-TTS ASR verification (defense-in-depth, off by default). When enabled,
     # the wrapper transcribes each produced chunk with faster-whisper and the
     # backend diffs that transcript against the expected narration text; a high
@@ -692,6 +698,8 @@ RUNTIME_SETTING_BOUNDS: dict[str, dict[str, float]] = {
     # An octave of drift is not drift, it is a different voice.
     "AUDIO_ANALYSIS_MAX_F0_SEMITONES": {"gt": 0, "le": 12.0},
     "TTS_CACHE_RETENTION_DAYS": {"ge": 1, "le": 90},
+    "TTS_ABORT_MIN_CHUNKS": {"ge": 5, "le": 1000},
+    "TTS_ABORT_UNRESOLVED_RATIO": {"ge": 0, "le": 1.0},
     "M4B_BITRATE_KBPS": {"ge": 16, "le": 320},
     "CLEANUP_MIN_RETENTION_RATIO": {"gt": 0, "le": 1.0},
     "QUEUE_POLL_INTERVAL_SECONDS": {"gt": 0, "le": 60},

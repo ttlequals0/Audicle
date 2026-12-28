@@ -218,6 +218,11 @@ class JobCancelledError(Exception):
     catches it and leaves the row cancelled instead of finalizing a failure."""
 
 
+class TTSUnresolvedAbortError(Exception):
+    """Raised by the TTS stage when too many chunks stay degraded after every
+    regeneration. The message is shown to the user as the job's error."""
+
+
 def _load_job(job_id: str, settings: Settings) -> jobs.Job | None:
     """Read one job row on its own short-lived connection."""
 
@@ -1441,6 +1446,7 @@ async def _generate_chunk_quality_checked(
     base_max_chars: int | None = None,
     source_text: str | None = None,
     metrics_out: dict[str, Any] | None = None,
+    outcome_out: dict[str, bool] | None = None,
 ) -> tuple[tts.GenerateResult, int]:
     """Synthesize one chunk, then (if enabled) check the audio and regenerate it
     when it came back degraded. Returns ``(result, attempts_used)`` so the
@@ -1729,6 +1735,8 @@ async def _generate_chunk_quality_checked(
             kept = "closest_pitch"
         except OSError:
             pass
+    if outcome_out is not None:
+        outcome_out["unresolved"] = True
     logger.warning(
         "Chunk still degraded after max regenerations",
         extra={
@@ -1742,6 +1750,34 @@ async def _generate_chunk_quality_checked(
         },
     )
     return result, attempt + 1
+
+
+def _raise_if_mostly_unresolved(
+    settings: Settings, attempted: int, unresolved: int, total: int
+) -> None:
+    """Fail the TTS stage early when the speech model cannot read this text.
+
+    Counts only chunks still degraded after every regeneration. A ratio of 0
+    turns the guard off."""
+
+    ratio = settings.TTS_ABORT_UNRESOLVED_RATIO
+    if ratio <= 0 or attempted < settings.TTS_ABORT_MIN_CHUNKS or unresolved < ratio * attempted:
+        return
+    logger.error(
+        "Narration stopped: too many chunks stayed degraded",
+        extra={
+            "event": "tts_aborted_unresolved",
+            "attempted": attempted,
+            "unresolved": unresolved,
+            "total_chunks": total,
+            "min_chunks": settings.TTS_ABORT_MIN_CHUNKS,
+            "ratio_threshold": ratio,
+        },
+    )
+    raise TTSUnresolvedAbortError(
+        f"Narration stopped: {unresolved} of the first {attempted} sections could not be "
+        "read clearly. This usually means the article is mostly tables, code, or lists."
+    )
 
 
 async def _stage_tts(
@@ -1819,10 +1855,12 @@ async def _stage_tts(
     adaptive_enabled = settings.TTS_ADAPTIVE_MAX_CHARS_ENABLED
     base_max_chars: int | None = None
     early_regen_count = 0
+    unresolved_count = 0
     for index, text in enumerate(chunks):
         _raise_if_cancelled(job.id, settings)
         chunk_started = time.monotonic()
         metrics_fields: dict[str, Any] = {}
+        outcome: dict[str, bool] = {}
         result, attempts = await _generate_chunk_quality_checked(
             job,
             text,
@@ -1834,10 +1872,13 @@ async def _stage_tts(
             base_max_chars,
             source_text=source_chunks[index] if source_chunks else None,
             metrics_out=metrics_fields,
+            outcome_out=outcome,
         )
         synth_ms = int((time.monotonic() - chunk_started) * 1000)
         results.append(result)
         _set_progress(job.id, index + 1, total, settings)
+        unresolved_count += outcome.get("unresolved", False)
+        _raise_if_mostly_unresolved(settings, index + 1, unresolved_count, total)
         if (
             adaptive_enabled
             and base_max_chars is None
