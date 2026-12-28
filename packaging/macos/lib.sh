@@ -48,14 +48,16 @@ require_uv() {
   fi
 }
 
-# export_locks PYTHON OUTDIR: writes backend.txt and wrapper.txt, the hashed exports of the two repo lockfiles.
-# torch and torchaudio come from requirements-macos.txt instead.
+# export_locks PYTHON OUTDIR: writes backend.txt, wrapper.txt and render.txt, the hashed exports of the three repo
+# lockfiles. torch and torchaudio come from requirements-macos.txt instead.
 export_locks() {
   local py=$1 out=$2
   (cd "$ROOT" && uv export --locked --no-dev --no-emit-project --python "$py" \
     --no-emit-package torch --output-file "$out/backend.txt" >/dev/null)
   (cd "$ROOT/tts-wrapper" && uv export --locked --no-dev --extra chatterbox --extra whisper --no-emit-project \
     --python "$py" --no-emit-package torch --no-emit-package torchaudio --output-file "$out/wrapper.txt" >/dev/null)
+  (cd "$ROOT/render" && uv export --locked --no-dev --extra render --no-emit-project --python "$py" \
+    --output-file "$out/render.txt" >/dev/null)
 }
 
 require_version_file() {

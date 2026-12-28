@@ -25,16 +25,22 @@ else
 fi
 
 macho_files "$APP" | tr '\0' '\n' > "$TMP/all.txt"
-# numba and cffi in the Python stack generate machine code at run time, so python gets the JIT entitlements.
-JIT=$RES/python/bin/python$PBS_PYTHON_MINOR
+# numba and cffi in the Python stack generate machine code at run time, so python gets the JIT entitlements;
+# the Node runtime that ships in the Playwright wheel (the render service's driver) runs V8, so it does too.
 LAUNCHER=$APP/Contents/MacOS/$APP_NAME
-grep -qxF "$JIT" "$TMP/all.txt" || die "missing JIT binary $JIT"
+{
+  echo "$RES/python/bin/python$PBS_PYTHON_MINOR"
+  echo "$RES/python/lib/python$PBS_PYTHON_MINOR/site-packages/playwright/driver/node"
+} > "$TMP/jit.txt"
+while IFS= read -r f; do
+  grep -qxF "$f" "$TMP/all.txt" || die "missing JIT binary $f"
+done < "$TMP/jit.txt"
 grep -qxF "$LAUNCHER" "$TMP/all.txt" || die "missing launcher $LAUNCHER"
-grep -vxF -e "$JIT" -e "$LAUNCHER" "$TMP/all.txt" > "$TMP/regular.txt" || true
+grep -vxF -f "$TMP/jit.txt" -e "$LAUNCHER" "$TMP/all.txt" > "$TMP/regular.txt" || true
 
 # Mach-O files first, the bundle last.
 tr '\n' '\0' < "$TMP/regular.txt" | xargs -0 -P 4 -n 25 "${SIGN[@]}" --entitlements "$MAC_DIR/entitlements.plist"
-"${SIGN[@]}" --entitlements "$MAC_DIR/entitlements-jit.plist" "$JIT"
+tr '\n' '\0' < "$TMP/jit.txt" | xargs -0 -n 25 "${SIGN[@]}" --entitlements "$MAC_DIR/entitlements-jit.plist"
 "${SIGN[@]}" --entitlements "$MAC_DIR/entitlements.plist" "$LAUNCHER"
 "${SIGN[@]}" --entitlements "$MAC_DIR/entitlements.plist" "$APP"
 codesign --verify --deep --strict --verbose=2 "$APP"

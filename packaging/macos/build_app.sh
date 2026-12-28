@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # Assembles an unsigned dist/Audicle.app. Run build_ffmpeg.sh first; sign_and_package.sh comes after.
-# INCLUDE_RENDER=0|1 (default 0): 1 runs the render packaging hook, which does not exist yet.
 set -euo pipefail
 # shellcheck disable=SC1091
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -9,8 +8,6 @@ require_mac_arm64
 require_version_file
 require_uv
 require_cmd node npm rsync swift git curl tar sips iconutil plutil otool file
-INCLUDE_RENDER=${INCLUDE_RENDER:-0}
-case "$INCLUDE_RENDER" in 0 | 1) ;; *) die "INCLUDE_RENDER must be 0 or 1" ;; esac
 
 [ -x "$DEPS_PREFIX/bin/ffmpeg" ] && [ -x "$DEPS_PREFIX/bin/ffprobe" ] || die "run packaging/macos/build_ffmpeg.sh first"
 [ -f "$MAC_DIR/launcher/Package.swift" ] || die "packaging/macos/launcher/Package.swift is missing"
@@ -39,7 +36,7 @@ git -C "$ROOT" checkout -- frontend/tsconfig.tsbuildinfo 2>/dev/null || true
 
 note "bundle layout"
 rm -rf "$APP"
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Frameworks" "$RES/bin" "$RES/app" "$RES/tts-wrapper" "$RES/licenses"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Frameworks" "$RES/bin" "$RES/app" "$RES/tts-wrapper" "$RES/render" "$RES/licenses"
 
 note "python runtime"
 PBS_FILE=cpython-$PBS_PYTHON_VERSION+$PBS_TAG-aarch64-apple-darwin-install_only.tar.gz
@@ -54,12 +51,13 @@ PY=$RES/python/bin/python$PBS_PYTHON_MINOR
 AUDICLE_UV_PYTHON=$PY "$MAC_DIR/refresh_requirements.sh" --check
 
 note "dependencies from the lockfiles"
-# Backend first, wrapper second: the wrapper lock wins where the two differ (torch aside), which is the
-# combination spike 1 ran both test suites on. torch and torchaudio come from requirements-macos.txt, the
-# default macOS wheel on PyPI, not the Linux CPU index named in [tool.uv.sources].
+# Render first, backend second, wrapper last: the later lock wins where two differ (torch aside), so the backend
+# and wrapper keep the combination spike 1 ran both test suites on and render takes their newer shared pins.
+# torch and torchaudio come from requirements-macos.txt, the default macOS wheel on PyPI, not the Linux CPU
+# index named in [tool.uv.sources].
 export_locks "$PY" "$TMP"
 # Only PyPI is allowed: drop any index line the export may carry.
-for f in backend wrapper; do
+for f in backend wrapper render; do
   grep -Ev '^(--index-url|--extra-index-url|--find-links|-i |-f )' "$TMP/$f.txt" > "$TMP/$f.clean" || true
 done
 # Perth is pinned to a git commit and cannot use hash mode (see tts-wrapper/install_engine.sh).
@@ -69,6 +67,7 @@ grep -v '^resemble-perth @ git+' "$TMP/wrapper.clean" > "$TMP/wrapper.hashed"
 
 # --no-config: the repo's constraint-dependencies would clash with --require-hashes (spike 1).
 uvi() { uv pip install --python "$PY" --break-system-packages --no-config --no-deps "$@"; }
+uvi --require-hashes -r "$TMP/render.clean"
 uvi --require-hashes -r "$TMP/backend.clean"
 uvi --require-hashes -r "$TMP/wrapper.hashed"
 uvi -r "$TMP/perth.txt"
@@ -109,6 +108,12 @@ cp "$ROOT"/tts-wrapper/*.py "$RES/tts-wrapper/"
 for f in main.py listen.py config.py engine.py chatterbox_engine.py mlx_engine.py; do
   [ -f "$RES/tts-wrapper/$f" ] || die "tts-wrapper/$f was not copied"
 done
+# Mirrors the COPY line in render/Dockerfile; VERSION is where render/main.py looks for its version outside an install.
+cp "$ROOT"/render/*.py "$RES/render/"
+cp "$ROOT/VERSION" "$RES/render/VERSION"
+for f in main.py listen.py renderer.py camoufox_renderer.py egress_filter.py log_config.py; do
+  [ -f "$RES/render/$f" ] || die "render/$f was not copied"
+done
 cp "$MAC_DIR/server.env" "$RES/server.env"
 # The launcher starts every child through this stub (BundleLayout.parentGuard).
 cp "$MAC_DIR/launcher/Resources/parent_guard.py" "$RES/parent_guard.py"
@@ -122,15 +127,6 @@ cp "$ROOT/THIRD_PARTY_NOTICES.md" "$RES/licenses/"
 [ ! -f "$ROOT/tts-wrapper/LICENSE" ] || cp "$ROOT/tts-wrapper/LICENSE" "$RES/licenses/tts-wrapper-LICENSE"
 [ ! -f "$RES/python/lib/python$PBS_PYTHON_MINOR/LICENSE.txt" ] \
   || cp "$RES/python/lib/python$PBS_PYTHON_MINOR/LICENSE.txt" "$RES/licenses/Python-LICENSE.txt"
-
-if [ "$INCLUDE_RENDER" = 1 ]; then
-  note "render sidecar (hook)"
-  # The render packaging is designed separately. The hook gets the paths below, must add its files under
-  # $RES/render, and must leave every Mach-O it adds at or below the minimum OS.
-  HOOK=$MAC_DIR/render/build_render.sh
-  [ -x "$HOOK" ] || die "INCLUDE_RENDER=1 but packaging/macos/render/build_render.sh does not exist yet; build with INCLUDE_RENDER=0"
-  APP="$APP" RES="$RES" PY="$PY" MAC_DIR="$MAC_DIR" CACHE="$CACHE" "$HOOK"
-fi
 
 note "trim the python runtime"
 PYLIB=$RES/python/lib/python$PBS_PYTHON_MINOR
@@ -184,11 +180,24 @@ assert perth.PerthImplicitWatermarker is not None, "perth.PerthImplicitWatermark
 
 print("wrapper and MLX imports ok")
 PY
-find "$RES/python" "$RES/app" "$RES/tts-wrapper" -type d -name __pycache__ -prune -exec rm -rf {} +
+run_py "$RES/render" - <<'PY'
+import importlib
+import os
+
+for name in ("main", "listen", "camoufox_renderer", "camoufox", "camoufox.pkgman", "playwright", "playwright.async_api"):
+    importlib.import_module(name)
+
+import playwright  # noqa: E402
+
+node = os.path.join(os.path.dirname(playwright.__file__), "driver", "node")
+assert os.access(node, os.X_OK), f"playwright driver {node} is missing or not executable"
+print("render imports ok")
+PY
+find "$RES/python" "$RES/app" "$RES/tts-wrapper" "$RES/render" -type d -name __pycache__ -prune -exec rm -rf {} +
 
 note "bytecode"
 # Written now so the signed bundle never changes at run time (the launcher sets PYTHONDONTWRITEBYTECODE=1).
-"$PY" -m compileall -q -j 0 --invalidation-mode unchecked-hash "$PYLIB" "$RES/app" "$RES/tts-wrapper" \
+"$PY" -m compileall -q -j 0 --invalidation-mode unchecked-hash "$PYLIB" "$RES/app" "$RES/tts-wrapper" "$RES/render" \
   || echo "warning: some files did not compile (type-stub packages are expected to fail)"
 
 note "launcher and bundle metadata"
@@ -234,7 +243,6 @@ version=$APP_VERSION
 commit=$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)
 min_macos=$MACOS_MIN_VERSION
 python=$PBS_PYTHON_VERSION
-include_render=$INCLUDE_RENDER
 INFO
 
 note "minimum-OS gate"

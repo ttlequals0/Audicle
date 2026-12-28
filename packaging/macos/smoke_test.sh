@@ -2,6 +2,7 @@
 # Checks a built bundle the way the launcher runs it. Usage: smoke_test.sh [path/to/Audicle.app]
 #   SMOKE_NO_GPU=1       skip the MPS and MLX tensor checks (a Mac VM with no GPU)
 #   SMOKE_SKIP_TTS=1     do not start the TTS wrapper (it loads the MLX model; the first run downloads gigabytes)
+#   The render service starts with its browser cache in the temp folder; the browser is never downloaded.
 #   SMOKE_REFERENCE_WAV  path to a reference voice (WAV, a few seconds of clean speech); enables the /generate call
 #   SMOKE_HF_HOME        Hugging Face cache to use; default is the real ~/.cache/huggingface, so the model is kept
 set -euo pipefail
@@ -43,6 +44,8 @@ note "bundle shape"
 for p in Info.plist MacOS/$APP_NAME Frameworks Resources/server.env Resources/bin/ffmpeg Resources/bin/ffprobe \
          Resources/app/app/main.py Resources/app/static/ui/index.html Resources/app/VERSION \
          Resources/tts-wrapper/main.py Resources/tts-wrapper/listen.py Resources/tts-wrapper/mlx_engine.py \
+         Resources/render/main.py Resources/render/listen.py Resources/render/camoufox_renderer.py \
+         Resources/python/lib/python$PBS_PYTHON_MINOR/site-packages/playwright/driver/node \
          Resources/parent_guard.py Resources/python/bin/python$PBS_PYTHON_MINOR Resources/licenses/FFMPEG-NOTICE.txt; do
   [ -e "$APP_PATH/Contents/$p" ] || die "bundle lacks Contents/$p"
 done
@@ -88,18 +91,20 @@ export HOME=$TMP/home
 export PATH=$R/bin:/usr/bin:/bin:/usr/sbin:/sbin
 export DATA_DIR=$SUPPORT/data REFERENCE_DIR=$SUPPORT/reference PROMPTS_DIR=$SUPPORT/prompts CORRECTIONS_DIR=$SUPPORT/corrections
 [ "${TTS_DEVICE:-}" = mlx ] || die "server.env sets TTS_DEVICE=${TTS_DEVICE:-<unset>}, expected mlx"
-# Two free loopback ports, picked together so they differ; the listen modules read APP_PORT and TTS_PORT.
-read -r APP_PORT TTS_PORT < <("$PY" -I -c '
+# Three free loopback ports, picked together so they differ; the listen modules read APP_PORT, TTS_PORT and RENDER_PORT.
+read -r APP_PORT TTS_PORT RENDER_PORT < <("$PY" -I -c '
 import socket
-socks = [socket.socket() for _ in range(2)]
+socks = [socket.socket() for _ in range(3)]
 for s in socks:
     s.bind(("127.0.0.1", 0))
 print(*(s.getsockname()[1] for s in socks))')
-export APP_PORT TTS_PORT
-export APP_BIND_HOST=127.0.0.1 TTS_BIND_HOST=127.0.0.1 BASE_URL="http://127.0.0.1:$APP_PORT"
+export APP_PORT TTS_PORT RENDER_PORT
+export APP_BIND_HOST=127.0.0.1 TTS_BIND_HOST=127.0.0.1 RENDER_BIND_HOST=127.0.0.1 BASE_URL="http://127.0.0.1:$APP_PORT"
 AUDICLE_APP_LAUNCHER_SECRET=$(openssl rand -hex 16)
 TTS_SERVICE_SECRET=$(openssl rand -hex 16)
-export AUDICLE_APP_LAUNCHER_SECRET TTS_SERVICE_SECRET
+RENDER_SERVICE_SECRET=$(openssl rand -hex 16)
+export AUDICLE_APP_LAUNCHER_SECRET TTS_SERVICE_SECRET RENDER_SERVICE_SECRET
+export RENDER_URL="http://127.0.0.1:$RENDER_PORT" RENDER_HEADLESS=true RENDER_EGRESS_FILTER=true
 export TTS_URL="http://127.0.0.1:$TTS_PORT" TTS_REFERENCE_PATH=$SUPPORT/reference/voice.wav
 # The launcher passes the real HOME, so the model lands in the real Hugging Face cache; keep that here.
 export HF_HOME=${SMOKE_HF_HOME:-$REAL_HOME/.cache/huggingface}
@@ -166,7 +171,7 @@ print("torch MPS and MLX Metal ok")
 PY
 fi
 
-for port in "$APP_PORT" "$TTS_PORT"; do
+for port in "$APP_PORT" "$TTS_PORT" "$RENDER_PORT"; do
   # lsof exits 0 and prints when something already listens.
   if lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1; then die "port $port is in use; rerun to pick other ports"; fi
 done
@@ -185,7 +190,7 @@ wait_healthy() {
   done
 }
 
-# Same order as the launcher: wrapper, then web, then worker, all running together. Each child runs through
+# Same order as the launcher: wrapper, render, then web, then worker, all running together. Each child runs through
 # parent_guard.py with its own anonymous stdin pipe, as in ProcessPlan. A sleeping holder has the write end, so
 # stop_holders gives every child end of file. No named FIFO: macOS missed its end of file for a waiting reader.
 GUARD=$R/parent_guard.py
@@ -214,6 +219,10 @@ else
   TTS_PID=$STARTED_PID
 fi
 
+note "render service on 127.0.0.1:$RENDER_PORT (starts no browser until a render is requested)"
+start render "$R/render" listen.py
+RENDER_PID=$STARTED_PID
+
 note "web process and worker on 127.0.0.1:$APP_PORT"
 start web "$R/app" app.listen
 WEB_PID=$STARTED_PID
@@ -226,6 +235,14 @@ grep -qi '<div id="root"' <<<"$INDEX" || die "the web UI is not served at /"
 sleep 3
 assert_alive "$WORKER_PID" "$TMP/worker.log" "the worker exited"
 echo "web /health/live, /health/ready and the UI answered; worker still running"
+
+wait_healthy "http://127.0.0.1:$RENDER_PORT/health/live" "$RENDER_PID" "$TMP/render.log" 120
+# Without the secret every route but /health/live answers 401; POST /render never reaches the browser.
+RENDER_CODE=$(curl -sS -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' \
+  -d '{"url":"https://example.com/"}' "http://127.0.0.1:$RENDER_PORT/render")
+[ "$RENDER_CODE" = 401 ] || { tail -n 40 "$TMP/render.log" >&2; die "POST /render without the secret answered $RENDER_CODE, expected 401"; }
+assert_alive "$RENDER_PID" "$TMP/render.log" "the render service exited"
+echo "render /health/live answered; POST /render without the secret returned 401"
 
 if [ "${SMOKE_SKIP_TTS:-0}" != 1 ]; then
   wait_healthy "http://127.0.0.1:$TTS_PORT/health/live" "$TTS_PID" "$TMP/tts.log" 3600
