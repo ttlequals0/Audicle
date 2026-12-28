@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom";
 import { SecretEncryption } from "../lib/api";
 import { SECRET_ENCRYPTION_LOST_KEY_DOCS_URL } from "../lib/docs";
 import { WARNING_TONE } from "../lib/tones";
@@ -5,11 +6,17 @@ import EncryptionHint from "./EncryptionHint";
 
 const secrets = (n: number) => `${n} stored ${n === 1 ? "secret" : "secrets"}`;
 
-// Nothing when encryption is ready and every stored secret is encrypted and readable.
-export default function EncryptionNotice({ encryption }: { encryption: SecretEncryption | undefined }) {
+// Nothing when encryption is ready, every stored secret is encrypted and readable, and the key is confirmed.
+export default function EncryptionNotice({
+  encryption,
+  keyUnconfirmed = false,
+}: {
+  encryption: SecretEncryption | undefined;
+  keyUnconfirmed?: boolean;
+}) {
   if (!encryption) return null;
   const { crypto_ready, plaintext_secrets, unreadable_secrets } = encryption;
-  if (crypto_ready && plaintext_secrets === 0 && unreadable_secrets === 0) return null;
+  if (crypto_ready && plaintext_secrets === 0 && unreadable_secrets === 0 && !keyUnconfirmed) return null;
   return (
     <div className={`space-y-1 rounded-md border p-3 text-sm ${WARNING_TONE}`} role="alert">
       {!crypto_ready && (
@@ -39,6 +46,14 @@ export default function EncryptionNotice({ encryption }: { encryption: SecretEnc
           <a href={SECRET_ENCRYPTION_LOST_KEY_DOCS_URL} target="_blank" rel="noreferrer" className="underline hover:no-underline">
             What this means
           </a>
+        </p>
+      )}
+      {keyUnconfirmed && (
+        <p>
+          You have not confirmed that you saved the encryption key.{" "}
+          <Link to="/settings?category=system&section=admin-access" className="underline hover:no-underline">
+            Open Admin access
+          </Link>
         </p>
       )}
     </div>

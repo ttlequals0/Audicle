@@ -9,6 +9,7 @@ import {
   SidecarSettingsPayload,
 } from "../lib/api";
 import { useAuth } from "../lib/auth";
+import { useSetupState } from "../lib/setup";
 import { useHealthLive } from "../lib/useHealthLive";
 import { useUnsavedChanges } from "../lib/useUnsavedChanges";
 import CollapsibleSection from "../components/CollapsibleSection";
@@ -695,6 +696,9 @@ export default function SettingsRoute() {
     queryFn: () => api<unknown[]>("/api/v1/jobs?status=processing&per_page=1"),
     refetchInterval: 15000,
   });
+  // The server refuses the setup state without a session, as EncryptionKeyReveal also assumes.
+  const setupQ = useSetupState(authStatus?.password_set ?? false);
+  const keyUnconfirmed = setupQ.data?.key_source === "generated" && !setupQ.data.key_acknowledged;
   const jobRunning = (activeJobsQ.data?.length ?? 0) > 0;
   const healthQ = useHealthLive();
   const [draft, setDraft] = useState<Record<string, string>>({});
@@ -1021,7 +1025,7 @@ export default function SettingsRoute() {
         <h1 className="text-2xl font-black tracking-tight">Settings</h1>
         <p className="text-sm text-dim mt-1">Choose a category or search all settings.</p>
       </div>
-      <EncryptionNotice encryption={settingsQ.data?.encryption} />
+      <EncryptionNotice encryption={settingsQ.data?.encryption} keyUnconfirmed={keyUnconfirmed} />
       <div className="search-wrap">
         <span className="search-icon" aria-hidden="true" />
         <input
@@ -1097,6 +1101,7 @@ export default function SettingsRoute() {
                     storageKey={name === "Admin access" ? "settings-section-security" : undefined}
                     searchKey={name}
                     defaultOpen={name === "System info"}
+                    openRequested={name === "Admin access" && params.get("section") === "admin-access"}
                   >
                     {widgets[name]}
                   </CollapsibleSection>

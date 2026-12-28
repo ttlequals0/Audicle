@@ -1,4 +1,5 @@
 import { cleanup, render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it } from "vitest";
 import "@testing-library/jest-dom/vitest";
 import EncryptionNotice from "./EncryptionNotice";
@@ -68,5 +69,18 @@ describe("EncryptionNotice", () => {
     render(<EncryptionNotice encryption={state({ crypto_ready: false, key_source: "none", unreadable_secrets: 1 })} />);
     expect(screen.getByRole("alert")).toHaveTextContent("AUDICLE_MASTER_PASSPHRASE");
     expect(screen.getByRole("link", { name: "How to set it up" })).toHaveAttribute("href", SECRET_ENCRYPTION_DOCS_URL);
+  });
+
+  it("reminds an operator who has not confirmed the key, with a link that opens Admin access", () => {
+    render(
+      <MemoryRouter>
+        <EncryptionNotice encryption={state({ key_source: "generated" })} keyUnconfirmed />
+      </MemoryRouter>
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent("You have not confirmed that you saved the encryption key.");
+    expect(screen.getByRole("link", { name: "Open Admin access" })).toHaveAttribute(
+      "href",
+      "/settings?category=system&section=admin-access"
+    );
   });
 });

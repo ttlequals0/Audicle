@@ -17,6 +17,8 @@ interface CollapsibleSectionProps {
    * itself, so a match is never buried behind a collapsed header.
    */
   searchKey?: string;
+  /** Opens the section when it turns true, as the deep link to it does. */
+  openRequested?: boolean;
 }
 
 export function usePersistentOpen(
@@ -50,9 +52,13 @@ export default function CollapsibleSection({
   children,
   storageKey,
   searchKey,
+  openRequested = false,
 }: CollapsibleSectionProps) {
   const key = storageKey ?? `settings-section-${title.toLowerCase().replace(/\s+/g, "-")}`;
   const [open, setOpen] = usePersistentOpen(key, defaultOpen);
+  useEffect(() => {
+    if (openRequested) setOpen(true);
+  }, [openRequested, setOpen]);
   const matches = useSettingsSearch();
   const resolvedKey = searchKey ?? title;
 

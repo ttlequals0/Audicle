@@ -471,6 +471,29 @@ describe("SettingsRoute secret encryption", () => {
       expect(document.body.textContent).not.toContain(SECRET);
     });
 
+    it("reminds at the top of the page and its link opens the collapsed Admin access section", async () => {
+      withKey({});
+      renderWithAuth("system");
+      const user = userEvent.setup();
+      expect(await screen.findByText("You have not confirmed that you saved the encryption key.")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /^Admin access/ })).toHaveAttribute("aria-expanded", "false");
+      await user.click(screen.getByRole("link", { name: "Open Admin access" }));
+      await waitFor(() => expect(screen.getByRole("button", { name: /^Admin access/ })).toHaveAttribute("aria-expanded", "true"));
+    });
+
+    it("has no top-of-page reminder once the key is confirmed or when it comes from the environment", async () => {
+      withKey({ key_acknowledged: true });
+      renderWithAuth("system");
+      await screen.findByRole("button", { name: /^Admin access/ });
+      await waitFor(() => expect(apiMock.mock.calls.some((c) => c[0] === "/api/v1/setup/state")).toBe(true));
+      expect(screen.queryByText("You have not confirmed that you saved the encryption key.")).not.toBeInTheDocument();
+      cleanup();
+      withKey({ key_source: "env" });
+      renderWithAuth("system");
+      await screen.findByRole("button", { name: /^Admin access/ });
+      expect(screen.queryByText("You have not confirmed that you saved the encryption key.")).not.toBeInTheDocument();
+    });
+
     describe("confirming the key", () => {
       function stateAfterAck() {
         let acknowledged = false;
@@ -501,6 +524,7 @@ describe("SettingsRoute secret encryption", () => {
         );
         expect(apiMock.mock.calls.find((c) => c[0] === "/api/v1/setup/encryption-key/acknowledge")![1]).toMatchObject({ method: "POST" });
         await waitFor(() => expect(screen.queryByText(/You have not confirmed that you saved this key/)).not.toBeInTheDocument());
+        expect(screen.queryByText("You have not confirmed that you saved the encryption key.")).not.toBeInTheDocument();
         expect(screen.queryByRole("checkbox", { name: "I saved this key" })).not.toBeInTheDocument();
       });
 
