@@ -32,7 +32,7 @@ def _seed(env: Path, *, password: bool = False) -> tuple[feeds.Feed, feeds.Feed]
     conn = database.connect(database.db_path(env))
     try:
         default = feeds.get_default(conn)
-        feeds.update(conn, default.id, {"auth_enabled": True})
+        feeds.update(conn, default.id, {"auth_enabled": True, "artwork_url": ""})
         feeds.regenerate_key(conn, default.id)
         second = feeds.create(conn, get_settings(), title="Second Show", auth_enabled=True)
         for episode_id, feed in (("0000000000a1", default), ("0000000000a2", second)):
@@ -269,3 +269,93 @@ def test_public_feeds_default_cover_loads_next_to_a_protected_feed(env: Path) ->
         assert client.get(protected).status_code == 200
         assert client.get(f"/media/default-{second.id}.jpg").status_code == 401
         assert client.get(protected.replace(second.auth_key, default.auth_key)).status_code == 401
+
+
+def _upload_cover(client: TestClient, feed_id: str, color: tuple[int, int, int]) -> None:
+    image = io.BytesIO()
+    Image.new("RGB", (700, 700), color).save(image, format="PNG")
+    up = client.post(
+        f"{API}/feeds/{feed_id}/artwork", files={"file": ("a.png", image.getvalue(), "image/png")}
+    )
+    assert up.status_code == 200, up.text
+
+
+def _artless_cover(client: TestClient) -> str:
+    return {ep["id"]: ep for ep in client.get(f"{API}/episodes").json()}["0000000000a3"]["artwork_url"]
+
+
+def _feed_cover(client: TestClient, feed_id: str) -> str:
+    return {f["id"]: f for f in client.get(f"{API}/feeds").json()}[feed_id]["artwork_image_url"]
+
+
+def test_artless_episode_shows_its_feeds_uploaded_cover_keyed_in_open_mode(env: Path) -> None:
+    _, second = _seed(env)
+    with _client(env) as client:
+        _upload_cover(client, second.id, (10, 20, 30))
+        url = _artless_cover(client)
+        assert url == _feed_cover(client, second.id)
+        assert url.startswith("/media/feed-art/")
+        assert url.endswith(f"-{second.auth_key}.jpg")
+        assert client.get(url).status_code == 200
+
+
+def test_artless_episode_shows_its_feeds_uploaded_cover_keyless_in_a_session(env: Path) -> None:
+    _, second = _seed(env)
+    with _client(env) as client:
+        _upload_cover(client, second.id, (10, 20, 30))
+    conn = database.connect(database.db_path(env))
+    try:
+        auth.set_password(conn, _PASSWORD)
+    finally:
+        conn.close()
+    with _client(env, login=True) as client:
+        url = _artless_cover(client)
+        assert url == _feed_cover(client, second.id)
+        assert url.startswith("/media/feed-art/")
+        assert second.auth_key not in url
+        assert client.get(url).status_code == 200
+
+
+def test_artless_episodes_in_two_feeds_show_their_own_covers(env: Path) -> None:
+    default, second = _seed(env)
+    conn = database.connect(database.db_path(env))
+    try:
+        conn.execute("UPDATE episodes SET artwork_path = NULL WHERE id = '0000000000a1'")
+        conn.commit()
+    finally:
+        conn.close()
+    with _client(env) as client:
+        _upload_cover(client, default.id, (200, 20, 30))
+        _upload_cover(client, second.id, (10, 20, 230))
+        listing = {ep["id"]: ep["artwork_url"] for ep in client.get(f"{API}/episodes").json()}
+        assert listing["0000000000a1"] == _feed_cover(client, default.id)
+        assert listing["0000000000a3"] == _feed_cover(client, second.id)
+        assert listing["0000000000a1"] != listing["0000000000a3"]
+
+
+def test_artless_episode_shows_its_feeds_artwork_url(env: Path) -> None:
+    _, second = _seed(env)
+    conn = database.connect(database.db_path(env))
+    try:
+        feeds.update(conn, second.id, {"artwork_url": "https://img.example.test/cover.jpg"})
+    finally:
+        conn.close()
+    with _client(env) as client:
+        assert _feed_cover(client, second.id) == "https://img.example.test/cover.jpg"
+        assert _artless_cover(client) == "https://img.example.test/cover.jpg"
+
+
+def test_artless_episode_in_a_feed_with_no_cover_keeps_the_per_feed_default(env: Path) -> None:
+    _, second = _seed(env)
+    with _client(env) as client:
+        url = _artless_cover(client)
+        assert url == _feed_cover(client, second.id)
+        assert url == f"/media/default-{second.id}-{second.auth_key}.jpg"
+
+
+def test_episode_with_artwork_keeps_its_own_cover_next_to_a_feed_cover(env: Path) -> None:
+    _, second = _seed(env)
+    with _client(env) as client:
+        _upload_cover(client, second.id, (10, 20, 30))
+        listing = {ep["id"]: ep["artwork_url"] for ep in client.get(f"{API}/episodes").json()}
+        assert listing["0000000000a2"] == f"/media/0000000000a2-{second.auth_key}.jpg"

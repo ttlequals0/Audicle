@@ -79,13 +79,18 @@ class EpisodeListItem(BaseModel):
     text_url: str | None
 
 
-def _media_links(ep: episodes_service.Episode, key: str | None, has_text: bool) -> dict[str, str | None]:
+def _media_links(
+    ep: episodes_service.Episode, media: feeds.UiMedia | None, has_text: bool
+) -> dict[str, str | None]:
+    key = media.key if media else None
+    cover = media.cover_url if media else feed.default_cover_url("", ep.feed_id, key)
+
     def link(ext: str) -> str:
         return feed.media_url("", ep.id, ext, key=key)
 
     return {
         "audio_url": link("mp3"),
-        "artwork_url": link("jpg") if ep.artwork_path else feed.default_cover_url("", ep.feed_id, key),
+        "artwork_url": link("jpg") if ep.artwork_path else cover,
         "transcript_url": link("vtt"),
         "chapters_url": link("chapters.json") if ep.chapters_json else None,
         "text_url": link("txt") if has_text else None,
@@ -112,7 +117,7 @@ async def list_episodes(
         conn, limit=per_page, offset=(page - 1) * per_page, q=q, feed_id=feed_id
     )
     feed_refs = refs_by_id(conn)
-    feed_keys = feeds.ui_keys_by_id(conn)
+    feed_media = feeds.ui_media_by_id(conn)
     page_ids = [ep.id for ep in page_rows]
     with_text = episodes_service.ids_with_cleaned_text(conn, page_ids)
     book_ids = episodes_service.book_ids_for(conn, page_ids)
@@ -138,7 +143,7 @@ async def list_episodes(
             episode_number=ep.episode_number,
             book_id=book_ids.get(ep.id),
             feed=feed_refs.get(ep.feed_id or ""),
-            **_media_links(ep, feed_keys.get(ep.feed_id or ""), ep.id in with_text),
+            **_media_links(ep, feed_media.get(ep.feed_id or ""), ep.id in with_text),
         )
         for ep in page_rows
     ]

@@ -24,6 +24,7 @@ from app.core.paths import feed_artwork_path
 from app.services import (
     auth,
     books,
+    feed,
     feed_auth,
     feed_revision,
     jobs,
@@ -303,11 +304,23 @@ def ui_key(feed: Feed, default: Feed, *, password_set: bool) -> str | None:
     return key if enabled else None
 
 
-def ui_keys_by_id(conn: sqlite3.Connection) -> dict[str, str | None]:
+@dataclass(frozen=True)
+class UiMedia:
+    key: str | None
+    cover_url: str
+
+
+def ui_media_by_id(conn: sqlite3.Connection) -> dict[str, UiMedia]:
+    """Each feed's UI key and the cover URL it shows, from one read of the feeds."""
+
     rows = list_feeds(conn)
     default = next(row for row in rows if row.is_default)
     password_set = auth.is_password_set(conn)
-    return {row.id: ui_key(row, default, password_set=password_set) for row in rows}
+    media: dict[str, UiMedia] = {}
+    for row in rows:
+        key = ui_key(row, default, password_set=password_set)
+        media[row.id] = UiMedia(key, ui_cover_url(row, default, key))
+    return media
 
 
 def cache_control(feed: Feed, default: Feed, public_max_age: int) -> str:
@@ -362,6 +375,15 @@ def artwork_path(feed_id: str, artwork: Artwork, key: str | None = None) -> str:
         raise ValueError("artwork has no uploaded file")
     stem = f"{feed_id}-{owner.artwork_version}"
     return f"/media/feed-art/{f'{stem}-{key}' if key else stem}.jpg"
+
+
+def ui_cover_url(row: Feed, default: Feed, key: str | None) -> str:
+    """The cover link the web app loads for ``row``: its image, else the built-in cover."""
+
+    image = resolve_artwork(row, default)
+    if image.owner is not None:
+        return artwork_path(row.id, image, key)
+    return image.url or feed.default_cover_url("", row.id, key)
 
 
 def remove_artwork_file(settings: Settings, feed_id: str, version: str) -> None:
