@@ -1387,7 +1387,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/CulvertOut'
+                $ref: '#/components/schemas/CulvertPutOut'
         '400':
           description: Invalid request
           content:
@@ -3340,11 +3340,6 @@ components:
         feed_auth_enabled:
           type: boolean
           title: Feed Auth Enabled
-        remote_base:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Remote Base
       type: object
       required:
       - enabled
@@ -3355,7 +3350,6 @@ components:
       - identity_exists
       - crypto_ready
       - feed_auth_enabled
-      - remote_base
       title: CulvertOut
     CulvertPut:
       properties:
@@ -3377,6 +3371,51 @@ components:
       additionalProperties: false
       type: object
       title: CulvertPut
+    CulvertPutOut:
+      properties:
+        enabled:
+          type: boolean
+          title: Enabled
+        server_url:
+          type: string
+          title: Server Url
+        default_server_url:
+          type: string
+          title: Default Server Url
+        status:
+          additionalProperties: true
+          type: object
+          title: Status
+        rotation:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Rotation
+        identity_exists:
+          type: boolean
+          title: Identity Exists
+        crypto_ready:
+          type: boolean
+          title: Crypto Ready
+        feed_auth_enabled:
+          type: boolean
+          title: Feed Auth Enabled
+        feed_auth_turned_on:
+          type: boolean
+          title: Feed Auth Turned On
+      type: object
+      required:
+      - enabled
+      - server_url
+      - default_server_url
+      - status
+      - rotation
+      - identity_exists
+      - crypto_ready
+      - feed_auth_enabled
+      - feed_auth_turned_on
+      title: CulvertPutOut
     DeleteEpisodeResponse:
       properties:
         id:

@@ -141,23 +141,25 @@ describe("Feeds settings", () => {
     expect(badge.closest(".truncate")).toBeNull();
   });
 
-  it("offers local and remote URLs only when the feed has a remote URL", async () => {
+  it("offers a copy menu and the remote QR only when the feed has a remote URL", async () => {
     const user = userEvent.setup();
     feeds = [defaultFeed, { ...tech, remote_feed_url: "https://relay.example.com/r/abc/tech-reads.xml?key=k" }];
     renderWidget();
     await openFeed(user, "Tech Reads");
-    expect(await screen.findByRole("button", { name: "Copy local feed URL for Tech Reads" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Copy remote feed URL for Tech Reads" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "QR code for remote Tech Reads" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "QR code for local Tech Reads" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Copy URL for Tech Reads" })).toHaveAttribute("aria-haspopup", "menu");
+    expect(screen.getByRole("button", { name: "Show QR code for the remote feed" })).toBeInTheDocument();
+    expect(screen.queryByText("Local")).not.toBeInTheDocument();
+    expect(screen.queryByText("Remote")).not.toBeInTheDocument();
   });
 
-  it("keeps the single URL row without a remote URL", async () => {
+  it("keeps a single Copy URL button and a local QR button without a remote URL", async () => {
     const user = userEvent.setup();
     renderWidget();
     await openFeed(user, "Tech Reads");
-    expect(await screen.findByRole("button", { name: "Copy feed URL for Tech Reads" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /remote feed URL/ })).not.toBeInTheDocument();
+    const copy = await screen.findByRole("button", { name: "Copy URL for Tech Reads" });
+    expect(copy).not.toHaveAttribute("aria-haspopup");
+    expect(screen.getByRole("button", { name: "Show QR code for the feed" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /remote feed/ })).not.toBeInTheDocument();
   });
 
   it("shows the key switch on and disabled while Culvert is on", async () => {

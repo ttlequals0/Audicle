@@ -495,6 +495,10 @@
     background: var(--audicle-color-warning-surface);
     color: var(--audicle-color-warning-text);
   }
+  .tag-warn {
+    background: var(--audicle-color-warning-surface);
+    color: var(--audicle-color-warning-text);
+  }
   .tag-queued {
     background: var(--audicle-color-line);
     color: var(--audicle-color-text-dim);
@@ -622,6 +626,52 @@
   .menu-item:hover::before,
   .menu-item:focus-visible::before {
     color: var(--audicle-color-primary);
+  }
+
+  /* Shared dialog: backdrop, panel, and the fixed header and footer around a scrolling body. */
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 70;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: max(1rem, var(--safe-left)) max(1rem, var(--safe-right));
+    background: rgba(4, 4, 5, 0.75);
+  }
+  .modal-panel {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    max-height: calc(100dvh - 2rem);
+    background: var(--audicle-color-paper);
+    border: 1px solid var(--audicle-color-line-strong);
+    border-radius: var(--audicle-radius-lg);
+    color: var(--audicle-color-text);
+  }
+  .modal-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 1rem;
+    border-bottom: 1px solid var(--audicle-color-line);
+    flex-shrink: 0;
+  }
+  .modal-body {
+    min-height: 0;
+    flex: 1 1 auto;
+    overflow-y: auto;
+  }
+  .modal-footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.5rem;
+    padding: 1rem;
+    border-top: 1px solid var(--audicle-color-line);
+    flex-shrink: 0;
   }
 
   /* One bordered block per editable rule so neighbouring rules read apart. */

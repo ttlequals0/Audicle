@@ -342,7 +342,7 @@ const SECTION_SUMMARIES: Record<string, string> = {
   Timeouts: "Set request time limits for upstream services.",
   Webhooks: "Send episode notifications to another service.",
   "Sidecar settings": "Configure the browser renderer and speech wrapper.",
-  Culvert: "Reach your feeds from anywhere through a relay, with no open port.",
+  Culvert: "Reach your feeds from anywhere without opening a port",
   "Job timeouts": "Set limits for stalled jobs and total processing time.",
   Operations: "Set how often the worker checks the queue.",
   Logging: "Choose the log level and output format.",
@@ -475,7 +475,7 @@ const SIDECAR_LABELS: Record<string, string> = {
 
 const WIDGET_SEARCH_TERMS: Record<string, string[]> = {
   "Sidecar settings": SIDECAR_GROUPS.flatMap(group => [group.title, ...group.keys, ...group.keys.map(key => SIDECAR_LABELS[key])]),
-  Culvert: ["relay", "remote feed", "remote URL", "public address", "tunnel", "CULVERT_ENABLED", "CULVERT_SERVER_URL", "relay server"],
+  Culvert: ["relay", "remote feed", "remote URL", "tunnel", "CULVERT_ENABLED", "CULVERT_SERVER_URL", "relay server"],
   "Site overrides": ["domain", "default strategy", "teaser threshold", "proxy template", "cookie jar", "subscriber login", "test URL"],
   Voices: ["reference voice slots", "audition sample text", "upload", "replace", "rename"],
   "End chime": ["CHIME_ENABLED", "upload clip", "preview"],

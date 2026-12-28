@@ -54,10 +54,8 @@ export default function Feed() {
   const feedUrl = settingsQ.data?.feed_url ?? "";
   const feedsQ = useFeeds();
   const feeds = feedsQ.data ?? [];
-  // With one feed the page looks as it always has: no list, no tags, no filter.
+  // With one feed there is no filter and no feed tags on episodes.
   const multiFeed = feeds.length > 1;
-  // A single feed with a Culvert address still needs its Remote row and QR.
-  const remoteFeed = !multiFeed && feeds[0]?.remote_feed_url ? feeds[0] : null;
   // A filtered feed that no longer exists (deleted elsewhere) would show an empty list.
   const feedFilter =
     pickedFeed && feedsQ.data && !feedsQ.data.some((f) => f.id === pickedFeed) ? null : pickedFeed;
@@ -182,33 +180,43 @@ export default function Feed() {
         </div>
       </div>
 
-      {multiFeed ? (
+      {feeds.length > 0 ? (
         <ul className="space-y-2 mb-5" aria-label="Feeds">
           {feeds.map((f) => (
-            <li key={f.id} className="card p-3 flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                className="flex-1 min-w-0 text-left min-h-11 hover:text-accent"
-                aria-pressed={feedFilter === f.id}
-                aria-label={`Show only ${f.title}`}
-                onClick={() => toggleFeed(f.id)}
-              >
-                <span className={`text-sm font-bold truncate block ${feedFilter === f.id ? "text-accent" : ""}`}>
-                  {f.title}
-                </span>
-                <span className="text-xs text-mute">
-                  {f.episode_count} episode{f.episode_count === 1 ? "" : "s"}
-                  {feedFilter === f.id ? ", showing" : ""}
-                </span>
-              </button>
-              <FeedUrlActions title={f.title} url={f.feed_url} remoteUrl={f.remote_feed_url} />
+            <li key={f.id} className="card p-3 flex flex-wrap sm:flex-nowrap items-center gap-x-3 gap-y-2">
+              {multiFeed ? (
+                <button
+                  type="button"
+                  className="flex-1 min-w-0 text-left min-h-11 hover:text-accent"
+                  aria-pressed={feedFilter === f.id}
+                  aria-label={`Show only ${f.title}`}
+                  onClick={() => toggleFeed(f.id)}
+                >
+                  <span className={`text-sm font-bold truncate block ${feedFilter === f.id ? "text-accent" : ""}`}>
+                    {f.title}
+                  </span>
+                  <span className="text-xs text-mute">
+                    {f.episode_count} episode{f.episode_count === 1 ? "" : "s"}
+                    {feedFilter === f.id ? ", showing" : ""}
+                  </span>
+                </button>
+              ) : (
+                <div className="flex-1 min-w-0">
+                  <span className="text-sm font-bold truncate block">{f.title}</span>
+                  <span className="text-xs text-mute">
+                    {f.episode_count} episode{f.episode_count === 1 ? "" : "s"}
+                  </span>
+                </div>
+              )}
+              <FeedUrlActions
+                title={f.title}
+                url={f.feed_url}
+                remoteUrl={f.remote_feed_url}
+                className="w-full sm:w-auto justify-end"
+              />
             </li>
           ))}
         </ul>
-      ) : remoteFeed ? (
-        <div className="mb-5">
-          <FeedUrlActions title={remoteFeed.title} url={remoteFeed.feed_url} remoteUrl={remoteFeed.remote_feed_url} />
-        </div>
       ) : (
         <>
           <button

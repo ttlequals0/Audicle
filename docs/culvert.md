@@ -111,7 +111,7 @@ The relay's own pages are the authority on these points: [privacy and retention]
 2. Switch **Use Culvert** on.
 3. Read the prompt, **Turn on Culvert?** It says the feed address becomes public through the relay, and that feeds and audio pass through it. The official relay keeps no copy and no record of what you listen to, while another relay's operator decides what it keeps. It also says the server must stay on and, when feed keys are off, that they will be turned on and local feed URLs will change once. It links to the acceptable use policy and the privacy statement.
 4. Select **Turn on Culvert**. Audicle creates the address and connects. The worker notices the switch within 5 seconds.
-5. Wait for the status to read Connected. The public address appears below the status.
+5. Wait for the status to read Connected. The status block shows the state, the last connection time while not connected, and the last error. Settings never shows the relay address or its token.
 6. In Settings > Publishing > Feeds, or on the Feed page, each feed now has a Local and a Remote URL, each with Copy and QR.
 
 Give podcast apps the Remote URL when they live outside your network. Keep using the Local URL inside it.
@@ -142,10 +142,18 @@ Switch **Use Culvert** off. Audicle closes the connection and keeps the address.
 - Local feeds are not affected.
 - The relay forgets an address that has not connected for its idle period. The idle period comes from the relay. After that the old remote URLs cannot be used again. Turn Culvert on before then to keep them.
 - Feed keys stay on.
+- While Culvert is off and an address exists, Settings shows the date until which the relay retains the address, and the time remaining.
+
+## Reset the address and rotate the secret
+
+The **Address** block in Settings > Services > Culvert appears once an address exists.
+
+- **Reset address** creates a new address. It opens **Reset the Culvert address?** and changes only after **Reset address** is selected in that prompt. Every remote feed URL changes, and podcast apps that use a remote URL stop updating until the feeds are added again. Local feed URLs do not change. The request is `POST /api/v1/culvert/reset?confirm=true`.
+- **Rotate secret** replaces the secret this server uses to prove it owns the address. It is available while Culvert is enabled and connected, and the label reads **Rotating secret...** until the relay responds. Remote URLs stay the same. The result appears below the buttons: rotated with the time, not connected, failed with a reason, or unknown when the relay may already hold the new secret and the next connection settles it. The request is `POST /api/v1/culvert/rotate`.
 
 ## Run your own relay
 
-The relay is open source. To use your own, put its address in the **Relay server** field. Changing server creates a new address, as below. See the [Culvert repository](https://github.com/ttlequals0/Culvert) for how to deploy one. Whoever runs a relay sets its own limits and rules, and its own privacy practices.
+The relay is open source. To use your own, put its address in the **Relay server** field. Changing server creates a new address, as below. **Reset to default** returns to the official relay and prompts for the same confirmation. See the [Culvert repository](https://github.com/ttlequals0/Culvert) for how to deploy one. Whoever runs a relay sets its own limits and rules, and its own privacy practices.
 
 ## Known limitations
 
@@ -171,7 +179,7 @@ Local URLs gain a key too, so a subscription made before you turned Culvert on n
 
 Settings > Services > Culvert > Relay server takes an HTTPS URL with a host and no path, such as `https://relay.example.com`. Use the final address. Audicle rejects redirects to keep the relay credentials on the server you chose.
 
-A different relay needs a new address. If you already have an address, Audicle warns you before switching. Every remote feed URL changes. Add the new URLs to your podcast apps to keep receiving updates. The old server forgets the old address on its own. Audicle switches servers only after you confirm. `PUT /api/v1/culvert` with a new `server_url` returns 409 unless `confirm` is `true`.
+A different relay needs a new address. If an address exists, Audicle opens **Change the relay server?** before switching, or **Reset the relay server to the default?** for the default relay. Every remote feed URL changes. Add the new URLs to your podcast apps to keep receiving updates. The old server forgets the old address on its own. Audicle switches servers only after you confirm. `PUT /api/v1/culvert` with a new `server_url` returns 409 unless `confirm` is `true`.
 
 ## Limits
 
@@ -198,9 +206,9 @@ The address and secret are stored in the database. Restoring an old backup resto
 | Reconnecting | The connection dropped | Wait. Act only if it lasts |
 | Offline | The relay cannot be reached | Check this server's internet access and the relay server setting |
 | Limited | The relay is limiting this instance | Wait. Audicle retries |
-| Address lost | The relay no longer has this address | Audicle does not create a new one for you |
-| Secret rejected | The relay refused the secret | Often a restored backup. Remote URLs have to be replaced |
-| In use by another instance | Another Audicle holds this address | Turn Culvert off on the other one |
+| Address lost | The relay no longer has this address | Audicle does not create a new one. Reset the address, then add the feeds again in the podcast apps |
+| Secret rejected | The relay refused the secret | Often a backup from before a reset or a rotation was restored. Reset the address, which changes every remote URL |
+| In use by another instance | Another Audicle holds this address | Turn Culvert off on the other one, or reset the address here |
 | Relay version not supported | Audicle and the relay disagree on version | Update Audicle. It checks again every hour |
 | No status yet | The background worker has not reported | Wait a minute and reload. If it stays, read the server log |
 
@@ -212,8 +220,8 @@ If a remote URL returns 401, the key is missing or wrong. Copy the URL again fro
 
 | Route | Use |
 | --- | --- |
-| `GET /api/v1/culvert` | State, status and the public address |
-| `PUT /api/v1/culvert` | Set `enabled`, `server_url` and `confirm` |
+| `GET /api/v1/culvert` | State, status, `identity_exists`, `server_url`, and `default_server_url`. The response includes no address, route token, secret, or slug key |
+| `PUT /api/v1/culvert` | Set `enabled`, `server_url` and `confirm`. The response adds `feed_auth_turned_on`, true when the change turned feed keys on |
 | `POST /api/v1/culvert/rotate` | Replace the secret; remote URLs stay the same |
 | `POST /api/v1/culvert/reset?confirm=true` | Create a new address; every remote URL changes |
 

@@ -61,7 +61,7 @@ The podcast as subscribers receive it: [artwork](feeds-and-podcasting.md#episode
 - **Timeouts**: per-request budgets for Firecrawl, the render sidecar, FlareSolverr, the web archive and the webhook. Raise one when an upstream is slow instead of losing the article.
 - **Webhooks**: the notification URL and a test button; see [API and webhooks](api-and-webhooks.md#webhooks).
 - **Sidecar settings**: renderer and TTS wrapper controls, including memory limits, model unloading, verification and logging. Use Save sidecar settings to apply these drafts. Offline sidecars keep their saved overrides; pending changes apply when the service returns. See [sidecar configuration](api-and-webhooks.md#sidecar-settings).
-- **Culvert** (Beta): an optional relay that gives each feed a public address with no open port. The relay operator and Cloudflare can see relayed traffic in transit, and the section links the relay's acceptable use policy and privacy statement. The switch, relay server and live status save immediately, not with the save bar. See [Culvert](culvert.md).
+- **Culvert** (Beta): an optional relay that gives each feed a public address with no open port. The relay operator and Cloudflare can see relayed traffic in transit, and the section links the relay's acceptable use policy and privacy statement. The switch, relay server, address reset, secret rotation, and live status save immediately, not with the save bar. See [Culvert](culvert.md).
 
 ## System
 

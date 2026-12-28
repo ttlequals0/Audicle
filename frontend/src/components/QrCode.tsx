@@ -18,14 +18,22 @@ function qrPath(value: string) {
 
 // Inline SVG so no CSP image rule or network call is involved. The quiet zone is
 // part of the viewBox; dark modules on white, as scanners need.
-export default function QrCode({ value, label }: { value: string; label: string }) {
+export default function QrCode({
+  value,
+  label,
+  className = "w-44 h-44",
+}: {
+  value: string;
+  label: string;
+  className?: string;
+}) {
   const { d, size } = useMemo(() => qrPath(value), [value]);
   return (
     <svg
       role="img"
       aria-label={label}
       viewBox={`0 0 ${size} ${size}`}
-      className="w-44 h-44 rounded-md bg-white text-black"
+      className={`rounded-md bg-white text-black ${className}`}
       shapeRendering="crispEdges"
     >
       <path d={d} fill="currentColor" />
