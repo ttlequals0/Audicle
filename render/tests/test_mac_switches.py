@@ -107,7 +107,7 @@ async def test_renderer_default_launch_is_headful_without_proxy(monkeypatch) -> 
     monkeypatch.delenv("RENDER_HEADLESS", raising=False)
     monkeypatch.delenv("RENDER_PROXY_URL", raising=False)
     kwargs = await _launch_kwargs(monkeypatch)
-    assert kwargs == {"headless": False, "proxy": None, "block_webrtc": False}
+    assert kwargs == {"headless": False, "proxy": None}
 
 
 async def test_renderer_passes_headless_proxy_and_block_webrtc(monkeypatch) -> None:
@@ -119,6 +119,7 @@ async def test_renderer_passes_headless_proxy_and_block_webrtc(monkeypatch) -> N
         "headless": True,
         "proxy": {"server": "http://127.0.0.1:5555"},
         "block_webrtc": True,
+        "firefox_user_prefs": {"network.proxy.allow_hijacking_localhost": True},
     }
 
 
@@ -127,7 +128,7 @@ async def test_renderer_env_proxy_still_works_unfiltered(monkeypatch) -> None:
     monkeypatch.setenv("RENDER_PROXY_URL", "http://render-egress:8888")
     kwargs = await _launch_kwargs(monkeypatch)
     assert kwargs["proxy"] == {"server": "http://render-egress:8888"}
-    assert kwargs["block_webrtc"] is False
+    assert "block_webrtc" not in kwargs and "firefox_user_prefs" not in kwargs
 
 
 def test_invalid_headless_value_fails_at_construction(monkeypatch) -> None:
