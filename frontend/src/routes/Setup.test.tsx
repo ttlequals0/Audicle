@@ -407,6 +407,7 @@ describe("Setup", () => {
       await screen.findByRole("textbox", { name: "Encryption key" });
       await user.click(screen.getByRole("button", { name: "Copy key" }));
       expect(writeText).toHaveBeenCalledWith(SECRET);
+      expect(await screen.findByText("Key copied", { selector: '[role="status"]' })).toBeInTheDocument();
       writeText.mockRejectedValue(new Error("blocked"));
       await user.click(screen.getByRole("button", { name: /Copied|Copy key/ }));
       expect(await screen.findByText("Could not copy the key.")).toBeInTheDocument();

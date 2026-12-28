@@ -19,6 +19,9 @@ export default function EncryptionKeyDisplay({ keyText }: { keyText: string }) {
           {copied ? "Copied" : "Copy key"}
         </button>
       </div>
+      <span role="status" className="sr-only">
+        {copied ? "Key copied" : ""}
+      </span>
       {failed && (
         <p className="text-sm text-danger" role="alert">
           Could not copy the key.
