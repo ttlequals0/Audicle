@@ -95,13 +95,15 @@ Root: `~/Library/Application Support/Audicle`.
 | `reference` | `REFERENCE_DIR`: reference voices |
 | `prompts` | `PROMPTS_DIR` |
 | `corrections` | `CORRECTIONS_DIR` |
-| `logs` | `tts-wrapper.log`, `render.log`, `web.log`, `worker.log` |
+| `logs` | `launcher.log`, `tts-wrapper.log`, `render.log`, `web.log`, `worker.log` |
 | `cache/numba` | `NUMBA_CACHE_DIR` |
 | `cache/matplotlib` | `MPLCONFIGDIR` |
 | `cache/browser` | `XDG_CACHE_HOME` for the render service. Camoufox keeps the browser in `camoufox` within it. It receives only a verified build |
 | `cache/browser-staging` | `XDG_CACHE_HOME` for the browser download only. The render service never reads it |
 
-Folders are created with mode 0700 and log files with mode 0600. A log file over 10 MB moves to `<name>.log.1` the next time its process starts. Model files go to the Hugging Face cache in the home folder (`~/.cache/huggingface`) because the launcher does not set `HF_HOME`.
+Folders are created with mode 0700 and log files with mode 0600. A log file over 10 MB moves to `<name>.log.1` the next time its process starts; `launcher.log` follows the same rule when the app starts. Model files go to the Hugging Face cache in the home folder (`~/.cache/huggingface`) because the launcher does not set `HF_HOME`.
+
+`launcher.log` is the launcher's own log. Each line is one event: a local ISO 8601 timestamp with milliseconds and UTC offset, a level (`INFO`, `WARNING`, or `ERROR`), and the message. Events include the app start with its version and commit, each process start, the time each process takes to become ready, each process exit, and every stack restart with its cause. Further events are the network setting and bind address at each start, the download steps, and the app quit. Every line also goes to the system log, where macOS masks the text as `<private>`. The file contains no secrets, tokens, URLs, or host names. Lines in the four process logs start with an `HH:MM:SS` time, except text that third-party code prints directly to standard output or standard error.
 
 ## Environment the launcher sets
 
