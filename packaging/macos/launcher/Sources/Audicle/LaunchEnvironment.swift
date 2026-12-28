@@ -6,6 +6,8 @@ struct LaunchConfig: Equatable {
     let webPort: Int
     let ttsPort: Int
     let renderPort: Int
+    // False once the render process failed: the app then runs on its extraction cascade, as it does without RENDER_URL.
+    let renderEnabled: Bool
     // True when the web process listens on all interfaces. Decided by NetworkExposure, never by the setting alone.
     let exposed: Bool
     let baseURL: String
@@ -105,8 +107,10 @@ enum LaunchEnvironment {
         env["WEB_WORKERS"] = "1"
         env["TTS_URL"] = config.ttsURL
         env["TTS_SERVICE_SECRET"] = secrets.tts
-        env["RENDER_URL"] = config.renderURL
-        env["RENDER_SERVICE_SECRET"] = secrets.render
+        if config.renderEnabled {
+            env["RENDER_URL"] = config.renderURL
+            env["RENDER_SERVICE_SECRET"] = secrets.render
+        }
         env["AUDICLE_MAC_APP"] = macAppValue
         env["BASE_URL"] = config.baseURL
         if isWeb {

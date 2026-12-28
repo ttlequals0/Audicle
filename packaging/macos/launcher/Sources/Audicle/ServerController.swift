@@ -52,12 +52,13 @@ final class ServerController {
     private var launchDefaults: [String: String] = [:]
     // Survives full restarts, so a wrapper that keeps dying ends in a stop and not an endless loop.
     private var stackPolicy = RestartPolicy()
+    // Set when an optional process failed; the stack then runs without it until a user-initiated start or restart.
+    private(set) var renderDisabled = false
     // True while the web process is bound to all interfaces.
     private(set) var isExposed = false
 
     // The process whose readiness means the UI can open.
     private static let uiProcess = "web"
-    private static let readyTimeout: TimeInterval = 180
     private static let stopTimeout: TimeInterval = 10
     private static let logRotateBytes = 10_000_000
 
@@ -81,7 +82,14 @@ final class ServerController {
     // MARK: start
 
     // The web process starts on loopback unless exposed is true; the caller decides that from the password state.
+    // A start the user asked for tries the render process again.
     func start(exposed: Bool = false) {
+        renderDisabled = false
+        launch(exposed: exposed)
+    }
+
+    // Also the path of the internal restarts, which keep the render decision.
+    private func launch(exposed: Bool) {
         if cleaningUp {
             // A stop during cleanup leaves the state stopped; a start after it is kept for finishCleanup.
             if state == .stopped { pendingStart = exposed }
@@ -112,7 +120,7 @@ final class ServerController {
             setState(.stopped)
             if let exposed = pendingStart {
                 pendingStart = nil
-                start(exposed: exposed)
+                launch(exposed: exposed)
             }
             return
         }
@@ -126,17 +134,19 @@ final class ServerController {
             onGaveUp?("No free port was available for the speech service.")
             return
         }
-        guard let renderPort = PortFinder.freeLoopbackPort(avoiding: [port, ttsPort]) else {
-            setState(.stopped)
-            onGaveUp?("No free port was available for the render service.")
-            return
+        let renderPort = renderDisabled ? nil : PortFinder.freeLoopbackPort(avoiding: [port, ttsPort])
+        if renderPort == nil, !renderDisabled {
+            NSLog("Audicle: no free port for the render service; running without it")
+            renderDisabled = true
         }
         let exposed = pendingExposed
         isExposed = exposed
         let config = LaunchConfig(
             webPort: port,
             ttsPort: ttsPort,
-            renderPort: renderPort,
+            // Unused while render is off.
+            renderPort: renderPort ?? 0,
+            renderEnabled: !renderDisabled,
             exposed: exposed,
             baseURL: LaunchEnvironment.baseURL(
                 exposed: exposed, port: port,
@@ -169,14 +179,15 @@ final class ServerController {
         guard spec.repickablePort,
               let fresh = PortFinder.freeLoopbackPort(
                 avoiding: [config.webPort, config.ttsPort, config.renderPort]) else {
-            giveUp("Another program is using port \(port), so Audicle stopped.")
+            specFailed(spec, reason: "port \(port) is busy",
+                       giveUpMessage: "Another program is using port \(port), so Audicle stopped.")
             return false
         }
-        // Only the spec that found its port busy gets a new one.
+        // Only the spec that found its port busy gets a new one; the render port never changes.
         let updated = LaunchConfig(
             webPort: config.webPort,
             ttsPort: port == config.ttsPort ? fresh : config.ttsPort,
-            renderPort: port == config.renderPort ? fresh : config.renderPort,
+            renderPort: config.renderPort, renderEnabled: config.renderEnabled,
             exposed: config.exposed, baseURL: config.baseURL)
         launchConfig = updated
         specs = makeSpecs(updated)
@@ -195,7 +206,8 @@ final class ServerController {
         // A restarted web child always comes back on loopback; exposure is earned again by the next evaluation.
         if respawn, specs[index].name == Self.uiProcess, let config = launchConfig, config.exposed {
             let loopback = LaunchConfig(
-                webPort: config.webPort, ttsPort: config.ttsPort, renderPort: config.renderPort, exposed: false,
+                webPort: config.webPort, ttsPort: config.ttsPort, renderPort: config.renderPort,
+                renderEnabled: config.renderEnabled, exposed: false,
                 baseURL: Endpoints(port: config.webPort).localBase)
             launchConfig = loopback
             isExposed = false
@@ -209,7 +221,7 @@ final class ServerController {
         }
         let spec = specs[index]
         guard spawn(spec) else {
-            giveUp("\(spec.name) could not be started.")
+            specFailed(spec, reason: "could not be started", giveUpMessage: "\(spec.name) could not be started.")
             return
         }
         switch spec.readiness {
@@ -217,7 +229,7 @@ final class ServerController {
             processReady(index, gen: gen)
         case .httpOK(let url):
             poll(url: url, name: spec.name, pid: children[spec.name]?.pid ?? 0, index: index, gen: gen,
-                 deadline: Date().addingTimeInterval(Self.readyTimeout))
+                 deadline: Date().addingTimeInterval(spec.readyTimeout))
         }
     }
 
@@ -237,7 +249,9 @@ final class ServerController {
                 MainActor.assumeIsolated {
                     guard let self, gen == self.generation, self.children[name]?.pid == pid else { return }
                     guard ListenerCheck.ownsPort(listeners: listeners, child: pid) else {
-                        self.giveUp("Audicle could not confirm that its own \(name) holds port \(port), so it stopped.")
+                        self.specFailed(
+                            self.specs[index], reason: "could not be confirmed as the owner of port \(port)",
+                            giveUpMessage: "Audicle could not confirm that its own \(name) holds port \(port), so it stopped.")
                         return
                     }
                     if name == Self.uiProcess { self.webReadyPID = pid }
@@ -268,7 +282,9 @@ final class ServerController {
     private func poll(url: URL, name: String, pid: pid_t, index: Int, gen: Int, deadline: Date) {
         guard gen == generation, !intentionalStop, children[name]?.pid == pid else { return }
         if Date() >= deadline {
-            giveUp("\(name) did not become ready within 3 minutes.")
+            let spec = specs[index]
+            specFailed(spec, reason: "did not become ready within \(Int(spec.readyTimeout)) seconds",
+                       giveUpMessage: "\(name) did not become ready within 3 minutes.")
             return
         }
         var request = URLRequest(url: url)
@@ -293,8 +309,10 @@ final class ServerController {
 
     // MARK: stop
 
+    // A restart the user asked for tries the render process again.
     func restart(exposed: Bool = false) {
-        stop { [weak self] in self?.start(exposed: exposed) }
+        renderDisabled = false
+        stop { [weak self] in self?.launch(exposed: exposed) }
     }
 
     // SIGTERM to every child, then SIGKILL to the groups that are still there after the timeout.
@@ -350,6 +368,19 @@ final class ServerController {
 
     private func giveUp(_ message: String) {
         stop { [weak self] in self?.onGaveUp?(message) }
+    }
+
+    // One failure of a process. A required one stops the app; an optional one restarts the stack once without it.
+    // Internal so the tests can drive it.
+    func specFailed(_ spec: ProcessSpec, reason: String, giveUpMessage: String) {
+        guard spec.optional else {
+            giveUp(giveUpMessage)
+            return
+        }
+        NSLog("Audicle: %@ %@, so Audicle is restarting without it", spec.name, reason)
+        renderDisabled = true
+        let exposed = isExposed
+        stop { [weak self] in self?.launch(exposed: exposed) }
     }
 
     private static func groupExists(_ gid: pid_t) -> Bool {
@@ -476,7 +507,8 @@ final class ServerController {
         }
         switch policies[name, default: RestartPolicy()].recordExit(at: Date()) {
         case .giveUp:
-            giveUp("\(name) stopped three times within a minute, so Audicle stopped everything.")
+            specFailed(specs[index], reason: "stopped three times within a minute",
+                       giveUpMessage: "\(name) stopped three times within a minute, so Audicle stopped everything.")
         case .restart(let delay):
             let gen = generation
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
@@ -500,7 +532,7 @@ final class ServerController {
                 DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
                     MainActor.assumeIsolated {
                         guard let self, self.generation == gen else { return }
-                        self.start()
+                        self.launch(exposed: false)
                     }
                 }
             }
