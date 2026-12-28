@@ -133,7 +133,7 @@ export default function ModelField({
         onClick={() => refreshM.mutate()}
         title="Refresh model list from provider"
       >
-        {refreshM.isPending ? "..." : "refresh"}
+        {refreshM.isPending ? "..." : "Refresh"}
       </button>
       <button type="button" className="btn-ghost" onClick={() => setFreeText(true)}>
         Custom model

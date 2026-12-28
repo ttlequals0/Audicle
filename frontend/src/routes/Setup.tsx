@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Navigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "../lib/auth";
@@ -37,16 +37,6 @@ function SetupFlow({ state }: { state: SetupState }) {
   ];
   const last = steps.length - 1;
   const current = steps[index];
-  const [edges, setEdges] = useState({ start: false, end: false });
-  const updateEdges = useCallback(() => {
-    const row = rowRef.current;
-    if (row) setEdges({ start: row.scrollLeft > 1, end: row.scrollLeft + row.clientWidth < row.scrollWidth - 1 });
-  }, []);
-  useEffect(() => {
-    updateEdges();
-    window.addEventListener("resize", updateEdges);
-    return () => window.removeEventListener("resize", updateEdges);
-  }, [updateEdges]);
 
   useEffect(() => {
     const row = rowRef.current;
@@ -60,8 +50,7 @@ function SetupFlow({ state }: { state: SetupState }) {
       step?.scrollIntoView?.({ block: "nearest", inline: "center" });
     }
     mounted.current = true;
-    updateEdges();
-  }, [index, updateEdges]);
+  }, [index]);
 
   const passwordDone = state.steps.password;
   const unlocked = passwordDone || (openMode && !state.token_required);
@@ -99,28 +88,24 @@ function SetupFlow({ state }: { state: SetupState }) {
   };
 
   return (
-    <div className="card p-6 space-y-4 max-w-md mx-auto mt-4">
-      <ol
-        ref={rowRef}
-        className="step-row relative flex gap-1 overflow-x-auto py-1"
-        aria-label="Setup steps"
-        data-fade-start={edges.start || undefined}
-        data-fade-end={edges.end || undefined}
-        onScroll={updateEdges}
-      >
-        {steps.map(({ id, title, done }, i) => {
-          return (
-            <li key={id} className="shrink-0">
+    <div className="card p-5 sm:p-6 space-y-5 max-w-2xl mx-auto mt-2">
+      <div className="space-y-2.5">
+        <p className="text-xs font-medium text-accent">
+          Step {index + 1} of {steps.length}
+        </p>
+        <ol ref={rowRef} className="setup-steps" aria-label="Setup steps">
+          {steps.map(({ id, title, done }, i) => (
+            <li key={id}>
               <button
                 type="button"
                 ref={i === index ? currentStepRef : undefined}
-                className={`btn-ghost whitespace-nowrap px-2 ${i === index ? "border-accent" : ""}`}
+                className="setup-step-btn"
                 aria-current={i === index ? "step" : undefined}
                 disabled={i !== 0 && !unlocked}
                 onClick={() => go(i)}
               >
                 {/* One text run: a bare text node loses the space before (done) in an inline-flex button. */}
-                <span>
+                <span className="truncate">
                   {i + 1}. {title}
                   {done && (
                     <>
@@ -131,30 +116,36 @@ function SetupFlow({ state }: { state: SetupState }) {
                 </span>
               </button>
             </li>
-          );
-        })}
-      </ol>
+          ))}
+        </ol>
+      </div>
       <h1 ref={headingRef} tabIndex={-1} className="text-2xl font-black tracking-tight focus-visible:outline-none">
         {current.title}
       </h1>
       {bodies[current.id]}
-      <div className="flex flex-wrap items-center gap-2 pt-2">
-        {index > 0 && (
-          <button type="button" className="btn-ghost" onClick={() => go(index - 1)}>
-            Back
-          </button>
-        )}
-        {index > 0 && current.id !== "key" && current.id !== "finish" && (
-          <button type="button" className="btn-ghost" onClick={() => go(index + 1)}>
-            {current.done ? "Continue" : "Do this later in Settings"}
-          </button>
-        )}
-        {index === 0 && unlocked && (
-          <button type="button" className="btn-primary" onClick={() => go(1)}>
-            Continue
-          </button>
-        )}
-      </div>
+      {(index > 0 || unlocked) && (
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-4 border-t border-line">
+          <div>
+            {index > 0 && (
+              <button type="button" className="btn-ghost" onClick={() => go(index - 1)}>
+                Back
+              </button>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {index > 0 && current.id !== "key" && current.id !== "finish" && (
+              <button type="button" className="btn-ghost" onClick={() => go(index + 1)}>
+                {current.done ? "Continue" : "Do this later in Settings"}
+              </button>
+            )}
+            {index === 0 && unlocked && (
+              <button type="button" className="btn-primary" onClick={() => go(1)}>
+                Continue
+              </button>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

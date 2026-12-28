@@ -11,7 +11,7 @@ const { apiMock } = vi.hoisted(() => ({ apiMock: vi.fn() }));
 vi.mock("./lib/api", () => ({ api: apiMock }));
 vi.mock("./lib/useHealthLive", () => ({ useHealthLive: () => ({ data: { version: "test" } }) }));
 vi.mock("./components/PullToRefresh", () => ({ default: () => null }));
-vi.mock("./components/OpenModeBanner", () => ({ default: () => null }));
+vi.mock("./components/OpenModeBanner", () => ({ default: () => <div data-testid="open-mode-banner" /> }));
 vi.mock("./routes/Home", () => ({ default: () => <h1>Home page</h1> }));
 vi.mock("./routes/Feed", () => ({ default: () => <h1>Feed page</h1> }));
 vi.mock("./routes/Settings", () => ({ default: () => <h1>Settings page</h1> }));
@@ -88,16 +88,18 @@ describe("App setup gate", () => {
       return Promise.resolve({});
     });
 
-  it("sends a fresh install to /setup", async () => {
+  it("sends a fresh install to /setup and hides OpenModeBanner there", async () => {
     withStatus({ password_set: false, setup_complete: false, setup_needed: true });
     renderApp();
     expect(await screen.findByRole("heading", { name: "Setup page" })).toBeInTheDocument();
+    expect(screen.queryByTestId("open-mode-banner")).not.toBeInTheDocument();
   });
 
   it("leaves an existing open-mode install alone and never fetches the setup state", async () => {
     withStatus({ password_set: false, setup_complete: false, setup_needed: false });
     renderApp();
     expect(await screen.findByRole("heading", { name: "Home page" })).toBeInTheDocument();
+    expect(screen.getByTestId("open-mode-banner")).toBeInTheDocument();
     expect(apiMock).not.toHaveBeenCalledWith("/api/v1/setup/state");
   });
 

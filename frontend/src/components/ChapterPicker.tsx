@@ -91,14 +91,14 @@ export default function ChapterPicker({ bookId, voice, onClose }: Props) {
         <h3 ref={headingRef} tabIndex={-1} className="text-sm font-bold truncate min-w-0">
           {book?.title ?? "Loading..."}
         </h3>
-        <div className="flex items-center gap-2">
-          <button type="button" className="btn-ghost text-xs" onClick={selectAll}>
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" className="btn-ghost text-xs whitespace-nowrap" onClick={selectAll}>
             Select all
           </button>
-          <button type="button" className="btn-ghost text-xs" onClick={selectDefaults}>
+          <button type="button" className="btn-ghost text-xs whitespace-nowrap" onClick={selectDefaults}>
             Defaults
           </button>
-          <button type="button" className="btn-ghost text-xs" onClick={selectNone}>
+          <button type="button" className="btn-ghost text-xs whitespace-nowrap" onClick={selectNone}>
             None
           </button>
         </div>
@@ -119,10 +119,11 @@ export default function ChapterPicker({ bookId, voice, onClose }: Props) {
                 ? "short"
                 : null;
           return (
-            <li key={c.index} className={`flex items-center gap-3 text-sm py-1${enabled ? "" : " text-mute"}`}>
+            <li key={c.index} className={`flex items-center gap-3 text-sm min-h-11${enabled ? "" : " text-mute"}`}>
               <input
                 id={`${uid}-c${c.index}`}
                 type="checkbox"
+                className="w-4 h-4 shrink-0 accent-accent"
                 checked={ticked.includes(c.index)}
                 disabled={!enabled}
                 onChange={() => toggle(c.index)}
@@ -131,9 +132,9 @@ export default function ChapterPicker({ bookId, voice, onClose }: Props) {
               <span className="text-xs text-mute w-6 shrink-0 text-right">{c.index}</span>
               <label
                 htmlFor={`${uid}-c${c.index}`}
-                className={`flex-1 min-w-0 truncate${enabled ? " cursor-pointer" : ""}`}
+                className={`flex-1 min-w-0 min-h-11 flex items-center${enabled ? " cursor-pointer" : ""}`}
               >
-                {c.title}
+                <span className="truncate">{c.title}</span>
               </label>
               <span id={`${uid}-d${c.index}`} className="text-xs text-mute shrink-0">
                 {c.word_count} words
@@ -154,13 +155,13 @@ export default function ChapterPicker({ bookId, voice, onClose }: Props) {
       )}
       <div className="flex items-center justify-between gap-3 mt-3 flex-wrap">
         <span className="text-xs text-mute">Voice: {voiceLabel}</span>
-        <div className="flex items-center gap-2">
-          <button type="button" className="btn-ghost text-xs" onClick={onClose}>
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" className="btn-ghost text-xs whitespace-nowrap" onClick={onClose}>
             Close
           </button>
           <button
             type="button"
-            className="btn-primary"
+            className="btn-primary whitespace-nowrap"
             disabled={ticked.length === 0 || queueM.isPending}
             onClick={submitSelection}
           >

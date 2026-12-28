@@ -110,7 +110,7 @@ def test_serve_sets_tcp_nodelay_on_accepted_connections(monkeypatch: pytest.Monk
             assert b"200 OK" in c.recv(4096)
             (protocol,) = servers[0].server_state.connections
             conn = protocol.transport.get_extra_info("socket")
-            assert conn.getsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY) == 1
+            assert conn.getsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY) != 0
     finally:
         servers[0].should_exit = True
         thread.join(5)

@@ -85,7 +85,7 @@ function VoiceRow({
 // Voices section: five slots, each with the same controls -- inline preview of the
 // stored clip, audition (a TTS sample), replace, and clear. Uploads accept any common
 // audio format; the backend transcodes non-WAV to WAV with ffmpeg.
-export default function VoicesWidget() {
+export default function VoicesWidget({ intro }: { intro?: string } = {}) {
   const qc = useQueryClient();
   const slotsQ = useQuery({
     queryKey: ["voice-slots"],
@@ -177,20 +177,22 @@ export default function VoicesWidget() {
   return (
     <div className="space-y-3">
       <p className="text-sm text-mute">
-        A random filled slot narrates each episode unless you choose a voice on Home.
-        Keep at least one slot loaded. Upload WAV, MP3, M4A, FLAC or OGG.
+        {intro ??
+          "A random filled slot narrates each episode unless you choose a voice on Home. Keep at least one slot loaded. Upload WAV, MP3, M4A, FLAC or OGG."}
       </p>
-      <div>
-        <label className="label" htmlFor="voice-sample">
-          Audition sample text
-        </label>
-        <textarea
-          id="voice-sample"
-          className="field min-h-[120px] resize-y"
-          value={sample}
-          onChange={(e) => setSample(e.target.value)}
-        />
-      </div>
+      {filledCount > 0 && (
+        <div>
+          <label className="label" htmlFor="voice-sample">
+            Audition sample text
+          </label>
+          <textarea
+            id="voice-sample"
+            className="field min-h-[120px] resize-y"
+            value={sample}
+            onChange={(e) => setSample(e.target.value)}
+          />
+        </div>
+      )}
       <StatusMessage msg={msg} as="p" />
       {auditionUrl && (
         <audio src={auditionUrl} controls autoPlay className="w-full" aria-label="Generated voice audition" />

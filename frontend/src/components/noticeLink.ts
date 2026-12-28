@@ -1,2 +1,2 @@
-// Always underlined, and a 44 px tap target on small screens without changing the inline look from sm up.
-export const NOTICE_LINK = "underline max-sm:inline-flex max-sm:min-h-[44px] max-sm:items-center";
+// Always underlined, with the 44 px target the design guide asks of every interactive control.
+export const NOTICE_LINK = "underline inline-flex min-h-11 items-center";

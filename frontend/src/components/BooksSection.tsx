@@ -100,8 +100,8 @@ export default function BooksSection({ voice, openBookId, onOpenBook }: Props) {
             <li key={b.book_id} className="card p-4">
               <p className="text-sm break-words">{b.title}</p>
               <p className="text-xs text-mute mt-1">
-                {b.author ? `${b.author}   ` : ""}Season {b.season_number}
-                {"   "}
+                {b.author ? `${b.author} · ` : ""}Season {b.season_number}
+                {" · "}
                 <span className="text-dim">{summary(b)}</span>
               </p>
               <div className="flex items-center gap-2 mt-3 flex-wrap">
@@ -132,7 +132,7 @@ export default function BooksSection({ voice, openBookId, onOpenBook }: Props) {
                 )}
                 <button
                   type="button"
-                  className="btn-ghost text-xs"
+                  className="btn-ghost btn-danger text-xs"
                   disabled={deleteM.isPending && deleteM.variables === b.book_id}
                   onClick={() => {
                     if (confirm(`Delete "${b.title}" and its stored file? Episodes already made stay in the feed.`))

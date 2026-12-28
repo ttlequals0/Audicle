@@ -59,7 +59,7 @@ export default function FeedAccessStep({ cryptoReady }: { cryptoReady: boolean }
               <input
                 type="radio"
                 name="feed-access"
-                className="mt-1"
+                className="mt-1 w-4 h-4 shrink-0 accent-accent"
                 checked={choice === c.id}
                 disabled={blocked}
                 aria-describedby={blocked ? hintId : undefined}
@@ -68,7 +68,7 @@ export default function FeedAccessStep({ cryptoReady }: { cryptoReady: boolean }
                   status.clear();
                 }}
               />
-              <span>
+              <span className="min-w-0">
                 <span className="block font-semibold">
                   {c.label}
                   {c.id === "culvert" && <span className="format-badge normal-case ml-2">Beta</span>}

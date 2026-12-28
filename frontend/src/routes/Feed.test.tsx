@@ -1,4 +1,4 @@
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
@@ -189,5 +189,18 @@ describe("Feed page with one feed", () => {
     expect(await screen.findByRole("button", { name: "QR code for remote Audicle" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Copy local feed URL for Audicle" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Copy feed URL" })).not.toBeInTheDocument();
+  });
+
+  it("falls back to default artwork before the green tile when an episode cover fails to load", async () => {
+    episodes = [episode("e1", "With cover", ref("f1", "Audicle"), { artwork_path: "/data/media/e1.jpg" })];
+    renderFeed();
+    await screen.findByText("With cover");
+    const img = document.querySelector("img.artwork") as HTMLImageElement;
+    expect(img).toHaveAttribute("src", "/media/e1.jpg");
+    fireEvent.error(img);
+    expect(document.querySelector("img.artwork")).toHaveAttribute("src", "/media/default.jpg");
+    fireEvent.error(document.querySelector("img.artwork")!);
+    expect(document.querySelector("img.artwork")).toBeNull();
+    expect(document.querySelector("div.artwork")).not.toBeNull();
   });
 });

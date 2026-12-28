@@ -503,7 +503,7 @@ const WIDGET_SEARCH_TERMS: Record<string, string[]> = {
 
 const SIDECAR_NUMERIC_KEYS = new Set(
   SIDECAR_GROUPS.flatMap(({ keys }) => keys).filter((key) =>
-    /_MS$|_SECONDS$|_POLLS$|_ATTEMPTS$|_LIMIT_MB$/.test(key)
+    /_MS$|_SECONDS$|_POLLS$|_ATTEMPTS$|_LIMIT_MB$|_PERCENT$/.test(key)
   )
 );
 const SIDECAR_BOOLEAN_KEYS = new Set(["WHISPER_ENABLED"]);
@@ -963,13 +963,13 @@ export default function SettingsRoute() {
         <ReadOnlyRow label="Uptime" value={formatUptime(healthQ.data?.uptime_seconds)} />
         <ReadOnlyRow label="Password set" value={String(authStatus?.password_set ?? "loading")} />
         <ReadOnlyRow label="Authenticated" value={String(authStatus?.authenticated ?? "loading")} />
-        <div className="flex flex-wrap justify-between gap-2 text-sm pt-1">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-sm pt-1">
           <span className="text-dim">API docs</span>
           <a
             href="/api/v1/docs"
             target="_blank"
             rel="noreferrer"
-            className="text-accent hover:underline"
+            className="text-accent hover:underline inline-flex items-center min-h-11"
           >
             /api/v1/docs
           </a>
@@ -1046,6 +1046,7 @@ export default function SettingsRoute() {
         <p className="text-sm text-dim mt-1">Choose a category or search all settings.</p>
       </div>
       <EncryptionNotice encryption={encryption} keyUnconfirmed={keyUnconfirmed} />
+      <FinishSetupLink />
       <div className="search-wrap">
         <span className="search-icon" aria-hidden="true" />
         <input
@@ -1071,8 +1072,6 @@ export default function SettingsRoute() {
         )}
       </div>
 
-      <FinishSetupLink />
-
       <div className="settings-layout">
         <aside className="settings-sidebar">
           <nav className="settings-nav" aria-label="Settings categories">
@@ -1096,9 +1095,11 @@ export default function SettingsRoute() {
       <div ref={searchRegionRef} id="settings-sections" className="settings-content space-y-4">
       {q && (
         <div className="settings-search-status" role="status">
-          <p>{matchedGroups.size === 0 ? `No settings match "${qInput.trim()}".` : `${matchedGroups.size} matching section${matchedGroups.size === 1 ? "" : "s"} across all categories`}</p>
-          {matchedGroups.size === 0 && <p className="text-dim mt-1">Try a name such as voice, password or chapters.</p>}
-          <button className="btn-ghost mt-3" type="button" onClick={clearSearch}>Back to {activeCategory.name}</button>
+          <div>
+            <p>{matchedGroups.size === 0 ? `No settings match "${qInput.trim()}".` : `${matchedGroups.size} matching section${matchedGroups.size === 1 ? "" : "s"} across all categories`}</p>
+            {matchedGroups.size === 0 && <p className="text-dim mt-1">Try a name such as voice, password or chapters.</p>}
+          </div>
+          <button className="btn-ghost shrink-0" type="button" onClick={clearSearch}>Back to {activeCategory.name}</button>
         </div>
       )}
       {presentByCategory.map((category) => {
@@ -1144,6 +1145,7 @@ export default function SettingsRoute() {
                   )}
             {visible.map((key) => {
               const isBool = boolKeys.has(key);
+              const isNum = typeof settingsQ.data?.defaults[key] === "number";
               // Fixed-choice settings render as a dropdown; keys with dynamic
               // options or extra behavior (TTS model/language lock) keep their
               // own branch below.
@@ -1184,7 +1186,7 @@ export default function SettingsRoute() {
                   {key === "TTS_MODEL" || key === "TTS_LANGUAGE" ? (
                     <select
                       id={key}
-                      className="field"
+                      className="field field-select-sm"
                       value={draft[key] ?? ""}
                       disabled={jobRunning}
                       title={
@@ -1216,7 +1218,7 @@ export default function SettingsRoute() {
                   ) : selectOptions ? (
                     <select
                       id={key}
-                      className="field"
+                      className="field field-select-sm"
                       value={draft[key] ?? ""}
                       onChange={(e) =>
                         updateDraft(key, e.target.value)
@@ -1245,8 +1247,15 @@ export default function SettingsRoute() {
                   ) : (
                     <input
                       id={key}
-                      className={MASKED_KEYS.has(key) ? "field field-secret" : "field"}
+                      className={
+                        MASKED_KEYS.has(key)
+                          ? "field field-secret"
+                          : isNum
+                            ? "field field-num"
+                            : "field"
+                      }
                       type={MASKED_KEYS.has(key) ? SECRET_INPUT_TYPE : "text"}
+                      inputMode={isNum ? "decimal" : undefined}
                       autoComplete={MASKED_KEYS.has(key) ? "off" : undefined}
                       {...(MASKED_KEYS.has(key) ? PASSWORD_MANAGER_IGNORE : {})}
                       value={draft[key] ?? ""}
@@ -1500,12 +1509,12 @@ function CorrectionsTable({ initial }: { initial: Record<string, CorrectionEntry
         </p>
       </div>
       <LexiconLookup />
-      <div className="space-y-2">
+      <div className="space-y-2.5">
         {rows.map((row) => {
           const patch = (p: Partial<Row>) =>
             setRows((rs) => rs.map((r) => (r.id === row.id ? { ...r, ...p } : r)));
           return (
-            <div key={row.id} className="flex flex-wrap items-center gap-2">
+            <div key={row.id} className="rule-card flex flex-wrap items-center gap-2">
               <input
                 className="field flex-1 min-w-[8rem]"
                 placeholder="word"
@@ -1521,7 +1530,7 @@ function CorrectionsTable({ initial }: { initial: Record<string, CorrectionEntry
                 onChange={(e) => patch({ v: e.target.value })}
               />
               <select
-                className="field w-28"
+                className="field w-[6.75rem] px-2.5"
                 aria-label="Correction type"
                 value={row.mode}
                 onChange={(e) => patch({ mode: e.target.value as Mode })}
@@ -1530,9 +1539,10 @@ function CorrectionsTable({ initial }: { initial: Record<string, CorrectionEntry
                 <option value="word">word</option>
                 <option value="spell">spell</option>
               </select>
-              <label className="text-sm text-mute flex items-center gap-1" title="case-sensitive">
+              <label className="text-sm text-mute inline-flex items-center gap-1.5 min-h-11 px-1 cursor-pointer" title="Case sensitive">
                 <input
                   type="checkbox"
+                  className="w-4 h-4 shrink-0 accent-accent"
                   aria-label="Case sensitive"
                   checked={row.caseSensitive}
                   onChange={(e) => patch({ caseSensitive: e.target.checked })}
@@ -1540,7 +1550,8 @@ function CorrectionsTable({ initial }: { initial: Record<string, CorrectionEntry
                 Aa
               </label>
               <button
-                className="text-mute hover:text-danger flex items-center justify-center w-8"
+                type="button"
+                className="btn-ghost btn-danger ml-auto sm:ml-0"
                 aria-label="Remove pronunciation correction"
                 onClick={() => setRows((rs) => rs.filter((r) => r.id !== row.id))}
               >
@@ -1747,13 +1758,13 @@ function SourceFallbacksTable({ initial }: { initial: SourceFallbacksConfig }) {
       </p>
 
       <div className="flex flex-wrap items-end gap-4">
-        <div>
+        <div className="w-full sm:w-auto sm:flex-1 sm:max-w-sm">
           <label className="label" htmlFor="fb-default-proxy">
             Default strategy
           </label>
           <select
             id="fb-default-proxy"
-            className="field w-56"
+            className="field"
             value={defaultProxy}
             onChange={(e) => setDefaultProxy(e.target.value)}
           >
@@ -1770,7 +1781,7 @@ function SourceFallbacksTable({ initial }: { initial: SourceFallbacksConfig }) {
           </label>
           <input
             id="fb-min-chars"
-            className="field w-36"
+            className="field field-num"
             type="number"
             min={1}
             value={minChars}
@@ -1808,7 +1819,7 @@ function SourceFallbacksTable({ initial }: { initial: SourceFallbacksConfig }) {
                 </p>
               )}
               <select
-                className="field w-full sm:w-96"
+                className="field w-full sm:max-w-lg"
                 aria-label={`Extraction strategy for ${host}`}
                 value={row.proxy}
                 onChange={(e) => patch({ proxy: e.target.value })}
@@ -2282,7 +2293,7 @@ function SidecarSettingsWidget() {
                       {key === "LOG_LEVEL" || key === "LOG_FORMAT" ? (
                         <select
                           id={id}
-                          className="field"
+                          className="field field-select-sm"
                           value={draft[storageKey] ?? ""}
                           onChange={(e) => updateField(group.key, key, e.target.value)}
                         >
@@ -2298,7 +2309,7 @@ function SidecarSettingsWidget() {
                       ) : (
                         <input
                           id={id}
-                          className="field"
+                          className={SIDECAR_NUMERIC_KEYS.has(key) ? "field field-num" : "field"}
                           type={SIDECAR_NUMERIC_KEYS.has(key) ? "number" : "text"}
                           min={SIDECAR_NUMERIC_KEYS.has(key) ? 0 : undefined}
                           step={SIDECAR_NUMERIC_KEYS.has(key) ? "any" : undefined}

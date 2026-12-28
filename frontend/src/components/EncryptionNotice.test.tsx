@@ -75,7 +75,7 @@ describe("EncryptionNotice", () => {
   it.each([
     ["no key", { crypto_ready: false, key_source: "none" as const }, true, ["How to set it up", "Open Admin access"]],
     ["unreadable secrets", { unreadable_secrets: 1 }, false, ["What losing the key means"]],
-  ])("styles every link as underlined with a 44 px tap target on small screens: %s", (_label, over, unconfirmed, names) => {
+  ])("styles every link as underlined with a 44 px tap target: %s", (_label, over, unconfirmed, names) => {
     render(
       <MemoryRouter>
         <EncryptionNotice encryption={state(over)} keyUnconfirmed={unconfirmed} />
@@ -83,7 +83,7 @@ describe("EncryptionNotice", () => {
     );
     for (const name of names) {
       const link = screen.getByRole("link", { name });
-      expect(link).toHaveClass("underline", "max-sm:min-h-[44px]", "max-sm:inline-flex", "max-sm:items-center");
+      expect(link).toHaveClass("underline", "min-h-11", "inline-flex", "items-center");
       expect(link).not.toHaveClass("hover:no-underline");
     }
   });

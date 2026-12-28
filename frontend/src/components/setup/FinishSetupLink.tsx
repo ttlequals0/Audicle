@@ -23,10 +23,13 @@ export default function FinishSetupLink() {
   });
   if (!status || status.setup_complete !== false || dismissed) return null;
   return (
-    <div className="card p-3 mb-4 flex items-center justify-between gap-3 flex-wrap">
-      <Link to="/setup" className="text-accent underline min-h-[44px] inline-flex items-center">
-        Finish setup
-      </Link>
+    <div className="card px-4 py-3 flex items-center justify-between gap-3 flex-wrap">
+      <div className="flex items-center gap-3 flex-wrap">
+        <span className="text-sm text-dim">Setup is not complete.</span>
+        <Link to="/setup" className="text-sm text-accent underline min-h-[44px] inline-flex items-center">
+          Finish setup
+        </Link>
+      </div>
       <StatusMessage msg={msg.msg} />
       <button type="button" className="btn-ghost" disabled={skipM.isPending} onClick={() => skipM.mutate()}>
         Skip setup
