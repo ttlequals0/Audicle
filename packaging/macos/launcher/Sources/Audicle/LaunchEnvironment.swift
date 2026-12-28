@@ -55,6 +55,8 @@ enum LaunchEnvironment {
             "PATH": "\(layout.bin.path):/usr/bin:/bin:/usr/sbin:/sbin",
             "DYLD_FALLBACK_LIBRARY_PATH": layout.lib.path,
             "DATA_DIR": paths.data.path,
+            "NUMBA_CACHE_DIR": paths.numbaCache.path,
+            "MPLCONFIGDIR": paths.matplotlibCache.path,
             "PYTORCH_ENABLE_MPS_FALLBACK": "1",
         ]) { _, new in new }
         return env

@@ -74,6 +74,8 @@ Root: `~/Library/Application Support/Audicle`.
 | `prompts` | `PROMPTS_DIR` |
 | `corrections` | `CORRECTIONS_DIR` |
 | `logs` | `tts-wrapper.log`, `web.log`, `worker.log` |
+| `cache/numba` | `NUMBA_CACHE_DIR` |
+| `cache/matplotlib` | `MPLCONFIGDIR` |
 
 Folders are created with mode 0700 and log files with mode 0600. A log file over 10 MB moves to `<name>.log.1` the next time its process starts. Model files go to the Hugging Face cache in the home folder (`~/.cache/huggingface`), because the launcher does not set `HF_HOME`.
 
@@ -85,6 +87,7 @@ Children do not inherit the launcher's environment. Each receives `HOME`, `USER`
 |---|---|---|
 | `PATH`, `DYLD_FALLBACK_LIBRARY_PATH` | all | Point to the bundled `bin` and `lib` |
 | `DATA_DIR` | all | Data folder under the root |
+| `NUMBA_CACHE_DIR`, `MPLCONFIGDIR` | all | Keep the numba and matplotlib caches under the root, because the signed bundle is read-only and `HOME` is the real home folder |
 | `PYTORCH_ENABLE_MPS_FALLBACK=1` | all | Run operations that Metal lacks on the CPU rather than failing |
 | `TTS_BIND_HOST=127.0.0.1`, `TTS_PORT` | wrapper | Keep the wrapper off the network, on the free port |
 | `TTS_SERVICE_SECRET` | wrapper, web, worker | Random at every start. The app sends it on every wrapper call |

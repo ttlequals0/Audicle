@@ -59,10 +59,13 @@ struct AppPaths: Equatable {
     var prompts: URL { root.appendingPathComponent("prompts", isDirectory: true) }
     var corrections: URL { root.appendingPathComponent("corrections", isDirectory: true) }
     var logs: URL { root.appendingPathComponent("logs", isDirectory: true) }
+    var cache: URL { root.appendingPathComponent("cache", isDirectory: true) }
+    var numbaCache: URL { cache.appendingPathComponent("numba", isDirectory: true) }
+    var matplotlibCache: URL { cache.appendingPathComponent("matplotlib", isDirectory: true) }
 
     func logFile(for name: String) -> URL { logs.appendingPathComponent("\(name).log") }
 
-    var all: [URL] { [data, reference, prompts, corrections, logs] }
+    var all: [URL] { [data, reference, prompts, corrections, logs, cache, numbaCache, matplotlibCache] }
 
     func createDirectories() {
         for dir in all {
