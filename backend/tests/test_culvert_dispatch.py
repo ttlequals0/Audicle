@@ -469,3 +469,18 @@ def test_the_worker_side_modules_do_not_import_the_web_app():
     assert result.returncode == 0, result.stderr
 
 
+
+
+def test_a_relayed_per_feed_default_cover_follows_that_feeds_key(env, relay):
+    with database.connection(env) as conn:
+        public = feeds.get_default(conn)
+        protected = feeds.create(conn, get_settings(), title='Protected', auth_enabled=True)
+        key = feeds.get(conn, protected.id).auth_key
+    default_bytes = b'\xff\xd8\xff' + b'd' * 100
+
+    response, body = relay.fetch(f'/media/default-{public.id}.jpg')
+    assert (response.status, body) == (200, default_bytes)
+    response, body = relay.fetch(f'/media/default-{protected.id}-{key}.jpg')
+    assert (response.status, body) == (200, default_bytes)
+    assert relay.fetch(f'/media/default-{protected.id}.jpg')[0].status == 401
+    assert relay.fetch(f'/media/default-{protected.id}-{"e" * 64}.jpg')[0].status == 401

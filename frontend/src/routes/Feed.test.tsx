@@ -194,6 +194,21 @@ describe("Feed page media links", () => {
   });
 });
 
+describe("UI source", () => {
+  it("builds no /media/ or /rss/ URL by hand", () => {
+    // The API owns these URLs and returns them ready to load, keys included.
+    const sources = import.meta.glob(
+      ["./*.tsx", "../components/*.tsx", "!./*.test.tsx", "!../components/*.test.tsx"],
+      { query: "?raw", import: "default", eager: true },
+    ) as Record<string, string>;
+    expect(Object.keys(sources).length).toBeGreaterThan(10);
+    const offenders = Object.entries(sources)
+      .filter(([, text]) => /["'`]\/(media|rss)\//.test(text))
+      .map(([file]) => file);
+    expect(offenders).toEqual([]);
+  });
+});
+
 describe("Feed page with one feed", () => {
   beforeEach(() => {
     feedList = [feedRowWith("f1", "Audicle", 2, true)];
