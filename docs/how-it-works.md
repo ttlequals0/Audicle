@@ -92,13 +92,13 @@ Some articles fight the model: dense punctuation, code, unusual names. When 2 of
 
 ### Early stop
 
-Some text the speech model cannot read at all, such as a page of benchmark tables. Every chunk then fails its checks, is regenerated, and fails again. One such article ran the TTS stage for 8 hours and ended in a GPU out-of-memory error.
+Some text is unreadable to the speech model, such as a page of benchmark tables. Every chunk then fails its checks, is regenerated, and fails again. Without a stop, such a job can tie up the GPU for hours and end in a GPU out-of-memory error.
 
-The TTS stage counts chunks that are still degraded after every regeneration. The guard waits for `TTS_ABORT_MIN_CHUNKS` chunks (default 30) to be tried. After that, it stops the job when the degraded share reaches `TTS_ABORT_UNRESOLVED_RATIO` (default 0.3). The error reads like "Narration stopped: 12 of the first 30 sections could not be read clearly." The failure webhook fires, no episode is published, and the log carries a `tts_aborted_unresolved` event with the counts and thresholds.
+The TTS stage counts chunks that are still degraded after every regeneration. The guard waits for `TTS_ABORT_MIN_CHUNKS` chunks (default 30) to be tried. After that, it stops the job when the degraded share reaches `TTS_ABORT_UNRESOLVED_RATIO` (default 0.3). The error reads, for example, "Narration stopped: 9 of the first 30 sections could not be read clearly. This usually means the article is mostly tables, code, or lists." If a webhook URL is set, the failure webhook fires. No episode is published, and the log carries a `tts_aborted_unresolved` event with the counts and thresholds.
 
-Chunks that failed once but passed on a regeneration do not count. A chunk served from the chunk cache counts as tried, and as degraded only if it fails the current checks. Jobs shorter than the minimum never stop this way. Normal jobs sit far below the ratio: in one, 5 of 348 chunks (1.4%) stayed degraded. A ratio of 0 disables the guard.
+Chunks that failed once but passed on a regeneration do not count. A chunk served from the chunk cache counts as tried and as degraded only if it fails the current checks. Jobs shorter than the minimum never stop this way. Healthy jobs leave only a small share of chunks degraded. A ratio of 0 disables the guard.
 
-Chunks that passed are already in the chunk cache, so a retry after changing a setting does not repeat them. A reprocess runs the guard again from the start. The rule is the same for book chapters, because each chapter runs through the same TTS stage.
+With the chunk cache on, chunks that passed are already stored, so a retry after changing a setting does not repeat them. A reprocess runs the guard from the start. The rule is the same for book chapters, because each chapter runs through the same TTS stage.
 
 ## The quality gates
 
