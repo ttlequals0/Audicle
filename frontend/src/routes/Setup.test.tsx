@@ -271,22 +271,13 @@ describe("Setup", () => {
     expect(done.firstElementChild).toHaveTextContent("1. Admin password (done)");
   });
 
-  it("scrolls only the step row on first render, not the page", async () => {
+  it("does not scroll the page on first render", async () => {
     setState({ password_set: true, steps: { ...allUndone, password: true, ai_provider: true } });
     const scrollIntoView = vi.fn();
     Element.prototype.scrollIntoView = scrollIntoView;
-    const offsetLeft = vi.spyOn(HTMLElement.prototype, "offsetLeft", "get").mockImplementation(function (this: HTMLElement) {
-      return this.getAttribute("aria-current") === "step" ? 400 : 0;
-    });
-    const offsetWidth = vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(100);
-    const clientWidth = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(200);
     renderSetup();
     await screen.findByRole("heading", { name: "Voice" });
-    expect(screen.getByRole("list", { name: "Setup steps" }).scrollLeft).toBe(350);
     expect(scrollIntoView).not.toHaveBeenCalled();
-    offsetLeft.mockRestore();
-    offsetWidth.mockRestore();
-    clientWidth.mockRestore();
     delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
   });
 

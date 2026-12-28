@@ -24,7 +24,6 @@ function SetupFlow({ state }: { state: SetupState }) {
   const { refresh } = useAuth();
   const [index, setIndex] = useState(() => firstUndoneIndex(state));
   const headingRef = useRef<HTMLHeadingElement>(null);
-  const rowRef = useRef<HTMLOListElement>(null);
   const currentStepRef = useRef<HTMLButtonElement>(null);
   const mounted = useRef(false);
   const [openMode, setOpenMode] = useState(false);
@@ -39,15 +38,11 @@ function SetupFlow({ state }: { state: SetupState }) {
   const current = steps[index];
 
   useEffect(() => {
-    const row = rowRef.current;
-    const step = currentStepRef.current;
-    if (!mounted.current) {
-      // First render: move only the row, so the page does not jump on load.
-      if (row && step) row.scrollLeft = step.offsetLeft - (row.clientWidth - step.offsetWidth) / 2;
-    } else {
+    // Skip the first render so the page does not jump on load.
+    if (mounted.current) {
       headingRef.current?.focus();
       // Optional call: jsdom has no scrollIntoView.
-      step?.scrollIntoView?.({ block: "nearest", inline: "center" });
+      currentStepRef.current?.scrollIntoView?.({ block: "nearest", inline: "center" });
     }
     mounted.current = true;
   }, [index]);
@@ -92,7 +87,7 @@ function SetupFlow({ state }: { state: SetupState }) {
         <p className="text-xs font-medium text-accent">
           Step {index + 1} of {steps.length}
         </p>
-        <ol ref={rowRef} className="setup-steps" aria-label="Setup steps">
+        <ol className="setup-steps" aria-label="Setup steps">
           {steps.map(({ id, title, done }, i) => (
             <li key={id}>
               <button
