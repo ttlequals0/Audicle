@@ -9,7 +9,7 @@ final class ProcessPlanTests: XCTestCase {
 
     private func plan() -> [ProcessSpec] {
         ProcessPlan.make(layout: layout, paths: paths, config: config, secrets: secrets,
-                         defaults: ["TTS_DEVICE": "mps"], parent: ["HOME": "/Users/test"])
+                         defaults: ["TTS_DEVICE": "mlx"], parent: ["HOME": "/Users/test"])
     }
 
     func testStartOrderIsWrapperThenWebThenWorker() {
@@ -63,7 +63,7 @@ final class ProcessPlanTests: XCTestCase {
     }
 
     func testStaticDefaultsReachEveryProcess() {
-        for spec in plan() { XCTAssertEqual(spec.environment["TTS_DEVICE"], "mps") }
+        for spec in plan() { XCTAssertEqual(spec.environment["TTS_DEVICE"], "mlx") }
     }
 
     func testLogDescriptionNeverContainsASecret() {

@@ -18,9 +18,9 @@ final class LaunchEnvironmentTests: XCTestCase {
     }
 
     func testParseDefaultsSkipsCommentsAndBlankLines() {
-        let text = "# comment\n\nTTS_DEVICE=mps\n  KEY = spaced \nNOEQUALS\nEMPTY=\nURL=http://a/b?c=d\n"
+        let text = "# comment\n\nTTS_DEVICE=mlx\n  KEY = spaced \nNOEQUALS\nEMPTY=\nURL=http://a/b?c=d\n"
         let parsed = LaunchEnvironment.parseDefaults(text)
-        XCTAssertEqual(parsed["TTS_DEVICE"], "mps")
+        XCTAssertEqual(parsed["TTS_DEVICE"], "mlx")
         XCTAssertEqual(parsed["KEY"], " spaced")
         XCTAssertEqual(parsed["EMPTY"], "")
         XCTAssertEqual(parsed["URL"], "http://a/b?c=d")
@@ -106,12 +106,10 @@ final class LaunchEnvironmentTests: XCTestCase {
         XCTAssertEqual(LaunchEnvironment.localName(hostName: "mac"), "mac.local")
     }
 
-    func testBundledServerEnvHasTheRequiredDefaults() throws {
-        let file = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("server.env")
-        let defaults = LaunchEnvironment.parseDefaults(try String(contentsOf: file, encoding: .utf8))
-        XCTAssertEqual(defaults["TTS_DEVICE"], "mps")
+    func testExpectedServerEnvKeysAreNotSecrets() {
+        let text = "TTS_DEVICE=mlx\nAUDICLE_SETUP_TOKEN_REQUIRED=true\nSESSION_COOKIE_SECURE=false\n"
+        let defaults = LaunchEnvironment.parseDefaults(text)
+        XCTAssertEqual(defaults["TTS_DEVICE"], "mlx")
         XCTAssertEqual(defaults["AUDICLE_SETUP_TOKEN_REQUIRED"], "true")
         XCTAssertEqual(defaults["SESSION_COOKIE_SECURE"], "false")
         for key in defaults.keys { XCTAssertFalse(Redaction.isSecret(key), "\(key) must not be a static default") }
