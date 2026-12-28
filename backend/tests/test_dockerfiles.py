@@ -144,7 +144,7 @@ def _installed_programs() -> set[str]:
     apt = {
         re.split(r"[=/]", tok)[0]
         for i in final
-        for run in re.findall(r"apt-get install\s+([^&;|]*)", i)
+        for run in re.findall(r"apt-get install\s+([^&;|$]*)", i)
         for tok in run.split()
         if re.fullmatch(r"[a-z0-9][a-z0-9.+:=/~-]*", tok)
     }
