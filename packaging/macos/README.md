@@ -1,6 +1,6 @@
 # macOS app packaging
 
-These scripts build a self-contained Apple silicon app (arm64, macOS 15.0 or later) and a DMG. They run on a Mac only. See Known gaps for the measured results and the open items.
+These scripts build a self-contained Apple Silicon app (arm64, macOS 15.0 or later) and a DMG. They run only on a Mac. See Known gaps for the measured results and the open items.
 
 The app bundles Python from python-build-standalone, the backend, the TTS wrapper, the built web UI, a static LGPL ffmpeg, and a Swift launcher. The launcher lives in `packaging/macos/launcher`; see its README for what it does.
 
