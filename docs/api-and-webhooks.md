@@ -41,9 +41,9 @@ Send `null` for an individual setting to reset it. The app stores desired values
 
 `PUT /setup/feed-access` takes `{"choice": "culvert" | "own_address" | "local_only"}` and stores it; it changes no feed setting. The same request turns Culvert on for `culvert` and off for the other two. It returns the same errors as `PUT /culvert` when it cannot turn on, for example 400 for an invalid relay server URL. Without an encryption key, `culvert` returns `409` with `details.code` `crypto_unavailable`, and the setup page grays out the choice based on `crypto_ready`. The choice is stored only if that succeeds. `POST /setup/complete` marks setup finished, with or without a password, and can be repeated. `GET /auth/status` includes `setup_complete` and `setup_needed`. `setup_needed` is true only for a fresh install that is not finished, has no password, and has no step done, which is the install the app sends to `/setup`. The app reads these and requests `GET /setup/state` only on the setup page. `PUT /setup/feed-access` and `POST /setup/complete` require a session and CSRF once a password exists.
 
-`GET /setup/encryption-key` returns `{"key": "..."}` for the generated key, with `Cache-Control: no-store`, at most 30 times per hour per client. `POST /setup/encryption-key/acknowledge` records that you saved it and returns `{"key_acknowledged": true}`; it can be repeated. Both routes verify the session themselves. They return `404` unless the key is the generated file and `409` while no admin password exists. Without a signed-in session they return `401`, and `403` for a `POST` without a valid CSRF token. The key remains readable after you acknowledge it. The server never logs it.
+`GET /setup/encryption-key` returns `{"key": "..."}` for the generated key, with `Cache-Control: no-store`, at most 30 times per hour per client. `POST /setup/encryption-key/acknowledge` records that you saved it and returns `{"key_acknowledged": true}`; it can be repeated. Both routes verify the session themselves. They return `404` unless the key is the generated file and `409` ("Set the admin password before viewing the encryption key.") while no admin password exists. Without a signed-in session they return `401`, and `403` for a `POST` without a valid CSRF token. The key remains readable after you acknowledge it. The server never logs it.
 
-Setting the first password with `PUT /auth/password` while no password exists may require the setup token in the `X-Audicle-Setup-Token` header. Without it, the route returns 403; repeated failures from one address return 423. Changing an existing password is unchanged. For an install that already had a password before this flow existed, `GET /setup/state` returns `complete: true`.
+Setting the first password with `PUT /auth/password` while no password exists may require the setup token in the `X-Audicle-Setup-Token` header. Without it, the route returns 403 with "Setup token is missing or incorrect."; repeated failures from one address return 423 with "Account locked until" and an ISO 8601 time. A failed login returns the same 423 message. Changing an existing password is unchanged. For an install that already had a password before this flow existed, `GET /setup/state` returns `complete: true`.
 
 `GET /settings` returns an `encryption` object with `crypto_ready`, `key_source`, `plaintext_secrets`, `unreadable_secrets`, and `key_acknowledged`. The last is true once you confirm saving the generated key. The Settings page reads its key reminder from this object.
 
@@ -130,7 +130,7 @@ The response is the book with `queued` (chapter numbers) and `skipped` (chapters
 | `error` | the reason when `state` is `failed`; cleared when a new build is queued |
 | `download_available` | `true` when a good file exists, whatever `state` is |
 
-`GET /books` and `GET /books/{book_id}` carry `m4b_state`, `m4b_stale` and `m4b_download_available`, the same values as the status object, so a list needs no extra request per book.
+`GET /books` and `GET /books/{book_id}` include `m4b_state`, `m4b_stale` and `m4b_download_available`, the same values as the status object, so a list needs no extra request per book.
 
 `GET /books/{book_id}/m4b/download` serves the file as an attachment, with Range support. It needs the admin session, returns 404 until a build has succeeded, and is never reachable with a feed key. A stale file can still be downloaded. After a failed rebuild, or while another build is queued or running, the last good file is still served and `state` and `error` describe the newer build. See [How it works](how-it-works.md#audiobook-export).
 
@@ -189,7 +189,7 @@ curl -b cookies.txt -H "X-CSRF-Token: $CSRF" -H "Content-Type: application/json"
 }
 ```
 
-The values are the effective ones. `inherited` lists the fields that currently follow the default feed, and it is empty for the default feed. `feed_url` carries `?key=` when the feed has auth on. `remote_feed_url` is the address through [Culvert](culvert.md), or null while Culvert is off. The create body takes `title` plus any of `description`, `author`, `email`, `language`, `category`, `artwork_url`, `explicit`, `auth_enabled` and `retention_days`. `PATCH` takes the same fields and `title`. A field you leave out is unchanged, and one sent as `null` is reset to inherit (the title cannot be reset). A title that maps to a slug another feed uses returns 409, and an invalid value returns 400. A non-empty `artwork_url` must be an absolute `http://` or `https://` URL with a host and no spaces, or the request returns 400 with a message saying so. An empty string or `null` clears it, and a URL already stored is not changed. A rename changes `feed_url` and rotates the feed's GUIDs.
+The values are the effective ones. `inherited` lists the fields that currently follow the default feed, and it is empty for the default feed. `feed_url` includes `?key=` when the feed has auth on. `remote_feed_url` is the address through [Culvert](culvert.md), or null while Culvert is off. The create body takes `title` plus any of `description`, `author`, `email`, `language`, `category`, `artwork_url`, `explicit`, `auth_enabled` and `retention_days`. `PATCH` takes the same fields and `title`. A field you leave out is unchanged, and one sent as `null` is reset to inherit (the title cannot be reset). A title that maps to a slug another feed uses returns 409, and an invalid value returns 400. A non-empty `artwork_url` must be an absolute `http://` or `https://` URL with a host and no spaces, or the request returns 400 with "Artwork URL must be an absolute http or https URL with a host." An empty string or `null` clears it, and a URL already stored is not changed. A rename changes `feed_url` and rotates the feed's GUIDs.
 
 `artwork_uploaded` is true when the feed has its own uploaded image. `artwork_source` names the image the feed uses: `upload`, `url`, `default_feed_upload`, `default_feed_url` or `builtin`. `artwork_image_url` is that image without a key, for the admin preview. `artwork_url` keeps its meaning as the effective artwork URL setting. The upload route takes a JPEG or PNG and returns 400 for a file that is not an image, is in another format, is under the minimum size, has dimensions that are too large, or is over the size limit. Both artwork routes change the feed's RSS ETag. On the default feed they also change the ETag of every feed that uses the default feed's image. See [Feed artwork](feeds-and-podcasting.md#feed-artwork).
 
@@ -233,7 +233,7 @@ A rule matches the host or any subdomain of it; the longest matching host wins. 
 
 ### Choosing a feed on submit, upload and books
 
-`POST /submit`, `POST /upload` (a form field) and `POST /books/{book_id}/chapters` accept an optional `feed`, an id or slug. An unknown feed returns 404. The `SubmitResponse` and the upload and book responses carry the resolved feed as `feed`: `{id, slug, title}`. So do job list items, job requeue responses and the items in `GET /episodes`.
+`POST /submit`, `POST /upload` (a form field) and `POST /books/{book_id}/chapters` accept an optional `feed`, an id or slug. An unknown feed returns 404. The `SubmitResponse` and the upload and book responses include the resolved feed as `feed`: `{id, slug, title}`. So do job list items, job requeue responses and the items in `GET /episodes`.
 
 Without `feed`, `/submit` picks the feed of an existing episode or in-flight job for the same URL, then a feed rule, then the default feed. An upload uses the default feed when no `feed` is given, or the existing one for a re-upload. `POST /books/{book_id}/chapters` only accepts the feed the book is already in; to change it, move an episode of the book.
 
@@ -268,7 +268,7 @@ Naming a feed for a URL that already has an episode, or a job in progress, in a 
 }
 ```
 
-Submitting the same URL to the same feed keeps the existing behaviour: 409 unless `reprocess` is true.
+Submitting the same URL to the same feed keeps the existing behavior: 409 unless `reprocess` is true.
 
 ### Existing routes
 
