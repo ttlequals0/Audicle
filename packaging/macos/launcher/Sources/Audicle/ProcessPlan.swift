@@ -23,6 +23,14 @@ struct ProcessSpec: Equatable {
     }
 }
 
+// Every child runs as `python parent_guard.py <module> <args...>`. The launcher holds the write end of the
+// child's stdin pipe; the stub exits the child when that pipe closes, which happens when the launcher dies.
+enum ParentGuard {
+    static func arguments(script: String, module: String, args: [String]) -> [String] {
+        [script, module] + args
+    }
+}
+
 enum ProcessPlan {
     // Start order is array order: each spec starts after the previous one answers its readiness check.
     static func make(
@@ -35,6 +43,7 @@ enum ProcessPlan {
     ) -> [ProcessSpec] {
         let base = LaunchEnvironment.base(layout: layout, paths: paths, defaults: defaults, parent: parent)
         let python = layout.python.path
+        let guardScript = layout.parentGuard.path
         let ttsHealth = URL(string: "http://127.0.0.1:\(config.ttsPort)/health/live")!
         let webHealth = URL(string: "http://127.0.0.1:\(config.webPort)/health/live")!
 
@@ -42,9 +51,10 @@ enum ProcessPlan {
             name: "tts-wrapper",
             executable: python,
             // listen.py binds port 8000 only, so the wrapper runs under uvicorn directly.
-            arguments: ["-m", "uvicorn", "main:create_app", "--factory",
-                        "--host", "127.0.0.1", "--port", String(config.ttsPort),
-                        "--workers", "1", "--timeout-keep-alive", "300"],
+            arguments: ParentGuard.arguments(
+                script: guardScript, module: "uvicorn",
+                args: ["main:create_app", "--factory", "--host", "127.0.0.1", "--port", String(config.ttsPort),
+                       "--workers", "1", "--timeout-keep-alive", "300"]),
             workingDirectory: layout.ttsDir.path,
             environment: LaunchEnvironment.tts(base: base, paths: paths, config: config, secrets: secrets),
             readiness: .httpOK(ttsHealth),
@@ -53,8 +63,9 @@ enum ProcessPlan {
         let web = ProcessSpec(
             name: "web",
             executable: python,
-            arguments: ["-m", "uvicorn", "app.main:app",
-                        "--host", config.bindHost, "--port", String(config.webPort), "--workers", "1"],
+            arguments: ParentGuard.arguments(
+                script: guardScript, module: "uvicorn",
+                args: ["app.main:app", "--host", config.bindHost, "--port", String(config.webPort), "--workers", "1"]),
             workingDirectory: layout.backendDir.path,
             environment: LaunchEnvironment.app(base: base, paths: paths, config: config, secrets: secrets, isWeb: true),
             readiness: .httpOK(webHealth),
@@ -63,7 +74,7 @@ enum ProcessPlan {
         let worker = ProcessSpec(
             name: "worker",
             executable: python,
-            arguments: ["-m", "app.worker"],
+            arguments: ParentGuard.arguments(script: guardScript, module: "app.worker", args: []),
             workingDirectory: layout.backendDir.path,
             environment: LaunchEnvironment.app(base: base, paths: paths, config: config, secrets: secrets, isWeb: false),
             readiness: .none,

@@ -81,6 +81,7 @@ struct BundleLayout: Equatable {
     var python: URL { resources.appendingPathComponent("python/bin/python3") }
     var backendDir: URL { resources.appendingPathComponent("app/backend", isDirectory: true) }
     var ttsDir: URL { resources.appendingPathComponent("app/tts-wrapper", isDirectory: true) }
+    var parentGuard: URL { resources.appendingPathComponent("parent_guard.py") }
     var serverEnv: URL { resources.appendingPathComponent("server.env") }
     var bin: URL { resources.appendingPathComponent("bin", isDirectory: true) }
     var lib: URL { resources.appendingPathComponent("lib", isDirectory: true) }

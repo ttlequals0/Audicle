@@ -7,6 +7,8 @@ final class ProcessPlanTests: XCTestCase {
     private let secrets = LaunchSecrets(launcher: "LAUNCHER-SECRET-VALUE", tts: "TTS-SECRET-VALUE")
     private let config = LaunchConfig(webPort: 8000, ttsPort: 51234, allowNetwork: false, baseURL: "http://127.0.0.1:8000")
 
+    private let guardPath = "/App/Contents/Resources/parent_guard.py"
+
     private func plan() -> [ProcessSpec] {
         ProcessPlan.make(layout: layout, paths: paths, config: config, secrets: secrets,
                          defaults: ["TTS_DEVICE": "mlx"], parent: ["HOME": "/Users/test"])
@@ -34,14 +36,14 @@ final class ProcessPlanTests: XCTestCase {
 
     func testWrapperRunsUnderUvicornOnTheFreePortOnLoopback() {
         let tts = plan()[0]
-        XCTAssertEqual(tts.arguments, ["-m", "uvicorn", "main:create_app", "--factory", "--host", "127.0.0.1",
+        XCTAssertEqual(tts.arguments, [guardPath, "uvicorn", "main:create_app", "--factory", "--host", "127.0.0.1",
                                        "--port", "51234", "--workers", "1", "--timeout-keep-alive", "300"])
         XCTAssertEqual(tts.workingDirectory, "/App/Contents/Resources/app/tts-wrapper")
     }
 
     func testWebBindsLoopbackOrAllInterfaces() {
         XCTAssertEqual(plan()[1].arguments,
-                       ["-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", "8000", "--workers", "1"])
+                       [guardPath, "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", "8000", "--workers", "1"])
         let open = LaunchConfig(webPort: 8000, ttsPort: 51234, allowNetwork: true, baseURL: "http://mac.local:8000")
         let specs = ProcessPlan.make(layout: layout, paths: paths, config: open, secrets: secrets,
                                      defaults: [:], parent: [:])
@@ -49,8 +51,15 @@ final class ProcessPlanTests: XCTestCase {
         XCTAssertEqual(specs[0].arguments[5], "127.0.0.1")
     }
 
+    func testEveryChildRunsThroughTheParentGuard() {
+        for spec in plan() {
+            XCTAssertEqual(spec.arguments.first, guardPath)
+            XCTAssertFalse(spec.arguments.contains("-m"))
+        }
+    }
+
     func testWorkerCommand() {
-        XCTAssertEqual(plan()[2].arguments, ["-m", "app.worker"])
+        XCTAssertEqual(plan()[2].arguments, [guardPath, "app.worker"])
         XCTAssertEqual(plan()[2].workingDirectory, "/App/Contents/Resources/app/backend")
     }
 

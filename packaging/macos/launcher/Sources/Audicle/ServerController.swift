@@ -9,7 +9,13 @@ final class ServerController {
     private final class Child {
         let pid: pid_t
         var source: DispatchSourceProcess?
-        init(pid: pid_t) { self.pid = pid }
+        // Write end of the child's stdin pipe. The child exits when it closes, so it closes only with the launcher or the child.
+        private let guardFD: Int32
+        init(pid: pid_t, guardFD: Int32) {
+            self.pid = pid
+            self.guardFD = guardFD
+        }
+        deinit { close(guardFD) }
     }
 
     private(set) var state: State = .stopped
@@ -266,7 +272,15 @@ final class ServerController {
         let created = open(spec.logFile, O_WRONLY | O_CREAT | O_APPEND, 0o600)
         if created >= 0 { close(created) }
         chmod(spec.logFile, 0o600)
-        posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0)
+        // stdin is a pipe the launcher keeps open; both ends close on exec so no other child inherits the write end.
+        var pipeFDs: [Int32] = [-1, -1]
+        guard pipe(&pipeFDs) == 0 else {
+            NSLog("Audicle: pipe failed for %@ (errno %d)", spec.name, errno)
+            return false
+        }
+        fcntl(pipeFDs[0], F_SETFD, FD_CLOEXEC)
+        fcntl(pipeFDs[1], F_SETFD, FD_CLOEXEC)
+        posix_spawn_file_actions_adddup2(&actions, pipeFDs[0], 0)
         posix_spawn_file_actions_addopen(&actions, 1, spec.logFile, O_WRONLY | O_CREAT | O_APPEND, 0o600)
         posix_spawn_file_actions_addopen(&actions, 2, spec.logFile, O_WRONLY | O_CREAT | O_APPEND, 0o600)
         posix_spawn_file_actions_addchdir_np(&actions, spec.workingDirectory)
@@ -280,12 +294,14 @@ final class ServerController {
 
         var child: pid_t = 0
         let rc = posix_spawn(&child, spec.executable, &actions, &attr, argv, envp)
+        close(pipeFDs[0])
         guard rc == 0 else {
+            close(pipeFDs[1])
             NSLog("Audicle: posix_spawn failed for %@ with code %d", spec.name, rc)
             return false
         }
         NSLog("Audicle: started %@ (pid %d)", spec.name, child)
-        children[spec.name] = Child(pid: child)
+        children[spec.name] = Child(pid: child, guardFD: pipeFDs[1])
         groups[spec.name] = child
         writePidFile()
         watchExit(of: child, name: spec.name)
