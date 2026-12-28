@@ -1,0 +1,29 @@
+import { useCopy } from "../lib/useCopy";
+
+// The key in a read-only monospace box that wraps on a narrow screen, with a copy button.
+export default function EncryptionKeyDisplay({ keyText }: { keyText: string }) {
+  const { copied, failed, copy } = useCopy();
+  return (
+    <div className="space-y-1">
+      <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+        <div
+          role="textbox"
+          aria-readonly="true"
+          aria-label="Encryption key"
+          tabIndex={0}
+          className="field flex-1 min-w-0 font-mono text-xs break-all select-all"
+        >
+          {keyText}
+        </div>
+        <button type="button" className="btn-ghost shrink-0 justify-center" onClick={() => copy(keyText)}>
+          {copied ? "Copied" : "Copy key"}
+        </button>
+      </div>
+      {failed && (
+        <p className="text-sm text-danger" role="alert">
+          Could not copy the key.
+        </p>
+      )}
+    </div>
+  );
+}

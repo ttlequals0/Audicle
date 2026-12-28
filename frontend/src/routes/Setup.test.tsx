@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
 import { feedRow } from "../test/feedFixtures";
 import Setup from "./Setup";
+import KeyStep from "../components/setup/KeyStep";
 
 const { apiMock, ApiErrorMock } = vi.hoisted(() => {
   class ApiErrorMock extends Error {
@@ -32,10 +33,12 @@ const allUndone = { password: false, ai_provider: false, voice: false, feed: fal
 let state: Record<string, unknown>;
 let culvertOn = false;
 let feedAccessError: Error | null = null;
+let keyError: Error | null = null;
+const SECRET = "k3y-Zm9vYmFyYmF6cXV4LXRlc3Qta2V5LXZhbHVlLTAxMjM0NTY3ODk";
 const feedAccessReady = { password_set: true, steps: { ...allUndone, password: true, ai_provider: true, voice: true, feed: true } };
 
 function setState(over: Record<string, unknown>) {
-  state = { complete: false, password_set: false, token_required: false, is_mac_app: false, crypto_ready: true, key_source: "generated", steps: allUndone, ...over };
+  state = { complete: false, password_set: false, token_required: false, is_mac_app: false, crypto_ready: true, key_source: "generated", key_acknowledged: true, steps: allUndone, ...over };
 }
 
 function renderSetup() {
@@ -67,6 +70,7 @@ beforeEach(() => {
   setState({});
   culvertOn = false;
   feedAccessError = null;
+  keyError = null;
   apiMock.mockImplementation((path: string, init?: { method?: string; body?: string }) => {
     if (path === "/api/v1/culvert") return Promise.resolve(culvertBody());
     if (path === "/api/v1/setup/feed-access" && init?.method === "PUT") {
@@ -74,6 +78,8 @@ beforeEach(() => {
       culvertOn = JSON.parse(init.body!).choice === "culvert";
       return Promise.resolve(state);
     }
+    if (path === "/api/v1/setup/encryption-key") return keyError ? Promise.reject(keyError) : Promise.resolve({ key: SECRET });
+    if (path === "/api/v1/setup/encryption-key/acknowledge") return Promise.resolve({ key_acknowledged: true });
     if (path === "/api/v1/setup/state") return Promise.resolve(state);
     if (path === "/api/v1/feeds") return Promise.resolve([feedRow("default", "My Feed", { is_default: true })]);
     if (path === "/api/v1/settings") return Promise.resolve({ values: {}, defaults: {}, allowlist: [], feed_url: "" });
@@ -314,5 +320,106 @@ describe("Setup", () => {
     setState({ complete: true, password_set: true, steps: { ...allUndone, password: true } });
     renderSetup();
     expect(await screen.findByRole("heading", { name: "Home" })).toBeInTheDocument();
+  });
+
+  describe("encryption key step", () => {
+    const keyReady = { ...feedAccessReady, key_acknowledged: false, steps: { ...feedAccessReady.steps, feed_access: true } };
+
+    beforeEach(() => localStorage.clear());
+
+    it.each([
+      ["acknowledged", { key_acknowledged: true }],
+      ["from the environment", { key_source: "env" }],
+      ["missing", { key_source: "none", crypto_ready: false }],
+    ])("is skipped when the key is %s", async (_label, over) => {
+      setState({ ...keyReady, ...over });
+      renderSetup();
+      await screen.findByRole("heading", { name: "All set" });
+      expect(screen.queryByRole("heading", { name: "Save your encryption key" })).not.toBeInTheDocument();
+      expect(callsTo("/api/v1/setup/encryption-key")).toHaveLength(0);
+    });
+
+    it("shows the key and keeps Continue disabled until the tick is set", async () => {
+      setState(keyReady);
+      const user = userEvent.setup();
+      renderSetup();
+      await screen.findByRole("heading", { name: "Save your encryption key" });
+      expect(await screen.findByRole("textbox", { name: "Encryption key" })).toHaveTextContent(SECRET);
+      expect(screen.getByText(/encrypt the API keys, cookie jars and Culvert address it saves/)).toBeInTheDocument();
+      expect(screen.getByText(".encryption_key")).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "How to set it up" })).toHaveAttribute("href", expect.stringContaining("secret-encryption.md"));
+      const next = screen.getByRole("button", { name: "Continue" });
+      expect(next).toBeDisabled();
+      await user.click(screen.getByRole("checkbox", { name: "I saved this key" }));
+      expect(next).toBeEnabled();
+      await user.click(next);
+      await screen.findByRole("heading", { name: "All set" });
+      expect(callsTo("/api/v1/setup/encryption-key/acknowledge")[0][1]).toMatchObject({ method: "POST" });
+    });
+
+    it("copies the key and reports a failed copy", async () => {
+      setState(keyReady);
+      const user = userEvent.setup();
+      const writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+      renderSetup();
+      await screen.findByRole("textbox", { name: "Encryption key" });
+      await user.click(screen.getByRole("button", { name: "Copy key" }));
+      expect(writeText).toHaveBeenCalledWith(SECRET);
+      writeText.mockRejectedValue(new Error("blocked"));
+      await user.click(screen.getByRole("button", { name: /Copied|Copy key/ }));
+      expect(await screen.findByText("Could not copy the key.")).toBeInTheDocument();
+    });
+
+    it("removes the key from the page once the step is left and stores it nowhere", async () => {
+      setState(keyReady);
+      const user = userEvent.setup();
+      renderSetup();
+      await screen.findByRole("textbox", { name: "Encryption key" });
+      expect(document.title).not.toContain(SECRET);
+      await user.click(screen.getByRole("button", { name: "Back" }));
+      await screen.findByRole("heading", { name: "Feed access" });
+      expect(document.body.textContent).not.toContain(SECRET);
+      expect(JSON.stringify({ ...localStorage })).not.toContain(SECRET);
+      expect(JSON.stringify({ ...sessionStorage })).not.toContain(SECRET);
+      expect(window.location.href).not.toContain(SECRET);
+    });
+
+    it("does not ask for the key before a password exists", () => {
+      const client = new QueryClient();
+      render(
+        <QueryClientProvider client={client}>
+          <KeyStep passwordSet={false} isMacApp={false} onNext={vi.fn()} onRetry={vi.fn()} />
+        </QueryClientProvider>
+      );
+      expect(screen.getByRole("alert")).toHaveTextContent("Set the admin password before viewing the encryption key.");
+      expect(callsTo("/api/v1/setup/encryption-key")).toHaveLength(0);
+      expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
+    });
+
+    it("shows a load failure with Try again, and Skip for now acknowledges nothing", async () => {
+      setState(keyReady);
+      keyError = new ApiErrorMock(500, "boom");
+      const user = userEvent.setup();
+      renderSetup();
+      expect(await screen.findByRole("alert")).toHaveTextContent("boom");
+      expect(screen.getByRole("checkbox", { name: "I saved this key" })).toBeDisabled();
+      keyError = null;
+      await user.click(screen.getByRole("button", { name: "Try again" }));
+      expect(await screen.findByRole("textbox", { name: "Encryption key" })).toHaveTextContent(SECRET);
+      cleanup();
+      keyError = new ApiErrorMock(500, "boom");
+      renderSetup();
+      await user.click(await screen.findByRole("button", { name: "Skip for now" }));
+      await screen.findByRole("heading", { name: "All set" });
+      expect(callsTo("/api/v1/setup/encryption-key/acknowledge")).toHaveLength(0);
+    });
+
+    it("uses the Mac wording in the Mac app", async () => {
+      setState({ ...keyReady, is_mac_app: true });
+      renderSetup();
+      await screen.findByRole("textbox", { name: "Encryption key" });
+      expect(screen.getByText(/A copy is kept in your Audicle data folder\./)).toBeInTheDocument();
+      expect(screen.queryByText(".encryption_key")).not.toBeInTheDocument();
+    });
   });
 });

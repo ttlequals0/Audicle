@@ -15,6 +15,7 @@ export interface SetupState {
   is_mac_app: boolean;
   crypto_ready: boolean;
   key_source: "env" | "generated" | "none";
+  key_acknowledged: boolean;
 }
 
 export function useSetupState(enabled = true) {

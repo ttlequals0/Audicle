@@ -8,9 +8,11 @@ import AiProviderStep from "../components/setup/AiProviderStep";
 import VoiceStep from "../components/setup/VoiceStep";
 import FeedStep from "../components/setup/FeedStep";
 import FeedAccessStep from "../components/setup/FeedAccessStep";
+import KeyStep from "../components/setup/KeyStep";
 import FinishStep from "../components/setup/FinishStep";
 
 const TITLES = ["Admin password", "AI provider", "Voice", "Feed", "Feed access", "All set"];
+const KEY_TITLE = "Save your encryption key";
 
 function SetupFlow({ state }: { state: SetupState }) {
   const qc = useQueryClient();
@@ -19,13 +21,17 @@ function SetupFlow({ state }: { state: SetupState }) {
   const headingRef = useRef<HTMLHeadingElement>(null);
   const mounted = useRef(false);
   const [openMode, setOpenMode] = useState(false);
+  // Fixed on first render so acknowledging the key does not change the step count.
+  const [withKey] = useState(() => state.key_source === "generated" && !state.key_acknowledged);
+  const titles = withKey ? [...TITLES.slice(0, SETUP_STEP_IDS.length), KEY_TITLE, "All set"] : TITLES;
+  const keyIndex = withKey ? SETUP_STEP_IDS.length : -1;
 
   useEffect(() => {
     if (mounted.current) headingRef.current?.focus();
     mounted.current = true;
   }, [index]);
 
-  const last = SETUP_STEP_IDS.length;
+  const last = titles.length - 1;
   const passwordDone = state.steps.password;
   const unlocked = passwordDone || (openMode && !state.token_required);
   const go = (i: number) => setIndex(Math.max(0, Math.min(last, i)));
@@ -52,6 +58,13 @@ function SetupFlow({ state }: { state: SetupState }) {
       <FeedStep />
     ) : index === 4 ? (
       <FeedAccessStep cryptoReady={state.crypto_ready} />
+    ) : index === keyIndex ? (
+      <KeyStep
+        passwordSet={passwordDone}
+        isMacApp={state.is_mac_app}
+        onNext={() => go(index + 1)}
+        onRetry={() => qc.invalidateQueries({ queryKey: SETUP_STATE_KEY })}
+      />
     ) : (
       <FinishStep />
     );
@@ -59,8 +72,8 @@ function SetupFlow({ state }: { state: SetupState }) {
   return (
     <div className="card p-6 space-y-4 max-w-md mx-auto mt-4">
       <ol className="flex flex-wrap gap-2" aria-label="Setup steps">
-        {TITLES.map((title, i) => {
-          const done = i < last && state.steps[SETUP_STEP_IDS[i]];
+        {titles.map((title, i) => {
+          const done = i === keyIndex ? state.key_acknowledged : i < last && state.steps[SETUP_STEP_IDS[i]];
           return (
             <li key={title}>
               <button
@@ -83,7 +96,7 @@ function SetupFlow({ state }: { state: SetupState }) {
         })}
       </ol>
       <h1 ref={headingRef} tabIndex={-1} className="text-2xl font-black tracking-tight focus-visible:outline-none">
-        {TITLES[index]}
+        {titles[index]}
       </h1>
       {body}
       <div className="flex flex-wrap items-center gap-2 pt-2">
@@ -92,7 +105,7 @@ function SetupFlow({ state }: { state: SetupState }) {
             Back
           </button>
         )}
-        {index > 0 && index < last && (
+        {index > 0 && index < last && index !== keyIndex && (
           <button type="button" className="btn-ghost" onClick={() => go(index + 1)}>
             {state.steps[SETUP_STEP_IDS[index]] ? "Continue" : "Do this later in Settings"}
           </button>
