@@ -6,6 +6,7 @@ import logging
 from pathlib import Path
 
 import pytest
+from app.api.v1.auth import _LOGIN_LIMITER
 from app.config import get_settings
 from app.core import database
 from app.culvert import control
@@ -431,13 +432,22 @@ def test_key_never_reaches_the_logs_or_the_state(open_env: Path, caplog: pytest.
 
 
 def test_key_requests_are_rate_limited(open_env: Path) -> None:
-    from app.api.v1.auth import _LOGIN_LIMITER
-
     _LOGIN_LIMITER.reset()
     with _client() as client:
         _with_password(open_env)
         _login(client)
         codes = [client.get(KEY).status_code for _ in range(31)]
+    _LOGIN_LIMITER.reset()
+    assert codes[:30] == [200] * 30
+    assert codes[30] == 429
+
+
+def test_acknowledge_requests_are_rate_limited(open_env: Path) -> None:
+    _LOGIN_LIMITER.reset()
+    with _client() as client:
+        _with_password(open_env)
+        headers = _login(client)
+        codes = [client.post(ACK, headers=headers).status_code for _ in range(31)]
     _LOGIN_LIMITER.reset()
     assert codes[:30] == [200] * 30
     assert codes[30] == 429

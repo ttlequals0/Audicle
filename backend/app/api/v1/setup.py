@@ -156,6 +156,7 @@ def get_encryption_key(
 @router.post(
     "/encryption-key/acknowledge", response_model=KeyAcknowledged, summary="Record that the key was saved"
 )
+@_LOGIN_LIMITER.limit("30/hour")
 def post_acknowledge_key(
     request: Request, conn: Annotated[sqlite3.Connection, Depends(get_conn)]
 ) -> KeyAcknowledged:
