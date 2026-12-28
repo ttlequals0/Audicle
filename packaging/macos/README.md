@@ -14,8 +14,7 @@ No Apple credentials are needed for any step here. Signing is ad-hoc, and the re
    - `swift --version` prints 6.0 or later. If not, install a full Xcode.
    - `uv --version` prints 0.13.10 or later, and `node --version` prints 26.x.
    - `df -h /` shows at least 30 GB free. This figure is an estimate: torch, MLX, the ffmpeg sources, and the bundle are large, and the DMG adds a second copy of the bundle.
-2. Fill the Python checksum. Run `packaging/macos/checksums.sh pbs`, read the output, and paste the `PBS_SHA256=...` line into `packaging/macos/versions.env`, replacing the empty `PBS_SHA256=` line.
-3. Compile and test the launcher first because it has never been compiled:
+2. Compile and test the launcher first because it has never been compiled:
    ```
    cd packaging/macos/launcher
    swift build -c release 2>&1 | tee ~/audicle-swift-build.log
@@ -23,17 +22,17 @@ No Apple credentials are needed for any step here. Signing is ad-hoc, and the re
    cd ../../..
    ```
    Compile errors are expected on the first try. The riskiest files use AppKit and WebKit, which no test exercises. They are `FirstRunBridge.swift` (its WebKit parts have never been compiled), `MainWindowController.swift`, `AppDelegate.swift`, `ServerController.swift`, and `NetworkExposure.swift`. Swift 6 toolchain strictness (the package builds in Swift 5 language mode) and the `lsof` listener check in `ServerGate.swift` are the next suspects. Fix the build before moving on.
-4. Build ffmpeg with `packaging/macos/build_ffmpeg.sh`. It ends with `built ffmpeg 9.1 into dist/macos-cache/prefix`.
-5. Build the app with `packaging/macos/build_app.sh`. It ends with `built dist/Audicle.app (<VERSION>)`, requires network access, and takes the longest.
-6. Sign and package with `SIGN_IDENTITY=- packaging/macos/sign_and_package.sh`. The smoke test requires a valid signature, and ad-hoc is enough.
-7. Run the smoke test with `SMOKE_REFERENCE_WAV=/path/to/voice.wav packaging/macos/smoke_test.sh`. The WAV is a few seconds of clean speech that you own. Without the WAV, the `/generate` call is skipped. The first run downloads the MLX model, which can take a long time. Add `SMOKE_SKIP_TTS=1` to skip the wrapper.
-8. Launch the app by hand with `open dist/Audicle.app`. If macOS blocks it, use right-click, then Open. Look for:
+3. Build ffmpeg with `packaging/macos/build_ffmpeg.sh`. It ends with `built ffmpeg 9.1 into dist/macos-cache/prefix`.
+4. Build the app with `packaging/macos/build_app.sh`. It ends with `built dist/Audicle.app (<VERSION>)`, requires network access, and takes the longest.
+5. Sign and package with `SIGN_IDENTITY=- packaging/macos/sign_and_package.sh`. The smoke test requires a valid signature, and ad-hoc is enough.
+6. Run the smoke test with `SMOKE_REFERENCE_WAV=/path/to/voice.wav packaging/macos/smoke_test.sh`. The WAV is a few seconds of clean speech that you own. Without the WAV, the `/generate` call is skipped. The first run downloads the MLX model, which can take a long time. Add `SMOKE_SKIP_TTS=1` to skip the wrapper.
+7. Launch the app by hand with `open dist/Audicle.app`. If macOS blocks it, use right-click, then Open. Look for:
    - a Dock icon and a menu bar item, then a window that shows the Audicle setup page within about a minute;
    - the status line moving from starting to running, and Download speech model offering the model download;
    - three processes in `ps aux | grep -E 'listen.py|app.listen|app.worker'`, and none left after Quit;
    - an admin password set in the window without a setup token prompt;
    - with no admin password set, a request to the app from another device receives a 403 with code `mac_open_mode_remote`, and the launcher binds the web process to 127.0.0.1 until a password is set.
-9. Logs: The launcher writes `tts-wrapper.log`, `web.log`, and `worker.log` under `~/Library/Application Support/Audicle/logs`. The alert shown on a startup failure includes an Open log folder button. The terminal output from steps 3 to 7 is the only other log, so keep it. Report the first compile error or the first `error:` line.
+8. Logs: The launcher writes `tts-wrapper.log`, `web.log`, and `worker.log` under `~/Library/Application Support/Audicle/logs`. The alert shown on a startup failure includes an Open log folder button. The terminal output from steps 2 to 6 is the only other log, so keep it. Report the first compile error or the first `error:` line.
 
 ## Prerequisites
 
@@ -52,11 +51,13 @@ The scripts are written for the bash 3.2 that macOS includes. `shellcheck` and `
 
 Run from the repo root.
 
+`PBS_SHA256` is already pinned. When `PBS_TAG` or `PBS_PYTHON_VERSION` in `versions.env` changes, refresh it with the next command.
+
 ```
 packaging/macos/checksums.sh pbs
 ```
 
-Review the printed `PBS_SHA256=...` line, then paste it into `packaging/macos/versions.env`. The script reads the value from the `SHA256SUMS` file of the python-build-standalone release. Nothing is filled in for you, and `build_app.sh` stops with an error while the value is empty.
+Review the printed `PBS_SHA256=...` line, then paste it into `packaging/macos/versions.env`. The script reads the value from the `SHA256SUMS` file of the python-build-standalone release and never edits a file. `build_app.sh` stops with an error if the value is empty.
 
 ```
 packaging/macos/build_ffmpeg.sh
@@ -159,7 +160,7 @@ Run the wrapper as a script, not with `-I`: `uvicorn` imports `main` via the scr
 
 ## How the dependencies are installed
 
-Python is CPython 3.14.11 from python-build-standalone release `20261215`, file `cpython-3.14.11+20261215-aarch64-apple-darwin-install_only.tar.gz`. Spike 1 found that the tag includes 3.14.11. It also found that one site-packages runs both the backend and the wrapper test suites on 3.14, though it used uv's 3.14.3, not this build. The backend requires 3.13 or newer, and the wrapper requires 3.14, so 3.14 is the single version that fits both. The archive checksum is the single value to fill in (see Build order).
+Python is CPython 3.14.11 from python-build-standalone release `20261215`, file `cpython-3.14.11+20261215-aarch64-apple-darwin-install_only.tar.gz`. Spike 1 found that the tag includes 3.14.11. It also found that one site-packages runs both the backend and the wrapper test suites on 3.14, though it used uv's 3.14.3, not this build. The backend requires 3.13 or newer, and the wrapper requires 3.14, so 3.14 is the single version that fits both. The archive checksum is pinned as `PBS_SHA256` in `versions.env` (see Build order for how to refresh it).
 
 Install order, all with `uv pip install --no-deps --no-config` into the bundled interpreter:
 
@@ -225,5 +226,5 @@ Still missing or unproven:
 | Source builds | `antlr4-python3-runtime`, `feedgen`, `spacy-pkuseg`, and the Perth git pin build from source. Their build backends are fetched without hashes. |
 | One environment | The two locks are installed one after the other, not resolved together. Spike 1 ran both test suites on a freshly resolved combined environment, not this exact install. `uv pip check` output is printed as information only. |
 | Python build | Spike 1 never ran 3.14.11 from python-build-standalone; this is the first run of that build. |
-| Checksums | The Python archive checksum must be filled in. The ffmpeg 9.1 checksum was computed from a single download; the download's `.asc` signature was not checked. |
+| Checksums | The Python archive checksum is pinned from the release `SHA256SUMS`. The ffmpeg 9.1 checksum was computed from a single download; the download's `.asc` signature was not checked. |
 | Icon | A placeholder: the podcast artwork, scaled. |
