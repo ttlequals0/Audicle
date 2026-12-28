@@ -11,6 +11,7 @@ from types import SimpleNamespace
 import pytest
 
 import memory
+import memory_devices
 
 _MB = 1024 * 1024
 
@@ -239,3 +240,15 @@ def test_vram_stats_on_mps_skips_missing_counters() -> None:
     torch = _mps_torch(current_allocated_memory=lambda: 300 * _MB)
     assert memory.vram_stats(torch) == {"vram_allocated_mb": 300}
     assert not memory.over_vram_limit(memory.vram_stats(torch), 90, 0)
+
+
+def test_device_selection_picks_one_backend_per_family() -> None:
+    mlx = SimpleNamespace(device_memory_stats=lambda: {})
+    torch = SimpleNamespace()
+    assert memory_devices.backends_for(mlx) == (memory_devices._MLX,)
+    assert memory_devices.backends_for(torch) == (memory_devices._CUDA, memory_devices._MPS)
+    assert memory_devices.stats_backend_for(torch, "cpu") is memory_devices._NONE
+    assert memory_devices.stats_backend_for(mlx, "mlx") is memory_devices._MLX
+    assert memory_devices.stats_backend_for(torch, "mps") is memory_devices._MPS
+    assert memory_devices.stats_backend_for(torch, "cuda:1") is memory_devices._CUDA
+    assert memory_devices.stats_backend_for(torch, None) is memory_devices._CUDA
