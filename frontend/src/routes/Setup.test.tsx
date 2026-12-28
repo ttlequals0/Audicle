@@ -169,6 +169,25 @@ describe("Setup", () => {
     expect(screen.queryByText("Choose a model to finish this step.")).not.toBeInTheDocument();
   });
 
+  it.each([
+    ["openai-compatible", "Add the base URL to finish this step."],
+    ["ollama", "Add the base URL to finish this step."],
+    ["anthropic", "Add the API key to finish this step."],
+    ["openrouter", "Add the API key to finish this step."],
+  ])("names what %s still needs when the saved provider leaves the step unfinished", async (provider, hint) => {
+    setState({ password_set: true, steps: { ...allUndone, password: true } });
+    const base = apiMock.getMockImplementation()!;
+    apiMock.mockImplementation((path: string, init?: { method?: string }) =>
+      path === "/api/v1/settings" && !init?.method
+        ? Promise.resolve({ values: { LLM_PROVIDER: provider, LLM_MODEL: "m" }, defaults: {}, allowlist: [], feed_url: "" })
+        : base(path, init)
+    );
+    const user = userEvent.setup();
+    renderSetup();
+    await user.click(await screen.findByRole("button", { name: "Save provider" }));
+    expect(await screen.findByText(hint)).toBeInTheDocument();
+  });
+
   it("shows no missing-piece line when the saved provider completes the step", async () => {
     setState({ password_set: true, steps: { ...allUndone, password: true } });
     const base = apiMock.getMockImplementation()!;
@@ -208,18 +227,18 @@ describe("Setup", () => {
     setState({ password_set: true, steps: { ...allUndone, password: true, ai_provider: true, voice: true } });
     const base = apiMock.getMockImplementation()!;
     apiMock.mockImplementation((path: string, init?: { method?: string }) =>
-      init?.method === "PATCH" ? Promise.reject(new ApiErrorMock(400, "artwork_url must be an absolute http or https URL with a host")) : base(path, init)
+      init?.method === "PATCH" ? Promise.reject(new ApiErrorMock(400, "Artwork URL must be an absolute http or https URL with a host.")) : base(path, init)
     );
     const user = userEvent.setup();
     renderSetup();
     await user.type(await screen.findByLabelText("Artwork URL (optional)"), "example.com/cover.png");
     await user.click(screen.getByRole("button", { name: "Save feed" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("artwork_url must be an absolute http or https URL with a host");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Artwork URL must be an absolute http or https URL with a host.");
   });
 
   it.each([
-    [403, "setup token required"],
-    [423, "account locked until later"],
+    [403, "Setup token is missing or incorrect."],
+    [423, "Account locked until later."],
   ])("shows the server message for %i", async (status, message) => {
     setState({ token_required: true });
     apiMock.mockImplementation((path: string) => {

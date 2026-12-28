@@ -58,7 +58,7 @@ async def _verify_or_raise(conn, *, password, request, settings, invalid_detail)
         )
     except auth.LockedOutError as exc:
         raise HTTPException(
-            status_code=423, detail=f"account locked until {exc.locked_until.isoformat()}"
+            status_code=423, detail=f"Account locked until {exc.locked_until.isoformat()}."
         ) from exc
     except auth.InvalidCredentialsError as exc:
         raise HTTPException(status_code=401, detail=invalid_detail) from exc
@@ -113,10 +113,10 @@ def _enforce_setup_token(request: Request, conn: sqlite3.Connection) -> None:
             identifier=limiter_key(request, settings),
         )
     except setup_token.SetupTokenRefused as exc:
-        raise HTTPException(status_code=403, detail="setup token required") from exc
+        raise HTTPException(status_code=403, detail="Setup token is missing or incorrect.") from exc
     except auth.LockedOutError as exc:
         raise HTTPException(
-            status_code=423, detail=f"account locked until {exc.locked_until.isoformat()}"
+            status_code=423, detail=f"Account locked until {exc.locked_until.isoformat()}."
         ) from exc
 
 

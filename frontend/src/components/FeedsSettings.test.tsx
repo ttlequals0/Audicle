@@ -337,7 +337,7 @@ describe("Feeds settings", () => {
     const user = userEvent.setup();
     apiMock.mockImplementation((path: string, init?: { method?: string }) => {
       if (init?.method === "PATCH") {
-        return Promise.reject(new ApiError(400, { error: "artwork_url must be an absolute http or https URL with a host", status: 400 }));
+        return Promise.reject(new ApiError(400, { error: "Artwork URL must be an absolute http or https URL with a host.", status: 400 }));
       }
       if (path === "/api/v1/feeds") return Promise.resolve(feeds);
       return Promise.resolve(auth);
@@ -348,7 +348,7 @@ describe("Feeds settings", () => {
     await user.type(screen.getByLabelText("Artwork URL"), "example.com/a.jpg");
     await user.click(screen.getByRole("button", { name: "Save feed" }));
     const alert = await within(screen.getByRole("button", { name: "Save feed" }).parentElement!).findByRole("alert");
-    expect(alert).toHaveTextContent("artwork_url must be an absolute http or https URL with a host");
+    expect(alert).toHaveTextContent("Artwork URL must be an absolute http or https URL with a host.");
   });
 
   describe("artwork", () => {

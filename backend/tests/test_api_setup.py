@@ -351,7 +351,7 @@ def test_auth_status_setup_needed_is_false_once_a_password_is_set(open_env: Path
 
 KEY = "/api/v1/setup/encryption-key"
 ACK = "/api/v1/setup/encryption-key/acknowledge"
-NO_PASSWORD_DETAIL = "Set the admin password before viewing the encryption key"
+NO_PASSWORD_DETAIL = "Set the admin password before viewing the encryption key."
 
 
 def _key_text(data_dir: Path) -> str:

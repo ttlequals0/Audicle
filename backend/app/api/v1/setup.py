@@ -92,7 +92,7 @@ def _generated_key(request: Request, conn: sqlite3.Connection) -> str:
         raise HTTPException(status_code=404, detail="No generated encryption key")
     if not password_set:
         raise HTTPException(
-            status_code=409, detail="Set the admin password before viewing the encryption key"
+            status_code=409, detail="Set the admin password before viewing the encryption key."
         )
     return passphrase
 

@@ -219,6 +219,7 @@ def test_login_returns_423_after_lockout_threshold(auth_env) -> None:
             client.post("/api/v1/auth/login", json={"password": "wrong"})
         response = client.post("/api/v1/auth/login", json=auth_env)
     assert response.status_code == 423
+    assert "Account locked until " in response.text
 
 
 def test_logout_clears_session(auth_env) -> None:

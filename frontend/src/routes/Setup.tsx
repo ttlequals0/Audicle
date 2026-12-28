@@ -160,7 +160,7 @@ export default function Setup() {
   if (setupQ.isError || !setupQ.data) {
     return (
       <p className="text-danger text-sm" role="alert">
-        Could not load setup progress.
+        Setup progress could not be loaded.
       </p>
     );
   }

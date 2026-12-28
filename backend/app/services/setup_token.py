@@ -242,7 +242,7 @@ def enforce_first_password(
     if decision.access == SETUP_NONE:
         return
     if decision.access == SETUP_UNAVAILABLE or decision.token is None:
-        raise SetupTokenRefused("setup token required")
+        raise SetupTokenRefused("Setup token is missing or incorrect.")
     key = LOCKOUT_PREFIX + identifier
     auth.check_lockout(conn, key)
     if secrets_match(headers.get(TOKEN_HEADER), decision.token):
@@ -250,4 +250,4 @@ def enforce_first_password(
         return
     auth.record_failed_attempt(conn, key, settings)
     logger.warning("Rejected setup token from %s", identifier)
-    raise SetupTokenRefused("setup token required")
+    raise SetupTokenRefused("Setup token is missing or incorrect.")

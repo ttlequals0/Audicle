@@ -29,13 +29,13 @@ export default function EncryptionNotice({
       {plaintext_secrets > 0 && (
         <p>
           {secrets(plaintext_secrets)} {plaintext_secrets === 1 ? "is" : "are"} still plain text.
-          {crypto_ready && " They are encrypted at the next start."}
+          {crypto_ready && ` ${plaintext_secrets === 1 ? "It is" : "They are"} encrypted at the next start.`}
         </p>
       )}
       {unreadable_secrets > 0 && (
         <p>
           {secrets(unreadable_secrets)} cannot be read with the current key. Restore the
-          previous passphrase or key file, or enter them again.
+          previous passphrase or key file, or enter {unreadable_secrets === 1 ? "it" : "them"} again.
           {crypto_ready && (
             <>
               {" "}

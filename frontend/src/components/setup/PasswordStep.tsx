@@ -39,7 +39,7 @@ export default function PasswordStep({
               onChange={(e) => setToken(e.target.value)}
             />
             <p className="text-sm text-mute mt-1">
-              Find the token in the server log at first start, or in the AUDICLE_SETUP_TOKEN environment variable.
+              Find the token in the server log at first start or in the AUDICLE_SETUP_TOKEN environment variable.
             </p>
           </div>
         )}

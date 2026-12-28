@@ -431,7 +431,7 @@ def _clean_artwork_url(value: str) -> str:
 
     if not value:
         return value
-    problem = InvalidFeedValueError("artwork_url must be an absolute http or https URL with a host")
+    problem = InvalidFeedValueError("Artwork URL must be an absolute http or https URL with a host.")
     if any(ch.isspace() for ch in value):
         raise problem
     try:

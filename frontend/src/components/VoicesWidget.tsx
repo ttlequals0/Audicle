@@ -178,7 +178,7 @@ export default function VoicesWidget({ intro }: { intro?: string } = {}) {
     <div className="space-y-3">
       <p className="text-sm text-mute">
         {intro ??
-          "A random filled slot narrates each episode unless you choose a voice on Home. Keep at least one slot loaded. Upload WAV, MP3, M4A, FLAC or OGG."}
+          "A random filled slot narrates each episode unless you choose a voice on Home. Keep at least one slot loaded. Upload WAV, MP3, M4A, FLAC, or OGG."}
       </p>
       {filledCount > 0 && (
         <div>

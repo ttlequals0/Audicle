@@ -2010,7 +2010,7 @@ function ChimeWidget() {
   return (
     <div className="space-y-3">
       <p className="text-sm text-mute">
-        Plays at the end of every episode. Upload WAV, MP3, M4A, FLAC or OGG, trimmed to 15 seconds.
+        Plays at the end of every episode. Upload WAV, MP3, M4A, FLAC, or OGG, trimmed to 15 seconds.
       </p>
       <div className="flex items-center justify-between gap-3 py-1">
         <label className="label mb-0" htmlFor="CHIME_ENABLED">

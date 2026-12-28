@@ -205,7 +205,7 @@ def test_artwork_url_rejects_anything_but_an_absolute_http_url(env: Path, url: s
         fid = _make_feed(client)["id"]
         refused = client.patch(f"{API}/feeds/{fid}", json={"artwork_url": url})
         assert refused.status_code == 400
-        assert refused.json()["error"] == "artwork_url must be an absolute http or https URL with a host"
+        assert refused.json()["error"] == "Artwork URL must be an absolute http or https URL with a host."
         assert client.post(f"{API}/feeds", json={"title": "Third", "artwork_url": url}).status_code == 400
         assert client.get(f"{API}/feeds/{fid}").json()["artwork_url"] != url
 

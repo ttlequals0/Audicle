@@ -43,12 +43,24 @@ describe("EncryptionNotice", () => {
     expect(screen.getByRole("alert")).not.toHaveTextContent(/cannot be stored/);
   });
 
+  it("uses the singular for one plain text secret", () => {
+    render(<EncryptionNotice encryption={state({ plaintext_secrets: 1 })} />);
+    expect(screen.getByRole("alert")).toHaveTextContent("1 stored secret is still plain text. It is encrypted at the next start.");
+  });
+
   it("says a key is still needed for plain text secrets when there is none", () => {
     render(<EncryptionNotice encryption={state({ crypto_ready: false, key_source: "none", plaintext_secrets: 1 })} />);
     expect(screen.getByRole("alert")).toHaveTextContent("1 stored secret is still plain text.");
     expect(screen.getByRole("alert")).not.toHaveTextContent(/encrypted at the next start/);
     expect(screen.getByRole("alert")).toHaveTextContent(/cannot be stored until secret encryption is set up/);
     expect(screen.getAllByText(/AUDICLE_MASTER_PASSPHRASE/)).toHaveLength(1);
+  });
+
+  it("uses the singular for one unreadable secret", () => {
+    render(<EncryptionNotice encryption={state({ unreadable_secrets: 1 })} />);
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "1 stored secret cannot be read with the current key. Restore the previous passphrase or key file, or enter it again."
+    );
   });
 
   it("counts secrets the current key cannot read", () => {

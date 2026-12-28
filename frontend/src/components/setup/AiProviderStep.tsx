@@ -128,7 +128,7 @@ export default function AiProviderStep() {
       </div>
       {unfinished && (
         <p className="text-sm text-mute">
-          {value("LLM_MODEL") ? "Add the API key or base URL to finish this step." : "Choose a model to finish this step."}
+          {value("LLM_MODEL") ? `Add the ${baseField ? "base URL" : "API key"} to finish this step.` : "Choose a model to finish this step."}
         </p>
       )}
     </form>

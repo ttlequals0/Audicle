@@ -191,8 +191,10 @@ def test_proxied_request_without_token_is_refused_and_counts_toward_lockout(open
         for _ in range(3):
             res = _put(client, {"X-Forwarded-For": REMOTE})
             assert res.status_code == 403
+            assert "Setup token is missing or incorrect." in res.text
         locked = _put(client, {"X-Forwarded-For": REMOTE})
         assert locked.status_code == 423
+        assert "Account locked until " in locked.text
         # Even the right token is refused while locked out.
         right = _put(client, {"X-Forwarded-For": REMOTE, "X-Audicle-Setup-Token": _stored_token(open_env)})
         assert right.status_code == 423
