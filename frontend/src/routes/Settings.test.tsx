@@ -657,6 +657,19 @@ describe("SettingsRoute secret encryption", () => {
         expect(await screen.findByText("Key confirmed.")).toBeInTheDocument();
       });
 
+      it("moves focus to Hide encryption key when the keyboard confirms the key", async () => {
+        withKey({});
+        stateAfterAck();
+        await openAdminAccess();
+        const user = userEvent.setup();
+        await user.click(await screen.findByRole("button", { name: "Show encryption key" }));
+        const tick = await screen.findByRole("checkbox", { name: "I saved this key" });
+        tick.focus();
+        await user.keyboard(" ");
+        await screen.findByText("Key confirmed.");
+        expect(screen.getByRole("button", { name: "Hide encryption key" })).toHaveFocus();
+      });
+
       it("shows no tick once the key is confirmed", async () => {
         withKey({ key_acknowledged: true });
         await openAdminAccess();

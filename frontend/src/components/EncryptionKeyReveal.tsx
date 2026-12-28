@@ -23,6 +23,7 @@ export default function EncryptionKeyReveal({
   const sectionVisible = useContext(SectionVisibleContext);
   const fieldRef = useRef<HTMLDivElement>(null);
   const showRef = useRef<HTMLButtonElement>(null);
+  const hideRef = useRef<HTMLButtonElement>(null);
   // Set by the buttons only, so a key cleared by collapse, search or a hidden tab never takes focus.
   const focusNext = useRef<"field" | "show" | null>(null);
   useEffect(() => {
@@ -31,6 +32,10 @@ export default function EncryptionKeyReveal({
     else return;
     focusNext.current = null;
   }, [key]);
+  // The confirmed status replaces the tick that had focus; a hidden key has no Hide button to take it.
+  useEffect(() => {
+    if (ack.isSuccess) hideRef.current?.focus();
+  }, [ack.isSuccess]);
   useEffect(() => {
     if (!sectionVisible) hide();
   }, [sectionVisible, hide]);
@@ -73,6 +78,7 @@ export default function EncryptionKeyReveal({
             />
           )}
           <button
+            ref={hideRef}
             type="button"
             className="btn-ghost"
             onClick={() => {
