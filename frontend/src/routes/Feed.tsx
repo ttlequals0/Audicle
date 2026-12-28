@@ -468,7 +468,7 @@ function EpisodeArtwork({ ep, fallbackUrl }: { ep: Episode; fallbackUrl: string 
   const [stage, setStage] = useState<"episode" | "default" | "fallback">("episode");
   useEffect(() => {
     setStage("episode");
-  }, [ep.id, ep.artwork_url]);
+  }, [ep.id, ep.artwork_url, fallbackUrl]);
   if (stage === "fallback") {
     return (
       <div

@@ -247,4 +247,24 @@ describe("Feed page with one feed", () => {
     expect(document.querySelector("img.artwork")).toBeNull();
     expect(document.querySelector("div.artwork")).not.toBeNull();
   });
+
+  it("retries the feed cover when feeds resolve after the episode cover already failed", async () => {
+    let resolveFeeds!: (v: typeof feedList) => void;
+    const base = apiMock.getMockImplementation()!;
+    apiMock.mockImplementation((path: string, init?: { method?: string }) =>
+      path === "/api/v1/feeds" ? new Promise((r) => (resolveFeeds = r)) : base(path, init),
+    );
+    episodes = [episode("e1", "With cover", ref("f1", "Audicle"), { artwork_path: "/data/media/e1.jpg", artwork_url: "/media/e1-k1.jpg" })];
+    renderFeed();
+    await screen.findByText("With cover");
+    fireEvent.error(document.querySelector("img.artwork")!);
+    expect(document.querySelector("img.artwork")).toBeNull();
+    expect(document.querySelector("div.artwork")).not.toBeNull();
+    resolveFeeds([{ ...feedRowWith("f1", "Audicle", 1, true), artwork_image_url: "/media/feed-art/f1.jpg" }]);
+    await waitFor(() =>
+      expect(document.querySelector("img.artwork")).toHaveAttribute("src", "/media/e1-k1.jpg"),
+    );
+    fireEvent.error(document.querySelector("img.artwork")!);
+    expect(document.querySelector("img.artwork")).toHaveAttribute("src", "/media/feed-art/f1.jpg");
+  });
 });
