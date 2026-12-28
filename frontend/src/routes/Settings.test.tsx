@@ -471,6 +471,62 @@ describe("SettingsRoute secret encryption", () => {
       expect(document.body.textContent).not.toContain(SECRET);
     });
 
+    describe("confirming the key", () => {
+      function stateAfterAck() {
+        let acknowledged = false;
+        const base = apiMock.getMockImplementation()!;
+        apiMock.mockImplementation((path: string, options?: RequestInit) => {
+          if (path === "/api/v1/setup/encryption-key/acknowledge") {
+            acknowledged = true;
+            return Promise.resolve({ key_acknowledged: true });
+          }
+          if (path === "/api/v1/setup/state") {
+            return Promise.resolve({ key_source: "generated", key_acknowledged: acknowledged, is_mac_app: false });
+          }
+          return base(path, options);
+        });
+      }
+
+      it("offers the tick only while the key is shown and not yet confirmed, and ticking removes the reminder", async () => {
+        withKey({});
+        stateAfterAck();
+        await openAdminAccess();
+        const user = userEvent.setup();
+        await screen.findByText(/You have not confirmed that you saved this key/);
+        expect(screen.queryByRole("checkbox", { name: "I saved this key" })).not.toBeInTheDocument();
+        await user.click(await screen.findByRole("button", { name: "Show encryption key" }));
+        await user.click(await screen.findByRole("checkbox", { name: "I saved this key" }));
+        await waitFor(() =>
+          expect(apiMock.mock.calls.filter((c) => c[0] === "/api/v1/setup/encryption-key/acknowledge")).toHaveLength(1)
+        );
+        expect(apiMock.mock.calls.find((c) => c[0] === "/api/v1/setup/encryption-key/acknowledge")![1]).toMatchObject({ method: "POST" });
+        await waitFor(() => expect(screen.queryByText(/You have not confirmed that you saved this key/)).not.toBeInTheDocument());
+        expect(screen.queryByRole("checkbox", { name: "I saved this key" })).not.toBeInTheDocument();
+      });
+
+      it("shows no tick once the key is confirmed", async () => {
+        withKey({ key_acknowledged: true });
+        await openAdminAccess();
+        await userEvent.setup().click(await screen.findByRole("button", { name: "Show encryption key" }));
+        await screen.findByText(SECRET);
+        expect(screen.queryByRole("checkbox", { name: "I saved this key" })).not.toBeInTheDocument();
+      });
+
+      it("shows the error when the confirmation fails", async () => {
+        withKey({});
+        const base = apiMock.getMockImplementation()!;
+        apiMock.mockImplementation((path: string, options?: RequestInit) =>
+          path === "/api/v1/setup/encryption-key/acknowledge" ? Promise.reject(new Error("boom")) : base(path, options)
+        );
+        await openAdminAccess();
+        const user = userEvent.setup();
+        await user.click(await screen.findByRole("button", { name: "Show encryption key" }));
+        await user.click(await screen.findByRole("checkbox", { name: "I saved this key" }));
+        expect(await screen.findByText("Could not save your confirmation. Try again.")).toBeInTheDocument();
+        expect(screen.getByRole("checkbox", { name: "I saved this key" })).not.toBeChecked();
+      });
+    });
+
     it("drops the reminder once the key is acknowledged but still offers the key", async () => {
       withKey({ key_acknowledged: true });
       await openAdminAccess();

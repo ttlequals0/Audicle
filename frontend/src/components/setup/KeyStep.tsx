@@ -1,11 +1,8 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { api } from "../../lib/api";
 import { SECRET_ENCRYPTION_DOCS_URL, SECRET_ENCRYPTION_LOST_KEY_DOCS_URL } from "../../lib/docs";
-import { NO_PASSWORD_KEY_MESSAGE, useEncryptionKey } from "../../lib/encryptionKey";
-import { errorMessage } from "../../lib/feeds";
-import { SETUP_STATE_KEY } from "../../lib/setup";
+import { NO_PASSWORD_KEY_MESSAGE, useAcknowledgeKey, useEncryptionKey } from "../../lib/encryptionKey";
 import EncryptionKeyDisplay from "../EncryptionKeyDisplay";
+import SavedKeyTick from "../SavedKeyTick";
 
 export default function KeyStep({
   passwordSet,
@@ -20,7 +17,6 @@ export default function KeyStep({
   onRetry: () => void;
   onGoToPassword: () => void;
 }) {
-  const qc = useQueryClient();
   const { key, error: loadError, loading, load } = useEncryptionKey();
   const [saved, setSaved] = useState(false);
   // The server refuses the key until a password is set, so do not ask.
@@ -29,13 +25,7 @@ export default function KeyStep({
   }, [passwordSet, load]);
   const keyError = passwordSet ? loadError : NO_PASSWORD_KEY_MESSAGE;
 
-  const ack = useMutation({
-    mutationFn: () => api("/api/v1/setup/encryption-key/acknowledge", { method: "POST" }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: SETUP_STATE_KEY });
-      onNext();
-    },
-  });
+  const ack = useAcknowledgeKey(onNext);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -74,17 +64,7 @@ export default function KeyStep({
         </p>
       )}
       {passwordSet && (
-        <>
-          <label className="flex items-center gap-2 text-sm min-h-[44px]">
-            <input type="checkbox" checked={saved} disabled={!key || ack.isPending} onChange={(e) => setSaved(e.target.checked)} />
-            I saved this key
-          </label>
-          {ack.isError && (
-            <p role="alert" className="text-sm text-danger">
-              {errorMessage(ack.error, "Could not save your confirmation. Try again.")}
-            </p>
-          )}
-        </>
+        <SavedKeyTick checked={saved} disabled={!key || ack.isPending} onChange={setSaved} error={ack.error} />
       )}
       <div className="flex flex-wrap items-center gap-2">
         {passwordSet ? (

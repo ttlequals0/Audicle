@@ -1,9 +1,10 @@
 import { useEffect } from "react";
 import { SECRET_ENCRYPTION_DOCS_URL } from "../lib/docs";
-import { useEncryptionKey } from "../lib/encryptionKey";
+import { useAcknowledgeKey, useEncryptionKey } from "../lib/encryptionKey";
 import { useSetupState } from "../lib/setup";
 import { WARNING_TONE } from "../lib/tones";
 import EncryptionKeyDisplay from "./EncryptionKeyDisplay";
+import SavedKeyTick from "./SavedKeyTick";
 import { useSectionVisible } from "./SectionVisibleContext";
 
 // For a generated key: shows it on request. The key is cleared on Hide, when its section collapses or its
@@ -12,6 +13,7 @@ export default function EncryptionKeyReveal({ passwordSet }: { passwordSet: bool
   // The server refuses the setup state without a session and the key without a password.
   const { data } = useSetupState(passwordSet);
   const { key, error, loading, load, hide } = useEncryptionKey();
+  const ack = useAcknowledgeKey();
   const sectionVisible = useSectionVisible();
   useEffect(() => {
     if (!sectionVisible) hide();
@@ -42,6 +44,14 @@ export default function EncryptionKeyReveal({ passwordSet }: { passwordSet: bool
       {key ? (
         <>
           <EncryptionKeyDisplay keyText={key} />
+          {!data.key_acknowledged && (
+            <SavedKeyTick
+              checked={ack.isPending || ack.isSuccess}
+              disabled={ack.isPending}
+              onChange={(checked) => checked && ack.mutate()}
+              error={ack.error}
+            />
+          )}
           <button type="button" className="btn-ghost" onClick={hide}>
             Hide encryption key
           </button>
