@@ -517,9 +517,7 @@ class Settings(BaseSettings):
     # trigger constants (_ADAPTIVE_WINDOW/_ADAPTIVE_TRIGGER/_ADAPTIVE_FACTOR).
     TTS_ADAPTIVE_MAX_CHARS_ENABLED: bool = True
 
-    # Early stop (pipeline._stage_tts): once TTS_ABORT_MIN_CHUNKS chunks have been
-    # tried and this share of them is still degraded after every regeneration,
-    # the job fails instead of grinding on. 0 turns the guard off.
+    # Early stop in _stage_tts: fail the job when this share of tried chunks stays degraded after all regens (0 = off).
     TTS_ABORT_MIN_CHUNKS: int = 30
     TTS_ABORT_UNRESOLVED_RATIO: float = 0.3
 

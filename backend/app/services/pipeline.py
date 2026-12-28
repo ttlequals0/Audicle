@@ -219,8 +219,7 @@ class JobCancelledError(Exception):
 
 
 class TTSUnresolvedAbortError(Exception):
-    """Raised by the TTS stage when too many chunks stay degraded after every
-    regeneration. The message is shown to the user as the job's error."""
+    pass
 
 
 def _load_job(job_id: str, settings: Settings) -> jobs.Job | None:
@@ -597,6 +596,19 @@ async def _run_stages(
                 conn.close()
             if committed is None:
                 audio.remove_quietly(*staged_paths)
+            _remove_chunk_wavs(settings, job.episode_id)
+
+
+def _remove_chunk_wavs(settings: Settings, episode_id: str) -> None:
+    """Delete the per-chunk WAVs (and pitch sidecars) this episode's TTS stage wrote.
+    _stage_audio removes them on its own path; a failed or stopped TTS stage never gets there."""
+
+    pattern = re.compile(rf"{re.escape(episode_id)}_chunk_\d+\.wav(\.pitchbest)?")
+    try:
+        leftovers = [p for p in media_dir(settings).iterdir() if pattern.fullmatch(p.name)]
+    except OSError:
+        return
+    audio.remove_quietly(*leftovers)
 
 
 async def _run_stage(
@@ -1435,6 +1447,13 @@ def _metrics_log_fields(
     }
 
 
+def _kept_audio_is_degraded(kept: str, reasons: list[str]) -> bool:
+    """True when the take kept after the last regeneration is bad audio. The closest-pitch
+    take and a pitch-drift-only take are usable, so they are not."""
+
+    return kept != "closest_pitch" and reasons != ["pitch_drift"]
+
+
 async def _generate_chunk_quality_checked(
     job: jobs.Job,
     text: str,
@@ -1446,7 +1465,6 @@ async def _generate_chunk_quality_checked(
     base_max_chars: int | None = None,
     source_text: str | None = None,
     metrics_out: dict[str, Any] | None = None,
-    outcome_out: dict[str, bool] | None = None,
 ) -> tuple[tts.GenerateResult, int]:
     """Synthesize one chunk, then (if enabled) check the audio and regenerate it
     when it came back degraded. Returns ``(result, attempts_used)`` so the
@@ -1735,8 +1753,8 @@ async def _generate_chunk_quality_checked(
             kept = "closest_pitch"
         except OSError:
             pass
-    if outcome_out is not None:
-        outcome_out["unresolved"] = True
+    if metrics_out is not None:
+        metrics_out["degraded_kept"] = _kept_audio_is_degraded(kept, last_reasons)
     logger.warning(
         "Chunk still degraded after max regenerations",
         extra={
@@ -1755,10 +1773,7 @@ async def _generate_chunk_quality_checked(
 def _raise_if_mostly_unresolved(
     settings: Settings, attempted: int, unresolved: int, total: int
 ) -> None:
-    """Fail the TTS stage early when the speech model cannot read this text.
-
-    Counts only chunks still degraded after every regeneration. A ratio of 0
-    turns the guard off."""
+    """Fail the TTS stage when the share of chunks kept degraded reaches the ratio (0 = off)."""
 
     ratio = settings.TTS_ABORT_UNRESOLVED_RATIO
     if ratio <= 0 or attempted < settings.TTS_ABORT_MIN_CHUNKS or unresolved < ratio * attempted:
@@ -1859,8 +1874,7 @@ async def _stage_tts(
     for index, text in enumerate(chunks):
         _raise_if_cancelled(job.id, settings)
         chunk_started = time.monotonic()
-        metrics_fields: dict[str, Any] = {}
-        outcome: dict[str, bool] = {}
+        metrics_fields: dict[str, Any] = {"degraded_kept": False}
         result, attempts = await _generate_chunk_quality_checked(
             job,
             text,
@@ -1872,13 +1886,11 @@ async def _stage_tts(
             base_max_chars,
             source_text=source_chunks[index] if source_chunks else None,
             metrics_out=metrics_fields,
-            outcome_out=outcome,
         )
         synth_ms = int((time.monotonic() - chunk_started) * 1000)
         results.append(result)
         _set_progress(job.id, index + 1, total, settings)
-        unresolved_count += outcome.get("unresolved", False)
-        _raise_if_mostly_unresolved(settings, index + 1, unresolved_count, total)
+        unresolved_count += metrics_fields["degraded_kept"]
         if (
             adaptive_enabled
             and base_max_chars is None
@@ -1919,6 +1931,9 @@ async def _stage_tts(
                 **metrics_fields,
             },
         )
+        # A cancel that landed during this chunk wins over the early stop.
+        _raise_if_cancelled(job.id, settings)
+        _raise_if_mostly_unresolved(settings, index + 1, unresolved_count, total)
     logger.info(
         "TTS complete",
         extra={
