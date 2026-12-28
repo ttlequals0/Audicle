@@ -14,11 +14,11 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict
 
-from app.api.deps import SESSION_KEY_USER, get_conn
+from app.api.deps import check_session_and_csrf, get_conn
 from app.api.v1.auth import _LOGIN_LIMITER
 from app.config import Settings, get_settings
 from app.culvert import control
-from app.services import auth, csrf, runtime_settings, secrets_crypto, setup, setup_token
+from app.services import auth, runtime_settings, secrets_crypto, setup, setup_token
 
 router = APIRouter(prefix="/setup", tags=["setup"])
 
@@ -82,28 +82,18 @@ def _state(request: Request, conn: sqlite3.Connection, base: Settings) -> SetupS
 
 
 def _generated_key(request: Request, conn: sqlite3.Connection) -> str:
-    """The generated key for a verified admin session.
-
-    Checked here and not inherited from ``require_admin``: that dependency lets a
-    caller through in open mode, and a password set since then must not expose the key.
-    404 when the key does not come from the generated file, 409 while no password
-    exists, 401 without a current session, 403 on a write without a valid CSRF token.
-    """
+    """The generated key for a verified admin session; checked again because a password may have been set since ``require_admin`` ran."""
 
     passphrase, source = secrets_crypto.master_passphrase()
     password_set = auth.is_password_set(conn)
-    if password_set and not auth.session_is_current(conn, request.session.get(SESSION_KEY_USER)):
-        raise HTTPException(status_code=401, detail="login required")
+    if password_set:
+        check_session_and_csrf(request, conn)
     if passphrase is None or source != secrets_crypto.SOURCE_GENERATED:
         raise HTTPException(status_code=404, detail="No generated encryption key")
     if not password_set:
         raise HTTPException(
             status_code=409, detail="Set the admin password before viewing the encryption key"
         )
-    if request.method not in {"GET", "HEAD", "OPTIONS"} and not csrf.verify_token(
-        request.headers.get(csrf.CSRF_HEADER_NAME), request.cookies.get(csrf.CSRF_COOKIE_NAME)
-    ):
-        raise HTTPException(status_code=403, detail="csrf token mismatch")
     return passphrase
 
 

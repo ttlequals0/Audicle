@@ -31,6 +31,7 @@ from app.services import (
     feeds,
     runtime_settings,
     secrets_crypto,
+    setup,
     sidecar_auth,
     sidecar_settings,
     slug,
@@ -54,6 +55,7 @@ class EncryptionStatus(BaseModel):
     key_source: Literal["env", "generated", "none"]
     plaintext_secrets: int  # stored secrets not yet encrypted
     unreadable_secrets: int  # encrypted secrets the current key cannot open
+    key_acknowledged: bool  # the operator confirmed saving the generated key
 
 
 class SettingsResponse(BaseModel):
@@ -310,7 +312,8 @@ def _effective_feed_key(conn: sqlite3.Connection, settings: Settings) -> str | N
 
 
 async def _encryption_status(conn: sqlite3.Connection) -> dict:
-    return await secrets_crypto.run_when_cold(secrets_crypto.encryption_status, conn)
+    status = await secrets_crypto.run_when_cold(secrets_crypto.encryption_status, conn)
+    return {**status, "key_acknowledged": setup.key_acknowledged(conn)}
 
 
 def _masked_response(

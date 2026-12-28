@@ -431,23 +431,13 @@ def test_key_never_reaches_the_logs_or_the_state(open_env: Path, caplog: pytest.
     assert all(key not in str(r.__dict__) for r in caplog.records)
 
 
-def test_key_requests_are_rate_limited(open_env: Path) -> None:
-    _LOGIN_LIMITER.reset()
-    with _client() as client:
-        _with_password(open_env)
-        _login(client)
-        codes = [client.get(KEY).status_code for _ in range(31)]
-    _LOGIN_LIMITER.reset()
-    assert codes[:30] == [200] * 30
-    assert codes[30] == 429
-
-
-def test_acknowledge_requests_are_rate_limited(open_env: Path) -> None:
+@pytest.mark.parametrize("method, path", [("get", KEY), ("post", ACK)])
+def test_key_routes_are_rate_limited(open_env: Path, method: str, path: str) -> None:
     _LOGIN_LIMITER.reset()
     with _client() as client:
         _with_password(open_env)
         headers = _login(client)
-        codes = [client.post(ACK, headers=headers).status_code for _ in range(31)]
+        codes = [getattr(client, method)(path, headers=headers).status_code for _ in range(31)]
     _LOGIN_LIMITER.reset()
     assert codes[:30] == [200] * 30
     assert codes[30] == 429

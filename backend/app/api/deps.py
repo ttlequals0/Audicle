@@ -86,15 +86,9 @@ def limiter_key(request: Request, settings: Settings) -> str:
     return ip
 
 
-def require_admin(
-    request: Request,
-    conn: Annotated[sqlite3.Connection, Depends(get_conn)],
-) -> None:
-    """Allow the request only in convenience mode (no password set) or when the
-    session cookie + CSRF header are both valid."""
+def check_session_and_csrf(request: Request, conn: sqlite3.Connection) -> None:
+    """401 without a current session, and 403 on a write without a valid CSRF token."""
 
-    if not auth.is_password_set(conn):
-        return
     if not auth.session_is_current(conn, request.session.get(SESSION_KEY_USER)):
         raise HTTPException(status_code=401, detail="login required")
     # Safe methods don't need the CSRF header (it's a write-side defense).
@@ -105,6 +99,17 @@ def require_admin(
         request.cookies.get(csrf.CSRF_COOKIE_NAME),
     ):
         raise HTTPException(status_code=403, detail="csrf token mismatch")
+
+
+def require_admin(
+    request: Request,
+    conn: Annotated[sqlite3.Connection, Depends(get_conn)],
+) -> None:
+    """Allow the request only in convenience mode (no password set) or when the
+    session cookie + CSRF header are both valid."""
+
+    if auth.is_password_set(conn):
+        check_session_and_csrf(request, conn)
 
 
 def get_effective_settings(

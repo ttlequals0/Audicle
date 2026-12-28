@@ -3424,12 +3424,16 @@ components:
         unreadable_secrets:
           type: integer
           title: Unreadable Secrets
+        key_acknowledged:
+          type: boolean
+          title: Key Acknowledged
       type: object
       required:
       - crypto_ready
       - key_source
       - plaintext_secrets
       - unreadable_secrets
+      - key_acknowledged
       title: EncryptionStatus
     EpisodeListItem:
       properties:
