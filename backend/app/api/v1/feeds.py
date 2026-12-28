@@ -129,9 +129,15 @@ def _remote_address(base: Settings, settings: Settings) -> RemoteAddress | None:
 
 
 def _feed_out(
-    base: Settings, default: feeds.Feed, row: feeds.Feed, episode_count: int, address: RemoteAddress | None
+    base: Settings,
+    default: feeds.Feed,
+    row: feeds.Feed,
+    episode_count: int,
+    address: RemoteAddress | None,
+    media_key: str | None,
 ) -> FeedOut:
-    """``base`` is the settings overlay and ``default`` the default feed, both read once per request."""
+    """``base`` is the settings overlay and ``default`` the default feed, both read once per request.
+    ``media_key`` goes into the artwork link only (see ``feeds.ui_keys_by_id``)."""
 
     resolved = feeds.effective(row, default)
     current = feeds.as_settings(base, row, default)
@@ -151,9 +157,9 @@ def _feed_out(
         artwork_uploaded=bool(row.artwork_version),
         artwork_source=image.source,  # type: ignore[arg-type]
         artwork_image_url=(
-            feeds.artwork_path(row.id, image, key or None)
+            feeds.artwork_path(row.id, image, media_key)
             if image.owner is not None
-            else image.url or feed.media_url("", "default", "jpg", key=key or None)
+            else image.url or feed.media_url("", "default", "jpg", key=media_key)
         ),
         explicit=bool(resolved.explicit),
         auth_enabled=bool(resolved.auth_enabled),
@@ -179,7 +185,8 @@ def _one_feed_out(
     conn: sqlite3.Connection, settings: Settings, row: feeds.Feed, episode_count: int
 ) -> FeedOut:
     base, default = _overlay_and_default(conn, settings)
-    return _feed_out(base, default, row, episode_count, _remote_address(base, settings))
+    media_key = feeds.ui_keys_by_id(conn).get(row.id)
+    return _feed_out(base, default, row, episode_count, _remote_address(base, settings), media_key)
 
 
 def _guard_feed_errors(exc: feeds.SlugConflictError | feeds.InvalidFeedValueError) -> HTTPException:
@@ -195,8 +202,9 @@ async def list_feeds(
     counts = episodes.published_counts_by_feed(conn)
     base, default = _overlay_and_default(conn, settings)
     address = _remote_address(base, settings)
+    media_keys = feeds.ui_keys_by_id(conn)
     return [
-        _feed_out(base, default, row, counts.get(row.id, 0), address)
+        _feed_out(base, default, row, counts.get(row.id, 0), address, media_keys.get(row.id))
         for row in feeds.list_feeds(conn)
     ]
 

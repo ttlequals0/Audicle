@@ -330,12 +330,10 @@ def test_admin_session_is_exempt_from_the_key(env: Path) -> None:
             headers=headers,
         )
         assert up.status_code == 200
-        keyed = up.json()["artwork_image_url"]
-        url = re.sub(r"-[0-9a-f]{64}\.jpg$", ".jpg", keyed)
-        assert url != keyed
+        url = up.json()["artwork_image_url"]
+        assert not re.search(r"-[0-9a-f]{64}\.jpg$", url)
         assert admin.get(url).status_code == 200
         assert public.get(url).status_code == 401
-        assert public.get(keyed).status_code == 200
 
 
 def test_revision_bumps_for_the_feed_and_for_inheritors_when_default_changes(env: Path) -> None:

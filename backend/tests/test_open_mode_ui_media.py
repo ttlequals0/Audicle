@@ -4,15 +4,19 @@ to a keyless caller."""
 
 from __future__ import annotations
 
+import io
+import logging
 from pathlib import Path
 from urllib.parse import urlsplit
 
+import pytest
 from app.config import get_settings
 from app.core import database
-from app.core.paths import media_dir
+from app.core.paths import default_artwork_path, media_dir
 from app.main import create_app
 from app.services import auth, episodes, feeds
 from fastapi.testclient import TestClient
+from PIL import Image
 
 API = "/api/v1"
 _EPISODE_URLS = ("audio_url", "artwork_url", "transcript_url", "chapters_url", "text_url")
@@ -31,7 +35,7 @@ def _seed(env: Path, *, password: bool = False) -> tuple[feeds.Feed, feeds.Feed]
         feeds.update(conn, default.id, {"auth_enabled": True})
         feeds.regenerate_key(conn, default.id)
         second = feeds.create(conn, get_settings(), title="Second Show", auth_enabled=True)
-        for episode_id, feed in (("epone", default), ("eptwo", second)):
+        for episode_id, feed in (("0000000000a1", default), ("0000000000a2", second)):
             (media / f"{episode_id}.mp3").write_bytes(b"ID3fake")
             (media / f"{episode_id}.jpg").write_bytes(b"\xff\xd8\xff")
             episodes.upsert(
@@ -52,17 +56,17 @@ def _seed(env: Path, *, password: bool = False) -> tuple[feeds.Feed, feeds.Feed]
         # An episode with no artwork of its own links the shared default cover.
         episodes.upsert(
             conn,
-            id="epnoart",
+            id="0000000000a3",
             job_id=None,
-            original_url="https://example.test/epnoart",
-            title="epnoart",
+            original_url="https://example.test/0000000000a3",
+            title="0000000000a3",
             author="A",
-            audio_path=str(media / "epone.mp3"),
+            audio_path=str(media / "0000000000a1.mp3"),
             artwork_path=None,
             transcript_vtt="WEBVTT\n",
             duration_secs=10,
         )
-        conn.execute("UPDATE episodes SET feed_id = ? WHERE id = 'epnoart'", (second.id,))
+        conn.execute("UPDATE episodes SET feed_id = ? WHERE id = '0000000000a3'", (second.id,))
         if password:
             auth.set_password(conn, _PASSWORD)
         conn.commit()
@@ -122,11 +126,11 @@ def test_open_mode_one_feeds_key_does_not_open_another(env: Path) -> None:
     default, second = _seed(env)
     with _client(env) as client:
         listing = {ep["id"]: ep for ep in client.get(f"{API}/episodes").json()}
-        url = listing["epone"]["audio_url"]
+        url = listing["0000000000a1"]["audio_url"]
         assert default.auth_key in url
         wrong = url.replace(default.auth_key, second.auth_key)
         assert client.get(wrong).status_code == 401
-        assert second.auth_key in listing["eptwo"]["audio_url"]
+        assert second.auth_key in listing["0000000000a2"]["audio_url"]
         assert client.get(f"/rss/{default.slug}.xml").status_code == 401
 
 
@@ -134,7 +138,7 @@ def test_open_mode_default_cover_is_keyed_for_the_episode_feed(env: Path) -> Non
     _, second = _seed(env)
     with _client(env) as client:
         listing = {ep["id"]: ep for ep in client.get(f"{API}/episodes").json()}
-        url = listing["epnoart"]["artwork_url"]
+        url = listing["0000000000a3"]["artwork_url"]
         assert url == f"/media/default-{second.auth_key}.jpg"
         assert client.get("/media/default.jpg").status_code == 401
 
@@ -156,13 +160,46 @@ def test_keys_off_urls_stay_keyless(env: Path) -> None:
             assert client.get(url).status_code == 200, label
 
 
-def test_session_urls_load_as_returned(env: Path) -> None:
-    _seed(env, password=True)
+def test_session_urls_are_keyless_and_load_through_the_session(env: Path) -> None:
+    default, second = _seed(env, password=True)
+    keys = (default.auth_key, second.auth_key)
     with _client(env, login=True) as client:
-        for label, url in _ui_urls(client).items():
-            if url.startswith("http"):
+        urls = _ui_urls(client)
+        assert any(label.endswith(".artwork_url") for label in urls)
+        for label, url in urls.items():
+            if url.startswith("http") or label.endswith("feed_url"):
                 continue
+            assert not any(k in url for k in keys), label
+            assert "key=" not in url, label
             assert client.get(url).status_code == 200, label
+        cover = {ep["id"]: ep for ep in client.get(f"{API}/episodes").json()}["0000000000a3"]
+        assert cover["artwork_url"] == "/media/default.jpg"
+        public = TestClient(create_app())
+        assert public.get(cover["artwork_url"]).status_code == 401
+
+
+def test_feed_upload_artwork_is_keyed_in_open_mode_and_keyless_in_a_session(env: Path) -> None:
+    default, _ = _seed(env)
+    image = io.BytesIO()
+    Image.new("RGB", (700, 700), (10, 20, 30)).save(image, format="PNG")
+    with _client(env) as client:
+        up = client.post(
+            f"{API}/feeds/{default.id}/artwork", files={"file": ("a.png", image.getvalue(), "image/png")}
+        )
+        assert up.status_code == 200, up.text
+        url = up.json()["artwork_image_url"]
+        assert url.endswith(f"-{default.auth_key}.jpg")
+        assert client.get(url).status_code == 200
+        assert client.get(url.replace(f"-{default.auth_key}", "")).status_code == 401
+    conn = database.connect(database.db_path(env))
+    try:
+        auth.set_password(conn, _PASSWORD)
+    finally:
+        conn.close()
+    with _client(env, login=True) as client:
+        bare = client.get(f"{API}/feeds/{default.id}").json()["artwork_image_url"]
+        assert default.auth_key not in bare
+        assert client.get(bare).status_code == 200
 
 
 def test_logged_out_with_password_gets_no_urls_and_no_media(env: Path) -> None:
@@ -170,5 +207,42 @@ def test_logged_out_with_password_gets_no_urls_and_no_media(env: Path) -> None:
     with _client(env) as client:
         assert client.get(f"{API}/episodes").status_code == 401
         assert client.get(f"{API}/feeds").status_code == 401
-        assert client.get("/media/epone.mp3").status_code == 401
-        assert client.get(f"/media/epone.mp3?key={default.auth_key}").status_code == 200
+        assert client.get("/media/0000000000a1.mp3").status_code == 401
+        assert client.get(f"/media/0000000000a1.mp3?key={default.auth_key}").status_code == 200
+
+
+def _logged_text(caplog: pytest.LogCaptureFixture) -> str:
+    return "\n".join(f"{r.getMessage()} {sorted(r.__dict__.items())}" for r in caplog.records)
+
+
+def test_feed_keys_stay_out_of_the_logs_in_every_url_form(
+    env: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    default, second = _seed(env)
+    image = io.BytesIO()
+    Image.new("RGB", (700, 700), (10, 20, 30)).save(image, format="PNG")
+    wrong = "d" * 64
+    default_artwork_path(get_settings()).write_bytes(b"\xff\xd8\xff")
+    # No `with`: the lifespan reconfigures logging and drops caplog's handler.
+    client = TestClient(create_app())
+    with caplog.at_level(logging.DEBUG):
+        assert client.post(
+            f"{API}/feeds/{default.id}/artwork", files={"file": ("a.png", image.getvalue(), "image/png")}
+        ).status_code == 200
+        urls = _ui_urls(client)
+        art = urls[f"{default.slug}.artwork_image_url"]
+        assert "/media/feed-art/" in art
+        forms = {
+            "query": urls["0000000000a1.audio_url"],
+            "episode cover": urls["0000000000a1.artwork_url"],
+            "default cover": urls["0000000000a3.artwork_url"],
+            "feed art": art,
+        }
+        for name, url in forms.items():
+            key = next(k for k in (default.auth_key, second.auth_key) if k in url)
+            assert client.get(url).status_code == 200, name
+            assert client.get(url.replace(key, wrong)).status_code == 401, name
+    text = _logged_text(caplog)
+    for secret in (default.auth_key, second.auth_key, wrong):
+        assert secret not in text
+    assert "[REDACTED]" in text

@@ -22,6 +22,7 @@ from urllib.parse import urlsplit
 from app.config import RUNTIME_SETTING_BOUNDS, Settings, get_settings
 from app.core.paths import feed_artwork_path
 from app.services import (
+    auth,
     books,
     feed_auth,
     feed_revision,
@@ -290,11 +291,14 @@ def effective_auth(feed: Feed, default: Feed) -> tuple[bool, str | None]:
     return bool(resolved.auth_enabled), (resolved.auth_key or None)
 
 
-def keys_by_id(conn: sqlite3.Connection) -> dict[str, str | None]:
-    """Each feed's enforced key, or ``None`` while its auth is off.
+def ui_keys_by_id(conn: sqlite3.Connection) -> dict[str, str | None]:
+    """The key to put in each feed's media URLs handed to the web app.
 
-    For URLs handed to the admin UI, which only an admin or an open-mode caller reaches."""
+    Only in open mode: a logged-in session passes the key check without one, so with a
+    password set the URLs stay keyless and keys stay out of history and proxy logs."""
 
+    if auth.is_password_set(conn):
+        return {}
     default = get_default(conn)
     keys: dict[str, str | None] = {}
     for feed in list_feeds(conn):

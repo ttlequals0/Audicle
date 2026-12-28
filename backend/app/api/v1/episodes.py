@@ -70,8 +70,8 @@ class EpisodeListItem(BaseModel):
     episode_number: int | None = None
     book_id: str | None = None
     feed: FeedRef | None = None
-    # Links the UI loads as returned. They carry the episode's feed key when that
-    # feed has keys on, so they open in open mode, where no login exempts the page.
+    # Links the UI loads as returned. In open mode they include the episode's feed key
+    # when that feed has keys on, because no login exempts the page there.
     audio_url: str
     artwork_url: str
     transcript_url: str
@@ -112,7 +112,7 @@ async def list_episodes(
         conn, limit=per_page, offset=(page - 1) * per_page, q=q, feed_id=feed_id
     )
     feed_refs = refs_by_id(conn)
-    feed_keys = feeds.keys_by_id(conn)
+    feed_keys = feeds.ui_keys_by_id(conn)
     page_ids = [ep.id for ep in page_rows]
     with_text = episodes_service.ids_with_cleaned_text(conn, page_ids)
     book_ids = episodes_service.book_ids_for(conn, page_ids)
