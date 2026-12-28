@@ -82,8 +82,40 @@ final class SettingsTests: XCTestCase {
 
     func testEndpoints() {
         let e = Endpoints(port: 8123)
-        XCTAssertEqual(e.localBase, "http://localhost:8123")
+        XCTAssertEqual(e.localBase, "http://127.0.0.1:8123")
         XCTAssertEqual(e.healthURL.absoluteString, "http://127.0.0.1:8123/health/live")
-        XCTAssertEqual(e.uiURL.absoluteString, "http://localhost:8123/")
+        XCTAssertEqual(e.uiURL.absoluteString, "http://127.0.0.1:8123/")
+        XCTAssertEqual(e.origin, "http://127.0.0.1:8123")
+        XCTAssertEqual(e.apiBase, e.origin)
+        XCTAssertFalse(e.origin.contains("localhost"))
+    }
+
+    func testOwnOriginIsExactlyLoopbackIPv4OnThePort() {
+        let e = Endpoints(port: 8123)
+        func own(_ text: String) -> Bool { e.isOwnOrigin(URL(string: text)!) }
+        XCTAssertTrue(own("http://127.0.0.1:8123/settings?x=1"))
+        XCTAssertFalse(own("http://localhost:8123/"))
+        XCTAssertFalse(own("http://[::1]:8123/"))
+        XCTAssertFalse(own("http://127.0.0.1:8124/"))
+        XCTAssertFalse(own("http://127.0.0.1/"))
+        XCTAssertFalse(own("https://127.0.0.1:8123/"))
+        XCTAssertFalse(own("http://127.0.0.1.evil.example:8123/"))
+        XCTAssertFalse(own("http://user@127.0.0.1:8123/"))
+        XCTAssertFalse(own("http://mac.local:8123/"))
+    }
+
+    func testNavigationRoutes() {
+        let e = Endpoints(port: 8123)
+        func route(_ text: String) -> NavigationRoute { NavigationRoute.classify(URL(string: text)!, endpoints: e) }
+        XCTAssertEqual(route("http://127.0.0.1:8123/feeds"), .inApp)
+        XCTAssertEqual(route("http://localhost:8123/feeds"), .external)
+        XCTAssertEqual(route("http://[::1]:8123/"), .external)
+        XCTAssertEqual(route("http://mac.local:8123/"), .external)
+        XCTAssertEqual(route("https://example.com/"), .external)
+        XCTAssertEqual(route("mailto:a@example.com"), .external)
+        XCTAssertEqual(route("about:blank"), .inApp)
+        XCTAssertEqual(route("blob:http://127.0.0.1:8123/abc"), .inApp)
+        XCTAssertEqual(route("file:///etc/passwd"), .blocked)
+        XCTAssertEqual(route("javascript:alert(1)"), .blocked)
     }
 }

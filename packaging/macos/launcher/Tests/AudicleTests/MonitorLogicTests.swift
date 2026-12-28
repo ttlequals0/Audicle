@@ -67,7 +67,7 @@ final class MonitorLogicTests: XCTestCase {
     }
 
     func testPairingRejectsMissingOrNonWebAddresses() {
-        let local = Data(#"[{"is_default": true, "feed_url": "http://localhost:8000/rss/a.xml"}]"#.utf8)
+        let local = Data(#"[{"is_default": true, "feed_url": "http://127.0.0.1:8000/rss/a.xml"}]"#.utf8)
         XCTAssertNil(PairingAPI.feedAddress(from: local, allowNetwork: false))
         let odd = Data(#"[{"is_default": true, "feed_url": "javascript:alert(1)"}]"#.utf8)
         XCTAssertNil(PairingAPI.feedAddress(from: odd, allowNetwork: true))

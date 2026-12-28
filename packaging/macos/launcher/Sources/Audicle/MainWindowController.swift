@@ -9,7 +9,6 @@ final class MainWindowController: NSObject, WKNavigationDelegate, WKUIDelegate, 
     private let launcherSecret: String
     private let isFirstRun: () async -> Bool
     private var needsLoad = true
-    private var allowedHosts: Set<String> = ["localhost", "127.0.0.1"]
     private(set) var hasLoadedOnce = false
     private var downloadTargets: [ObjectIdentifier: URL] = [:]
     private var popupWindow: NSWindow?
@@ -69,10 +68,6 @@ final class MainWindowController: NSObject, WKNavigationDelegate, WKUIDelegate, 
 
     private func load() {
         needsLoad = false
-        allowedHosts = ["localhost", "127.0.0.1"]
-        if let network = URL(string: LaunchEnvironment.networkAddress(port: endpoints().port))?.host?.lowercased() {
-            allowedHosts.insert(network)
-        }
         Task { [self] in
             await syncLauncherScript()
             webView.load(URLRequest(url: endpoints().uiURL))
@@ -84,31 +79,21 @@ final class MainWindowController: NSObject, WKNavigationDelegate, WKUIDelegate, 
         let controller = webView.configuration.userContentController
         controller.removeAllUserScripts()
         guard await isFirstRun() else { return }
-        let source = LauncherScript.make(origin: "http://localhost:\(endpoints().port)", secret: launcherSecret)
+        let source = LauncherScript.make(origin: endpoints().origin, secret: launcherSecret)
         controller.addUserScript(WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true))
     }
 
     // Cookie header for the local server's session, so the launcher can read the admin API the window is signed in to.
     func sessionCookieHeader() async -> String? {
         let cookies = await webView.configuration.websiteDataStore.httpCookieStore.allCookies()
-        let session = cookies.first { $0.name == "audicle_session" && ($0.domain == "localhost" || $0.domain == ".localhost") }
+        let session = cookies.first { $0.name == "audicle_session" && ($0.domain == Endpoints.loopbackHost) }
         return session.map { "\($0.name)=\($0.value)" }
     }
 
     // MARK: navigation policy
 
-    private enum Route { case inApp, external, blocked }
-
-    private func route(for url: URL) -> Route {
-        let scheme = url.scheme?.lowercased() ?? ""
-        if scheme == "about" || scheme == "blob" { return .inApp }
-        if scheme == "mailto" { return .external }
-        guard scheme == "http" || scheme == "https" else { return .blocked }
-        let port = url.port ?? (scheme == "https" ? 443 : 80)
-        if let host = url.host?.lowercased(), allowedHosts.contains(host), port == endpoints().port {
-            return .inApp
-        }
-        return .external
+    private func route(for url: URL) -> NavigationRoute {
+        NavigationRoute.classify(url, endpoints: endpoints())
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction) async -> WKNavigationActionPolicy {

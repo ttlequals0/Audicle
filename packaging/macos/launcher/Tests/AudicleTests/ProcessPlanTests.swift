@@ -5,7 +5,7 @@ final class ProcessPlanTests: XCTestCase {
     private let layout = BundleLayout(resources: URL(fileURLWithPath: "/App/Contents/Resources"))
     private let paths = AppPaths(root: URL(fileURLWithPath: "/Users/test/Library/Application Support/Audicle"))
     private let secrets = LaunchSecrets(launcher: "LAUNCHER-SECRET-VALUE", tts: "TTS-SECRET-VALUE")
-    private let config = LaunchConfig(webPort: 8000, ttsPort: 51234, allowNetwork: false, baseURL: "http://localhost:8000")
+    private let config = LaunchConfig(webPort: 8000, ttsPort: 51234, allowNetwork: false, baseURL: "http://127.0.0.1:8000")
 
     private func plan() -> [ProcessSpec] {
         ProcessPlan.make(layout: layout, paths: paths, config: config, secrets: secrets,

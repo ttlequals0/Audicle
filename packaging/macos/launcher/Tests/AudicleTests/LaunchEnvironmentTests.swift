@@ -10,7 +10,7 @@ final class LaunchEnvironmentTests: XCTestCase {
 
     private func config(allowNetwork: Bool = false) -> LaunchConfig {
         LaunchConfig(webPort: 8000, ttsPort: 51234, allowNetwork: allowNetwork,
-                     baseURL: allowNetwork ? "http://mac.local:8000" : "http://localhost:8000")
+                     baseURL: allowNetwork ? "http://mac.local:8000" : "http://127.0.0.1:8000")
     }
 
     private func base(defaults: [String: String] = [:]) -> [String: String] {
@@ -65,7 +65,7 @@ final class LaunchEnvironmentTests: XCTestCase {
         XCTAssertEqual(env["TTS_SERVICE_SECRET"], "tts-secret-value")
         XCTAssertEqual(env["AUDICLE_MAC_APP"], "true")
         XCTAssertEqual(env["AUDICLE_APP_LAUNCHER_SECRET"], "launcher-secret-value")
-        XCTAssertEqual(env["BASE_URL"], "http://localhost:8000")
+        XCTAssertEqual(env["BASE_URL"], "http://127.0.0.1:8000")
         XCTAssertEqual(env["APP_BIND_HOST"], "127.0.0.1")
         XCTAssertEqual(env["PYTORCH_ENABLE_MPS_FALLBACK"], "1")
         XCTAssertNil(env["RENDER_URL"])
@@ -92,7 +92,7 @@ final class LaunchEnvironmentTests: XCTestCase {
 
     func testBaseURLChoice() {
         XCTAssertEqual(LaunchEnvironment.baseURL(allowNetwork: false, port: 8123, networkAddress: { "http://x:1" }),
-                       "http://localhost:8123")
+                       "http://127.0.0.1:8123")
         XCTAssertEqual(LaunchEnvironment.baseURL(allowNetwork: true, port: 8123, networkAddress: { "http://x:1" }),
                        "http://x:1")
     }

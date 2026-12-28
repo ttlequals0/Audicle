@@ -87,11 +87,33 @@ struct BundleLayout: Equatable {
 }
 
 // What the UI and the local API calls need to know about the running server.
+// One literal loopback address everywhere: "localhost" can resolve to ::1, where another local process could listen.
 struct Endpoints {
+    static let loopbackHost = "127.0.0.1"
+
     let port: Int
 
-    var localBase: String { "http://localhost:\(port)" }
-    var uiURL: URL { URL(string: "\(localBase)/")! }
-    var apiBase: String { "http://127.0.0.1:\(port)" }
-    var healthURL: URL { URL(string: "\(apiBase)/health/live")! }
+    var origin: String { "http://\(Self.loopbackHost):\(port)" }
+    var localBase: String { origin }
+    var uiURL: URL { URL(string: "\(origin)/")! }
+    var apiBase: String { origin }
+    var healthURL: URL { URL(string: "\(origin)/health/live")! }
+
+    // True only for the exact origin the launcher's own web process serves.
+    func isOwnOrigin(_ url: URL) -> Bool {
+        url.scheme?.lowercased() == "http" && url.host?.lowercased() == Self.loopbackHost
+            && (url.port ?? 80) == port && url.user == nil && url.password == nil
+    }
+}
+
+enum NavigationRoute: Equatable {
+    case inApp, external, blocked
+
+    static func classify(_ url: URL, endpoints: Endpoints) -> NavigationRoute {
+        let scheme = url.scheme?.lowercased() ?? ""
+        if scheme == "about" || scheme == "blob" { return .inApp }
+        if scheme == "mailto" { return .external }
+        guard scheme == "http" || scheme == "https" else { return .blocked }
+        return endpoints.isOwnOrigin(url) ? .inApp : .external
+    }
 }
