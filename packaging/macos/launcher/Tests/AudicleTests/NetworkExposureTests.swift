@@ -44,6 +44,18 @@ final class NetworkExposureTests: XCTestCase {
         XCTAssertEqual(action(true, .set, exposed: true), .none)
     }
 
+    func testAClosedGateCountsAsUnknown() {
+        XCTAssertEqual(NetworkExposure.observed(serving: false, response: .set), .unknown)
+        XCTAssertEqual(NetworkExposure.observed(serving: true, response: .set), .set)
+        XCTAssertEqual(NetworkExposure.observed(serving: true, response: .unset), .unset)
+    }
+
+    func testTheSettingOffEndsExposureWhateverTheGateOrPasswordSays() {
+        for password in [PasswordState.unknown, .set, .unset] {
+            XCTAssertEqual(action(false, password, exposed: true, unknown: 1), .returnToLoopback(.settingOff))
+        }
+    }
+
     func testPollIntervals() {
         XCTAssertEqual(NetworkExposure.nextInterval(exposed: true, action: .retrySoon), 1)
         XCTAssertEqual(NetworkExposure.nextInterval(exposed: true, action: .none), 5)

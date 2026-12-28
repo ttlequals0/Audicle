@@ -80,6 +80,17 @@ final class MainWindowController: NSObject, WKNavigationDelegate, WKUIDelegate, 
         NSApp.activate()
     }
 
+    // Shows an alert as a sheet, so the main queue keeps running while it is open.
+    func presentSheet(_ alert: NSAlert) async -> NSApplication.ModalResponse {
+        NSApp.activate()
+        window.makeKeyAndOrderFront(nil)
+        return await alert.beginSheetModal(for: window)
+    }
+
+    func dismissSheet() {
+        if let sheet = window.attachedSheet { window.endSheet(sheet, returnCode: .abort) }
+    }
+
     func reload() {
         guard isServing() else {
             revokeFirstRunAccess()

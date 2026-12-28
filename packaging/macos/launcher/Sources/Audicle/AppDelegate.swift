@@ -47,6 +47,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var evaluatingExposure = false
     private var exposureReevaluate = false
     private var exposureUnknownCount = 0
+    private var pendingLoopbackNotice: NetworkExposure.Reason?
 
     // The one gate for every action that sends credentials to the local server.
     private var isServing: Bool { server.isServing(currentPort: settings.port) }
@@ -94,7 +95,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         confirmingQuit = true
         Task { [self] in
             let count = await runningJobs()
-            let proceed = forceQuit || count == 0 || confirmQuit(jobs: count) || forceQuit
+            var proceed = forceQuit || count == 0
+            if !proceed { proceed = await confirmQuit(jobs: count) || forceQuit }
             confirmingQuit = false
             if !proceed {
                 NSApp.reply(toApplicationShouldTerminate: false)
@@ -313,10 +315,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func evaluateExposure() {
         guard !terminating else { return }
-        guard isServing else {
-            scheduleExposureCheck(after: NetworkExposure.nextInterval(exposed: server.isExposed, action: .none))
-            return
-        }
         guard !evaluatingExposure else {
             exposureReevaluate = true
             return
@@ -335,8 +333,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func exposureAction() async -> NetworkExposure.Action {
-        let password = await passwordState()
-        guard isServing else { return .none }
+        // A closed gate counts as unknown, and the setting being off ends exposure before any answer matters.
+        let serving = isServing
+        let password = NetworkExposure.observed(serving: serving, response: serving ? await passwordState() : .unknown)
         let exposed = server.isExposed
         exposureUnknownCount = exposed && password == .unknown ? exposureUnknownCount + 1 : 0
         return NetworkExposure.action(
@@ -352,10 +351,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .returnToLoopback(let reason):
             // Never waits for a dialog: an open one is dismissed.
             dismissOpenDialog()
-            guard server.state == .running else { return }
             exposureUnknownCount = 0
             server.restart(exposed: false)
-            if reason != .settingOff { showReturnedToLoopback(reason) }
+            // The notice appears once the restarted server is ready.
+            if reason != .settingOff { pendingLoopbackNotice = reason }
         case .exposeOnAllInterfaces:
             // May wait while a confirmation is showing. The password is read again right before the restart.
             guard !confirmingQuit, !confirmingRestart else { return }
@@ -367,6 +366,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func dismissOpenDialog() {
+        mainWindow.dismissSheet()
         if NSApp.modalWindow != nil { NSApp.abortModal() }
     }
 
@@ -410,6 +410,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             openWhenReady = false
         }
         if mainWindow.hasLoadedOnce { mainWindow.reload() }
+        if let reason = pendingLoopbackNotice {
+            pendingLoopbackNotice = nil
+            Task { [self] in await showReturnedToLoopback(reason) }
+        }
         evaluateExposure()
         if !settings.didPrefetchModel && !prefetch.isRunning { prefetch.start() }
     }
@@ -463,7 +467,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         Task { [self] in
             guard let feed = await PairingAPI.feed(api, allowNetwork: server.isExposed) else {
-                showMessage("Audicle could not find a feed address to share. Sign in to the Audicle window, turn on Allow other devices on my network or Culvert, then try again.")
+                await showMessage("Audicle could not find a feed address to share. Sign in to the Audicle window, turn on Allow other devices on my network or Culvert, then try again.")
                 return
             }
             pairingWindow.show(url: feed.url, remote: feed.remote)
@@ -480,7 +484,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         Task { [self] in
             guard await passwordState() == .set else {
-                offerAdminPassword()
+                await offerAdminPassword()
                 return
             }
             settings.allowNetwork = true
@@ -543,7 +547,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Task { [self] in
             let count = await runningJobs()
             let quitting = terminating || confirmingQuit || forceQuit
-            let proceed = !quitting && (count == 0 || confirmRestart(jobs: count))
+            var proceed = !quitting
+            if proceed, count > 0 { proceed = await confirmRestart(jobs: count) }
             confirmingRestart = false
             guard proceed, !terminating, !confirmingQuit else { return }
             beforeRestart?()
@@ -571,68 +576,68 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     // Cancel is the default button so a stray Return does not stop jobs.
-    private func confirmActiveJobs(title: String, body: String, confirmTitle: String) -> Bool {
+    private func confirmActiveJobs(title: String, body: String, confirmTitle: String) async -> Bool {
         let alert = NSAlert()
         alert.messageText = title
         alert.informativeText = body
         alert.addButton(withTitle: "Cancel")
         alert.addButton(withTitle: confirmTitle)
         jobsAlert = alert
-        let response = present(alert)
-        alert.window.orderOut(nil)
+        let response = await mainWindow.presentSheet(alert)
         if jobsAlert === alert { jobsAlert = nil }
         return response == .alertSecondButtonReturn
     }
 
-    private func confirmQuit(jobs: Int) -> Bool {
+    private func confirmQuit(jobs: Int) async -> Bool {
         let body = jobs == 1
             ? "1 job is running or waiting. Quitting stops it; it resumes the next time you open Audicle."
             : "\(jobs) jobs are running or waiting. Quitting stops them; they resume the next time you open Audicle."
-        return confirmActiveJobs(title: "Quit Audicle?", body: body, confirmTitle: "Quit")
+        return await confirmActiveJobs(title: "Quit Audicle?", body: body, confirmTitle: "Quit")
     }
 
-    private func confirmRestart(jobs: Int) -> Bool {
+    private func confirmRestart(jobs: Int) async -> Bool {
         let body = jobs == 1
             ? "1 job is running or waiting. Restarting stops it and resumes it when Audicle is back."
             : "\(jobs) jobs are running or waiting. Restarting stops them and resumes them when Audicle is back."
-        return confirmActiveJobs(title: "Restart Audicle?", body: body, confirmTitle: "Restart")
+        return await confirmActiveJobs(title: "Restart Audicle?", body: body, confirmTitle: "Restart")
     }
 
     // Ends an open quit or restart dialog so the task waiting on it continues.
     private func dismissJobsAlert() {
-        if jobsAlert != nil { NSApp.abortModal() }
+        if jobsAlert != nil { mainWindow.dismissSheet() }
     }
 
-    private func offerAdminPassword() {
+    // Sheets on the main window: the main queue keeps running while one is open, so a return to loopback can dismiss it.
+    private func offerAdminPassword() async {
         let alert = NSAlert()
         alert.messageText = "Set an admin password first"
         alert.informativeText = "Allow other devices on my network opens Audicle to everyone on your network. Without an admin password, anyone there could use it. Set a password, then turn this on again."
         let canOpen = isServing
         if canOpen { alert.addButton(withTitle: "Open admin password settings") }
         alert.addButton(withTitle: canOpen ? "Cancel" : "OK")
-        if present(alert) == .alertFirstButtonReturn, canOpen {
+        if await mainWindow.presentSheet(alert) == .alertFirstButtonReturn, canOpen {
             mainWindow.show(url: Endpoints(port: settings.port).adminAccessURL)
         }
     }
 
-    private func showReturnedToLoopback(_ reason: NetworkExposure.Reason) {
+    private func showReturnedToLoopback(_ reason: NetworkExposure.Reason) async {
         let alert = NSAlert()
         alert.messageText = "Audicle is limited to this Mac"
         switch reason {
         case .passwordRemoved:
-            alert.informativeText = "The admin password was removed, so Audicle stopped listening on your network and is restarting. Set a password again and it opens to your network again, as long as Allow other devices on my network is on."
+            alert.informativeText = "The admin password was removed, so Audicle stopped listening on your network. Set a password again and it opens to your network again, as long as Allow other devices on my network is on."
         default:
-            alert.informativeText = "Audicle could not confirm that an admin password is set, so it stopped listening on your network and is restarting. It opens to your network again once it confirms a password."
+            alert.informativeText = "Audicle could not confirm that an admin password is set, so it stopped listening on your network. It opens to your network again once it confirms a password."
         }
         alert.addButton(withTitle: "OK")
-        present(alert)
+        _ = await mainWindow.presentSheet(alert)
     }
 
-    private func showMessage(_ text: String) {
+    private func showMessage(_ text: String) async {
         let alert = NSAlert()
         alert.messageText = text
         alert.addButton(withTitle: "OK")
-        present(alert)
+        _ = await mainWindow.presentSheet(alert)
     }
 
     private func showPortBusy(_ port: Int) {

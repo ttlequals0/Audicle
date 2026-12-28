@@ -165,8 +165,17 @@ final class ServerController {
     }
 
     // Spawns one process, waits for its readiness check, then moves on to the next in the plan.
-    private func bringUp(_ index: Int, gen: Int) {
+    private func bringUp(_ index: Int, gen: Int, respawn: Bool = false) {
         guard gen == generation, !intentionalStop, index < specs.count else { return }
+        // A restarted web child always comes back on loopback; exposure is earned again by the next evaluation.
+        if respawn, specs[index].name == Self.uiProcess, let config = launchConfig, config.exposed {
+            let loopback = LaunchConfig(
+                webPort: config.webPort, ttsPort: config.ttsPort, exposed: false,
+                baseURL: Endpoints(port: config.webPort).localBase)
+            launchConfig = loopback
+            isExposed = false
+            specs = makeSpecs(loopback)
+        }
         guard prepareListener(index) else { return }
         if specs[index].name == Self.uiProcess, let config = launchConfig {
             // Each web process gets its own launcher secret.
@@ -441,7 +450,7 @@ final class ServerController {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
                 MainActor.assumeIsolated {
                     guard let self, self.generation == gen, !self.intentionalStop else { return }
-                    self.bringUp(index, gen: gen)
+                    self.bringUp(index, gen: gen, respawn: true)
                 }
             }
         }

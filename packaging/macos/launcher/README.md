@@ -117,12 +117,14 @@ An install with no admin password is in open mode, where every admin route accep
 | On | Set | `0.0.0.0` |
 | On | Unset, unknown, or the status check failed | `127.0.0.1` |
 
-- The web process always starts on `127.0.0.1`. `evaluateExposure` is the only code path that can expose it. It reads `GET /api/v1/auth/status`. When the setting is on and `password_set` is true, it reads the status again immediately before the restart, and restarts the stack bound to all interfaces only if the second response also indicates a password. The restart covers the worker too, because both share `BASE_URL`.
+The rule has one invariant: the web process always starts on loopback, the only transition to all interfaces is `evaluateExposure` after a fresh read that says a password is set, and any doubt returns it to loopback. A web process that crashes comes back on loopback, never on its previous address. A closed gate counts as a failed check, and turning the setting off ends the exposure before any check matters.
+
+- `evaluateExposure` reads `GET /api/v1/auth/status`. When the setting is on and `password_set` is true, it reads the status again immediately before the restart, and restarts the stack bound to all interfaces only if the second response also indicates a password. The restart covers the worker too, because both share `BASE_URL`.
 - The menu item only saves the setting, then calls `evaluateExposure`. If you turn it on while no password is set, nothing is saved. An alert explains that a password is required first and offers a button that opens the window at `/settings?category=system&section=admin-access`.
 - The check runs every 5 s while the server is exposed and every 30 s otherwise. It also runs immediately when a page finishes loading in the window, when the first-run bridge sets a password, when the app becomes active, when the Mac wakes, and when the network path changes. A password change made inside the page is detected at the next of those events.
 - If the password is removed, or the setting is turned off, while the server is exposed, the next check restarts the stack on loopback. It dismisses an open dialog instead of waiting for it. Removing the password also displays an alert.
 - A failed status check while exposed is retried after 1 s. A second failure in a row restarts the stack on loopback and displays an alert. A failed check never exposes a server that is on loopback.
-- Only the decision to expose may wait, while a quit or restart confirmation is showing.
+- Only the decision to expose may wait, while a quit or restart confirmation is showing. Every confirmation and notice is a sheet on the main window, not a modal loop, so an open one never blocks a return to loopback. The notice that the server returned to loopback appears once the restarted server is ready.
 - The setting is off by default. `NetworkExposure` holds the decisions as pure functions with tests.
 
 ## Credentials reach only the launcher's own server

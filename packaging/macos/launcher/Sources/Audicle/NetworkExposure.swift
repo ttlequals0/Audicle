@@ -34,6 +34,11 @@ enum NetworkExposure {
     // Consecutive failed checks, while exposed, that end the exposure.
     static let unknownLimit = 2
 
+    // The password state a check can rely on: with the gate closed there is no answer to trust.
+    static func observed(serving: Bool, response: PasswordState) -> PasswordState {
+        serving ? response : .unknown
+    }
+
     // What to do about the running web process. consecutiveUnknown counts this result and the unknown results
     // right before it. Fail closed: while exposed, one failed check triggers a quick retry and a second ends the
     // exposure. While not exposed, an unknown result never exposes anything.
