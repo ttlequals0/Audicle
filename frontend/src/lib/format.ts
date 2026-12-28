@@ -57,3 +57,30 @@ export function statusTag(status: string): string {
       return "tag-queued";
   }
 }
+
+/** "just now", "3 minutes ago"; an unparseable value is returned unchanged. */
+export function formatTimeAgo(value: string, now: number = Date.now()): string {
+  const then = new Date(value).getTime();
+  if (!Number.isFinite(then)) return value;
+  const secs = Math.max(0, Math.floor((now - then) / 1000));
+  if (secs < 45) return "just now";
+  const units: [number, string][] = [
+    [86400, "day"],
+    [3600, "hour"],
+    [60, "minute"],
+  ];
+  for (const [size, name] of units) {
+    if (secs >= size) {
+      const n = Math.round(secs / size);
+      return `${n} ${name}${n === 1 ? "" : "s"} ago`;
+    }
+  }
+  return "just now";
+}
+
+export function formatUptime(seconds: number): string {
+  const d = Math.floor(seconds / 86400);
+  const h = Math.floor((seconds % 86400) / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  return [d ? `${d}d` : "", h ? `${h}h` : "", `${m}m`].filter(Boolean).join(" ");
+}
