@@ -193,4 +193,178 @@ describe("AudioPlayer", () => {
     expect(localStorage.getItem("audicle:player:ep2%3Aupdated")).not.toBeNull();
     expect(localStorage.getItem("unrelated")).toBe("keep");
   });
+
+  describe("chapters", () => {
+    const DOC = {
+      version: "1.2.0",
+      chapters: [
+        { startTime: 60, title: "Second" },
+        { startTime: 0, title: "Intro" },
+        { startTime: -5, title: "Negative" },
+        { startTime: "9", title: "String time" },
+        { startTime: 30, title: 7 },
+        { startTime: 3700, title: "Long" },
+      ],
+    };
+
+    function mockChapters(body: unknown = DOC, ok = true) {
+      return vi.spyOn(globalThis, "fetch").mockImplementation(
+        async () =>
+          new Response(JSON.stringify(body), {
+            status: ok ? 200 : 500,
+            headers: { "Content-Type": "application/json" },
+          })
+      );
+    }
+
+    function setup(chaptersUrl: string | null = "/media/42.chapters.json?key=abc") {
+      const view = render(
+        <AudioPlayer src="/media/42.mp3" persistenceKey="42:u" chaptersUrl={chaptersUrl ?? undefined} context="Show" />
+      );
+      const audio = view.container.querySelector("audio")!;
+      setMetadata(audio, 4000);
+      return { ...view, audio };
+    }
+
+    function at(audio: HTMLAudioElement, seconds: number) {
+      Object.defineProperty(audio, "currentTime", { configurable: true, writable: true, value: seconds });
+      fireEvent.timeUpdate(audio);
+    }
+
+    it("shows no chapter bar without a chapters url", () => {
+      const fetchMock = mockChapters();
+      setup(null);
+      expect(screen.queryByRole("button", { name: "Next chapter" })).toBeNull();
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it("fetches once on first play, as given, and never again on later opens", async () => {
+      const user = userEvent.setup();
+      const fetchMock = mockChapters();
+      setup();
+      expect(fetchMock).not.toHaveBeenCalled();
+      await user.click(screen.getByRole("button", { name: "Play Show" }));
+      await screen.findByRole("button", { name: /1\/3\s*Intro/ });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(fetchMock.mock.calls[0][0]).toBe("/media/42.chapters.json?key=abc");
+      expect(fetchMock.mock.calls[0][1]).toMatchObject({ credentials: "include" });
+      await user.click(screen.getByRole("button", { name: /1\/3\s*Intro/ }));
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("fetches when the list is opened before any play", async () => {
+      const user = userEvent.setup();
+      const fetchMock = mockChapters();
+      setup();
+      await user.click(screen.getByRole("button", { name: "Chapters" }));
+      expect(await screen.findByRole("list", { name: "Chapters" })).toBeInTheDocument();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("drops malformed entries, sorts, and formats start times", async () => {
+      const user = userEvent.setup();
+      mockChapters();
+      setup();
+      await user.click(screen.getByRole("button", { name: "Chapters" }));
+      const rows = await screen.findAllByRole("button", { name: /^\d\./ });
+      expect(rows.map((r) => r.textContent)).toEqual(["1.Intro0:00", "2.Second1:00", "3.Long1:01:40"]);
+    });
+
+    it("shows the count before the first chapter and the title inside one", async () => {
+      const user = userEvent.setup();
+      mockChapters({ chapters: [{ startTime: 10, title: "Start" }, { startTime: 100, title: "Later" }] });
+      const { audio } = setup();
+      await user.click(screen.getByRole("button", { name: "Chapters" }));
+      expect(await screen.findByRole("button", { name: "2 chapters" })).toBeInTheDocument();
+      at(audio, 20);
+      expect(screen.getByRole("button", { name: /1\/2\s*Start/ })).toBeInTheDocument();
+    });
+
+    it("marks the current row, seeks on click, closes, and restores focus", async () => {
+      const user = userEvent.setup();
+      mockChapters();
+      const { audio } = setup();
+      await user.click(screen.getByRole("button", { name: "Chapters" }));
+      await screen.findByRole("list", { name: "Chapters" });
+      at(audio, 70);
+      const current = screen.getAllByRole("button", { name: /^\d\./ }).find((b) => b.getAttribute("aria-current") === "true")!;
+      expect(current).toHaveTextContent("Second");
+      await user.click(screen.getByRole("button", { name: /^3\./ }));
+      expect(audio.currentTime).toBe(3700);
+      expect(screen.queryByRole("list", { name: "Chapters" })).toBeNull();
+      expect(screen.getByRole("button", { name: /3\/3/ })).toHaveFocus();
+    });
+
+    it("closes on Escape and on an outside click", async () => {
+      const user = userEvent.setup();
+      mockChapters();
+      setup();
+      const trigger = screen.getByRole("button", { name: "Chapters" });
+      await user.click(trigger);
+      await screen.findByRole("list", { name: "Chapters" });
+      await user.keyboard("{Escape}");
+      expect(screen.queryByRole("list", { name: "Chapters" })).toBeNull();
+      expect(screen.getByRole("button", { name: /1\/3\s*Intro/, expanded: false })).toHaveFocus();
+      await user.click(screen.getByRole("button", { name: /1\/3\s*Intro/ }));
+      await screen.findByRole("list", { name: "Chapters" });
+      await user.click(document.body);
+      expect(screen.queryByRole("list", { name: "Chapters" })).toBeNull();
+    });
+
+    it("previous restarts after 3 seconds, else goes back; next advances; ends are disabled", async () => {
+      const user = userEvent.setup();
+      mockChapters();
+      const { audio } = setup();
+      await user.click(screen.getByRole("button", { name: "Chapters" }));
+      await screen.findByRole("list", { name: "Chapters" });
+      await user.keyboard("{Escape}");
+      const prev = screen.getByRole("button", { name: "Previous chapter" });
+      const next = screen.getByRole("button", { name: "Next chapter" });
+
+      at(audio, 2);
+      expect(prev).toBeDisabled();
+      expect(next).toBeEnabled();
+
+      at(audio, 65);
+      await user.click(prev);
+      expect(audio.currentTime).toBe(60);
+      at(audio, 62.5);
+      await user.click(prev);
+      expect(audio.currentTime).toBe(0);
+      at(audio, 62.5);
+      await user.click(next);
+      expect(audio.currentTime).toBe(3700);
+      at(audio, 3800);
+      expect(next).toBeDisabled();
+    });
+
+    it("draws non-focusable tick marks for chapter starts after the first", async () => {
+      const user = userEvent.setup();
+      mockChapters();
+      const { container } = setup();
+      await user.click(screen.getByRole("button", { name: "Chapters" }));
+      await screen.findByRole("list", { name: "Chapters" });
+      const ticks = container.querySelectorAll(".audio-tick");
+      expect(ticks).toHaveLength(2);
+      ticks.forEach((t) => {
+        expect(t).toHaveAttribute("aria-hidden", "true");
+        expect(t).not.toHaveAttribute("tabindex");
+      });
+    });
+
+    it("reports a load failure and retries", async () => {
+      const user = userEvent.setup();
+      const fetchMock = mockChapters({}, false);
+      setup();
+      await user.click(screen.getByRole("button", { name: "Chapters" }));
+      expect(await screen.findByText("Could not load chapters.")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Next chapter" })).toBeNull();
+      fetchMock.mockImplementation(async () => new Response(JSON.stringify(DOC), { status: 200, headers: { "Content-Type": "application/json" } })
+      );
+      await user.click(screen.getByRole("button", { name: "Retry chapters" }));
+      expect(await screen.findByRole("button", { name: "Next chapter" })).toBeInTheDocument();
+      expect(screen.queryByText("Could not load chapters.")).toBeNull();
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+  });
 });

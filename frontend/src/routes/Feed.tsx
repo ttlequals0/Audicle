@@ -354,6 +354,7 @@ export default function Feed() {
                 src={ep.audio_url}
                 context={ep.title ?? ep.source_filename ?? sourceDomain(ep.original_url)}
                 persistenceKey={`${ep.id}:${ep.updated_at}`}
+                chaptersUrl={ep.chapters_url ?? undefined}
               />
             </div>
             <div className="flex flex-wrap gap-2 mt-3">

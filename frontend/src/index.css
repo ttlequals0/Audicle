@@ -923,10 +923,28 @@
     transform: scale(0.92);
     background: var(--audicle-color-primary-pressed);
   }
+  .audio-scrub-wrap {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    height: 44px;
+  }
+  /* Notch on the 4px rail; sits behind the opaque track so only the ends show. */
+  .audio-tick {
+    position: absolute;
+    top: 50%;
+    left: calc(7px + (100% - 14px) * var(--tick, 0));
+    width: 2px;
+    height: 10px;
+    transform: translate(-50%, -50%);
+    background: var(--audicle-color-text-dim);
+    pointer-events: none;
+  }
   .audio-scrub {
     -webkit-appearance: none;
     appearance: none;
-    flex: 1;
+    display: block;
+    width: 100%;
     min-width: 0;
     height: 44px;
     background: transparent;
@@ -1094,6 +1112,124 @@
   }
   .audio-skip:active {
     border-color: var(--audicle-color-primary);
+  }
+
+  .audio-chapters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    flex: 0 0 100%;
+    gap: 0.625rem;
+    min-width: 0;
+  }
+  .audio-chapter-trigger {
+    flex: 1;
+    min-width: 0;
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.25rem 0.625rem;
+    border: 1px solid var(--audicle-color-line);
+    border-radius: var(--audicle-radius-sm);
+    background: transparent;
+    color: var(--audicle-color-text);
+    font-size: 0.875rem;
+    text-align: left;
+    cursor: pointer;
+  }
+  .audio-chapter-trigger .audio-chapter-title {
+    flex: 1;
+  }
+  .audio-chapter-chevron {
+    flex-shrink: 0;
+    margin-left: auto;
+    color: var(--audicle-color-text-mute);
+    transition: transform 0.15s;
+  }
+  .audio-chapter-chevron.is-open {
+    transform: rotate(180deg);
+  }
+  .audio-chapter-count {
+    flex-shrink: 0;
+    font-size: 0.75rem;
+    color: var(--audicle-color-text-dim);
+    font-variant-numeric: tabular-nums;
+  }
+  .audio-chapter-title {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .audio-chapter-list {
+    flex: 0 0 100%;
+    list-style: none;
+    margin: 0;
+    padding: 0.25rem 0;
+    max-height: 15rem;
+    overflow-y: auto;
+    border: 1px solid var(--audicle-color-line);
+    border-radius: var(--audicle-radius-sm);
+    background: var(--audicle-color-paper);
+  }
+  .audio-chapter-status {
+    flex: 0 0 100%;
+    margin: 0;
+    font-size: 0.875rem;
+    color: var(--audicle-color-text-dim);
+  }
+  .audio-chapter-row {
+    width: 100%;
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.5rem 0.75rem;
+    border: none;
+    background: transparent;
+    color: var(--audicle-color-text-dim);
+    font-size: 0.875rem;
+    text-align: left;
+    cursor: pointer;
+  }
+  .audio-chapter-row:hover {
+    background: color-mix(in srgb, var(--audicle-color-primary) 5%, var(--audicle-color-paper));
+  }
+  .audio-chapter-row[aria-current="true"] {
+    background: color-mix(in srgb, var(--audicle-color-primary) 8%, var(--audicle-color-paper));
+    color: var(--audicle-color-text);
+    font-weight: 700;
+  }
+  .audio-chapter-name {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-width: 0;
+  }
+  .audio-chapter-num {
+    flex-shrink: 0;
+    min-width: 1.5rem;
+    font-variant-numeric: tabular-nums;
+    color: var(--audicle-color-text-mute);
+  }
+  .audio-chapter-start {
+    flex-shrink: 0;
+    font-family: var(--audicle-font-mono);
+    font-size: 0.75rem;
+    font-variant-numeric: tabular-nums;
+    color: var(--audicle-color-text-dim);
+  }
+  .audio-chapter-retry {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+  .audio-chapter-retry p {
+    margin: 0;
   }
 
   @container (min-width: 32rem) {
