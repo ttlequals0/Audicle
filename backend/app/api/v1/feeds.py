@@ -151,9 +151,9 @@ def _feed_out(
         artwork_uploaded=bool(row.artwork_version),
         artwork_source=image.source,  # type: ignore[arg-type]
         artwork_image_url=(
-            feeds.artwork_path(row.id, image)
+            feeds.artwork_path(row.id, image, key or None)
             if image.owner is not None
-            else image.url or "/media/default.jpg"
+            else image.url or feed.media_url("", "default", "jpg", key=key or None)
         ),
         explicit=bool(resolved.explicit),
         auth_enabled=bool(resolved.auth_enabled),

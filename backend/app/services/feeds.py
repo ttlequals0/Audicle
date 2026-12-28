@@ -290,6 +290,19 @@ def effective_auth(feed: Feed, default: Feed) -> tuple[bool, str | None]:
     return bool(resolved.auth_enabled), (resolved.auth_key or None)
 
 
+def keys_by_id(conn: sqlite3.Connection) -> dict[str, str | None]:
+    """Each feed's enforced key, or ``None`` while its auth is off.
+
+    For URLs handed to the admin UI, which only an admin or an open-mode caller reaches."""
+
+    default = get_default(conn)
+    keys: dict[str, str | None] = {}
+    for feed in list_feeds(conn):
+        enabled, key = effective_auth(feed, default)
+        keys[feed.id] = key if enabled else None
+    return keys
+
+
 def cache_control(feed: Feed, default: Feed, public_max_age: int) -> str:
     """``Cache-Control`` for a public response: private while the feed has auth on."""
 

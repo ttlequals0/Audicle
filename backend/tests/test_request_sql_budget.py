@@ -80,7 +80,8 @@ def test_keyed_feed_artwork_request_stays_within_its_sql_budget(
             files={"file": ("a.png", _png(), "image/png")},
         )
         assert up.status_code == 200, up.text
-        url = up.json()["artwork_image_url"].removesuffix(".jpg") + f"-{key}.jpg"
+        url = up.json()["artwork_image_url"]
+        assert url.endswith(f"-{key}.jpg")
         counted.clear()
         response = client.get(url)
     assert response.status_code == 200
