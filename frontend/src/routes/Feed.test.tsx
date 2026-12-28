@@ -87,16 +87,38 @@ describe("Feed page with several feeds", () => {
     expect(rows).toHaveLength(2);
     expect(rows[1]).toHaveTextContent("Tech Reads");
     expect(rows[1]).toHaveTextContent("1 episode");
-    await user.click(within(rows[1]).getByRole("button", { name: "Copy feed URL for Tech Reads" }));
+    await user.click(within(rows[1]).getByRole("button", { name: "Copy URL for Tech Reads" }));
     expect(writeText).toHaveBeenCalledWith("https://feeds.test/f2.xml");
     vi.unstubAllGlobals();
   });
 
-  it("shows a QR code for a feed", async () => {
+  it("puts the copy and QR controls on the feed row with no Local or Remote labels", async () => {
+    feedList = [
+      feedRowWith("f1", "Audicle", 1, true),
+      feedRow("f2", "Tech Reads", { episode_count: 1, remote_feed_url: "https://relay.test/r/abc/rss/x.xml?key=k" }),
+    ];
+    renderFeed();
+    const rows = within(await screen.findByRole("list", { name: "Feeds" })).getAllByRole("listitem");
+    for (const row of rows) {
+      expect(within(row).getByRole("button", { name: /^Copy URL for / })).toBeInTheDocument();
+      expect(within(row).getByRole("button", { name: /^Show QR code for the/ })).toBeInTheDocument();
+      expect(within(row).getByRole("button", { name: /^Show only / })).toBeInTheDocument();
+    }
+    expect(within(rows[1]).getByRole("button", { name: "Show QR code for the remote feed" })).toBeInTheDocument();
+    expect(within(rows[0]).getByRole("button", { name: "Show QR code for the feed" })).toBeInTheDocument();
+    expect(screen.queryByText("Local")).not.toBeInTheDocument();
+    expect(screen.queryByText("Remote")).not.toBeInTheDocument();
+  });
+
+  it("opens the QR popup for a feed without a remote URL, not inline in the card", async () => {
     const user = userEvent.setup();
     renderFeed();
-    await user.click(await screen.findByRole("button", { name: "QR code for Tech Reads" }));
-    expect(screen.getByRole("img", { name: /QR code of the feed URL for Tech Reads/ })).toBeInTheDocument();
+    const list = await screen.findByRole("list", { name: "Feeds" });
+    await user.click(within(list).getAllByRole("button", { name: "Show QR code for the feed" })[1]);
+    const dialog = screen.getByRole("dialog", { name: "Add to your phone" });
+    expect(dialog).toHaveTextContent("Tech Reads");
+    expect(within(dialog).getByRole("img", { name: /QR code of the feed URL for Tech Reads/ })).toBeInTheDocument();
+    expect(list).not.toContainElement(dialog);
   });
 
   it("opens on all feeds, then filters server-side by row and clears on a second tap", async () => {
@@ -227,12 +249,14 @@ describe("Feed page with one feed", () => {
     expect(screen.queryByRole("menuitem", { name: /Move to feed/ })).not.toBeInTheDocument();
   });
 
-  it("shows Local and Remote rows when the feed has a Culvert address", async () => {
+  it("shows the copy menu and QR button when the feed has a Culvert address", async () => {
     feedList = [feedRow("f1", "Audicle", { is_default: true, remote_feed_url: "https://relay.test/r/abc/rss/x.xml?key=k" })];
     renderFeed();
-    expect(await screen.findByRole("button", { name: "QR code for remote Audicle" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Copy local feed URL for Audicle" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Show QR code for the remote feed" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Copy URL for Audicle" })).toHaveAttribute("aria-haspopup", "menu");
     expect(screen.queryByRole("button", { name: "Copy feed URL" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Local")).not.toBeInTheDocument();
+    expect(screen.queryByText("Remote")).not.toBeInTheDocument();
   });
 
   it("falls back to default artwork before the green tile when an episode cover fails to load", async () => {

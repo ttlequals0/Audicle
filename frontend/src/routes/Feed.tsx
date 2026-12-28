@@ -56,7 +56,7 @@ export default function Feed() {
   const feeds = feedsQ.data ?? [];
   // With one feed the page looks as it always has: no list, no tags, no filter.
   const multiFeed = feeds.length > 1;
-  // A single feed with a Culvert address still needs its Remote row and QR.
+  // A single feed with a Culvert address still needs its copy menu and QR.
   const remoteFeed = !multiFeed && feeds[0]?.remote_feed_url ? feeds[0] : null;
   // A filtered feed that no longer exists (deleted elsewhere) would show an empty list.
   const feedFilter =
@@ -185,7 +185,7 @@ export default function Feed() {
       {multiFeed ? (
         <ul className="space-y-2 mb-5" aria-label="Feeds">
           {feeds.map((f) => (
-            <li key={f.id} className="card p-3 flex flex-wrap items-center gap-2">
+            <li key={f.id} className="card p-3 flex flex-wrap sm:flex-nowrap items-center gap-x-3 gap-y-2">
               <button
                 type="button"
                 className="flex-1 min-w-0 text-left min-h-11 hover:text-accent"
@@ -201,14 +201,22 @@ export default function Feed() {
                   {feedFilter === f.id ? ", showing" : ""}
                 </span>
               </button>
-              <FeedUrlActions title={f.title} url={f.feed_url} remoteUrl={f.remote_feed_url} />
+              <FeedUrlActions
+                title={f.title}
+                url={f.feed_url}
+                remoteUrl={f.remote_feed_url}
+                className="w-full sm:w-auto justify-end"
+              />
             </li>
           ))}
         </ul>
       ) : remoteFeed ? (
-        <div className="mb-5">
-          <FeedUrlActions title={remoteFeed.title} url={remoteFeed.feed_url} remoteUrl={remoteFeed.remote_feed_url} />
-        </div>
+        <FeedUrlActions
+          title={remoteFeed.title}
+          url={remoteFeed.feed_url}
+          remoteUrl={remoteFeed.remote_feed_url}
+          className="mb-5"
+        />
       ) : (
         <>
           <button

@@ -433,14 +433,16 @@ describe("Setup", () => {
     renderSetup();
     await screen.findByRole("heading", { name: "All set" });
     expect(await screen.findByText("https://feeds.test/default.xml")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: /QR code for My Feed/ }));
+    await user.click(screen.getByRole("button", { name: "Show QR code for the feed" }));
+    expect(screen.getByRole("dialog", { name: "Add to your phone" })).toBeInTheDocument();
     expect(screen.getByRole("img", { name: /QR code of the feed URL/ })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Close dialog" }));
     await user.click(screen.getByRole("button", { name: "Open Audicle" }));
     await waitFor(() => expect(callsTo("/api/v1/setup/complete")).toHaveLength(1));
     expect(callsTo("/api/v1/setup/complete")[0][1]).toMatchObject({ method: "POST" });
   });
 
-  it("shows the local and remote URLs on the last screen", async () => {
+  it("shows the copy menu and remote QR button on the last screen", async () => {
     setState({ password_set: true, steps: { password: true, ai_provider: true, voice: true, feed: true, feed_access: true } });
     const base = apiMock.getMockImplementation()!;
     apiMock.mockImplementation((path: string, init?: unknown) =>
@@ -449,9 +451,11 @@ describe("Setup", () => {
         : base(path, init)
     );
     renderSetup();
-    expect(await screen.findByRole("button", { name: "Copy remote feed URL for My Feed" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Copy local feed URL for My Feed" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "QR code for remote My Feed" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Copy URL for My Feed" })).toHaveAttribute("aria-haspopup", "menu");
+    expect(screen.getByRole("button", { name: "Show QR code for the remote feed" })).toBeInTheDocument();
+    expect(screen.getByText("https://feeds.test/default.xml")).toBeInTheDocument();
+    expect(screen.queryByText("Local")).not.toBeInTheDocument();
+    expect(screen.queryByText("Remote")).not.toBeInTheDocument();
   });
 
   it("lets open mode continue without a password and finish", async () => {
