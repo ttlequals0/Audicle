@@ -51,6 +51,7 @@ work lives under `[Unreleased]`.
 - Renaming a feed changes its URL when the new title gives a different slug. The old URL returns 404, and the feed's `podcast:guid` and episode GUIDs rotate (the GUID epoch is bumped), as before for the single feed. Subscribers of the old URL have to subscribe again.
 - A submit that names a different feed than the one already holding the URL (as an episode or a job in progress) is refused with 409. The body names the owning feed and points to `PATCH /episodes/{id}` to move it. A submit with no feed for an existing URL reprocesses it in its current feed.
 - Dependencies: fastapi 0.167.0 and ruff 0.17.7 in the backend, `tts-wrapper` and `render`; python-multipart 0.0.34, rapidocr 3.10.1 and huggingface-hub 2.7.0 in the backend. No behavior change for operators.
+- Dependencies: ruff 0.17.8, pyyaml 6.0.5, and websockets 17.4 in the backend, `tts-wrapper`, and `render`; pypdf 7.4.2 and torch 2.16.0 in the backend. Operators see no change in behavior.
 - The uv build image and CI uv move to 0.14.0 in the app, `tts-wrapper` (GPU and CPU) and `render` images.
 - Errors from the wrapper are kept to 1000 characters in the job error, up from 200, so a GPU out-of-memory message is no longer cut off.
 - Saving an API key in Settings now returns 409, naming `AUDICLE_MASTER_PASSPHRASE`, when no encryption key exists, so a secret is never written as plain text. Clearing a key still works. Turning Culvert on, changing its server and resetting its address return 409 in the same case.
