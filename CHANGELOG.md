@@ -54,7 +54,7 @@ work lives under `[Unreleased]`.
 - The read-only feed URL and key fields in Settings > Publishing > Feeds were 42 px tall. They are now 44 px.
 - One stored site override that fails validation no longer makes extraction ignore every override. Extraction skips only that rule and logs one warning naming its host. `GET /source-fallbacks` still returns it with `invalid: true` and an `invalid_reason`, Settings marks it, and a save that includes it returns 400 until it is fixed. A save that leaves it out removes it.
 - Saving site overrides in Settings no longer loses a default strategy or threshold edit made while the save runs: the saved state is built from the values that were sent.
-- With no admin password and feed keys on, the web app's own cover art, audio, and transcript links returned 401. `GET /episodes` now returns `audio_url`, `artwork_url`, `transcript_url`, `chapters_url`, and `text_url`. `GET /feeds` returns `artwork_image_url` with the key. Each link includes the feed's key, and the Feed page uses them. Other clients still require the key.
+- With no admin password and feed keys on, the web app's own cover art, audio, and transcript links returned 401. `GET /episodes` now returns `audio_url`, `artwork_url`, `transcript_url`, `chapters_url`, and `text_url`. `GET /feeds` returns `artwork_image_url` with the key. Each link includes the feed's key, and the Feed page uses them. Other clients still require the key. The audio player now stores playback state under the episode ID and update time, never the URL, and removes older stored entries that held a key. Saved playback positions reset once.
 
 ### Security
 
