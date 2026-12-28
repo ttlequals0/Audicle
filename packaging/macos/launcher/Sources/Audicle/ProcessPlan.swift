@@ -14,6 +14,14 @@ struct ProcessSpec: Equatable {
     let environment: [String: String]
     let readiness: Readiness
     let logFile: String
+    // The TCP port the process listens on. A process with a port gets a free-port check before it starts and a
+    // listener check after its health answer.
+    let port: Int?
+    // On a busy port, pick another one (true) or stop (false).
+    let repickablePort: Bool
+    // An unexpected exit stops every process and restarts them all with new secrets and ports, because the
+    // other processes hold this one's secret and address.
+    let restartsStack: Bool
 
     // Safe to log: the command line and the redacted environment, never a secret value.
     var logDescription: String {
@@ -55,7 +63,10 @@ enum ProcessPlan {
             workingDirectory: layout.ttsDir.path,
             environment: LaunchEnvironment.tts(base: base, paths: paths, config: config, secrets: secrets),
             readiness: .httpOK(ttsHealth),
-            logFile: paths.logFile(for: "tts-wrapper").path
+            logFile: paths.logFile(for: "tts-wrapper").path,
+            port: config.ttsPort,
+            repickablePort: true,
+            restartsStack: true
         )
         let web = ProcessSpec(
             name: "web",
@@ -65,7 +76,10 @@ enum ProcessPlan {
             workingDirectory: layout.backendDir.path,
             environment: LaunchEnvironment.app(base: base, paths: paths, config: config, secrets: secrets, isWeb: true),
             readiness: .httpOK(webHealth),
-            logFile: paths.logFile(for: "web").path
+            logFile: paths.logFile(for: "web").path,
+            port: config.webPort,
+            repickablePort: false,
+            restartsStack: false
         )
         let worker = ProcessSpec(
             name: "worker",
@@ -74,7 +88,10 @@ enum ProcessPlan {
             workingDirectory: layout.backendDir.path,
             environment: LaunchEnvironment.app(base: base, paths: paths, config: config, secrets: secrets, isWeb: false),
             readiness: .none,
-            logFile: paths.logFile(for: "worker").path
+            logFile: paths.logFile(for: "worker").path,
+            port: nil,
+            repickablePort: false,
+            restartsStack: false
         )
         return [tts, web, worker]
     }

@@ -45,6 +45,8 @@ final class ServerController {
     private var webReadyPID: pid_t?
     private var launchConfig: LaunchConfig?
     private var launchDefaults: [String: String] = [:]
+    // Survives full restarts, so a wrapper that keeps dying ends in a stop and not an endless loop.
+    private var stackPolicy = RestartPolicy()
     // True while the web process is bound to all interfaces.
     private(set) var isExposed = false
 
@@ -121,6 +123,8 @@ final class ServerController {
                 networkAddress: { LaunchEnvironment.networkAddress(port: port) })
         )
         launchConfig = config
+        // New secrets at every start, so an old secret is never sent to a listener that was not verified.
+        secrets = LaunchSecrets.generate()
         launchDefaults = LaunchEnvironment.loadDefaults(from: layout.serverEnv)
         specs = makeSpecs(config)
         policies = Dictionary(uniqueKeysWithValues: specs.map { ($0.name, RestartPolicy()) })
@@ -136,6 +140,24 @@ final class ServerController {
             defaults: launchDefaults, parent: ProcessInfo.processInfo.environment)
     }
 
+    // Every process with a port needs a port that passes the full IPv4 and IPv6 check before it starts.
+    // Returns false when it stopped everything instead.
+    private func prepareListener(_ index: Int) -> Bool {
+        let spec = specs[index]
+        guard let port = spec.port, let config = launchConfig else { return true }
+        if PortFinder.isFree(port) { return true }
+        guard spec.repickablePort,
+              let fresh = PortFinder.freeLoopbackPort(avoiding: [config.webPort, config.ttsPort]) else {
+            giveUp("Another program is using port \(port), so Audicle stopped.")
+            return false
+        }
+        let updated = LaunchConfig(
+            webPort: config.webPort, ttsPort: fresh, exposed: config.exposed, baseURL: config.baseURL)
+        launchConfig = updated
+        specs = makeSpecs(updated)
+        return true
+    }
+
     private func closeGate() {
         guard webReadyPID != nil else { return }
         webReadyPID = nil
@@ -145,12 +167,9 @@ final class ServerController {
     // Spawns one process, waits for its readiness check, then moves on to the next in the plan.
     private func bringUp(_ index: Int, gen: Int) {
         guard gen == generation, !intentionalStop, index < specs.count else { return }
+        guard prepareListener(index) else { return }
         if specs[index].name == Self.uiProcess, let config = launchConfig {
-            // Refuse a port someone else took, and give each web process its own launcher secret.
-            guard PortFinder.isFree(config.webPort) else {
-                giveUp("Another program is using port \(config.webPort), so Audicle stopped.")
-                return
-            }
+            // Each web process gets its own launcher secret.
             secrets = secrets.rotatingLauncher()
             specs = makeSpecs(config)
         }
@@ -170,22 +189,24 @@ final class ServerController {
 
     private func processReady(_ index: Int, gen: Int) {
         guard gen == generation else { return }
-        guard specs[index].name == Self.uiProcess else {
+        let spec = specs[index]
+        guard let port = spec.port else {
             finishReady(index, gen: gen)
             return
         }
         // The health answer may come from another program on the port, so confirm the listener is this child.
-        guard let pid = children[Self.uiProcess]?.pid, let port = activePort else { return }
+        guard let pid = children[spec.name]?.pid else { return }
+        let name = spec.name
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let listeners = Self.listenerPIDs(port)
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
-                    guard let self, gen == self.generation, self.children[Self.uiProcess]?.pid == pid else { return }
+                    guard let self, gen == self.generation, self.children[name]?.pid == pid else { return }
                     guard ListenerCheck.ownsPort(listeners: listeners, child: pid) else {
-                        self.giveUp("Audicle could not confirm that its own server holds port \(port), so it stopped.")
+                        self.giveUp("Audicle could not confirm that its own \(name) holds port \(port), so it stopped.")
                         return
                     }
-                    self.webReadyPID = pid
+                    if name == Self.uiProcess { self.webReadyPID = pid }
                     self.finishReady(index, gen: gen)
                 }
             }
@@ -408,6 +429,10 @@ final class ServerController {
         writePidFile()
         NSLog("Audicle: %@ exited unexpectedly (status %d)", name, status)
         guard let index = specs.firstIndex(where: { $0.name == name }) else { return }
+        if specs[index].restartsStack {
+            restartStack(after: name)
+            return
+        }
         switch policies[name, default: RestartPolicy()].recordExit(at: Date()) {
         case .giveUp:
             giveUp("\(name) stopped three times within a minute, so Audicle stopped everything.")
@@ -417,6 +442,25 @@ final class ServerController {
                 MainActor.assumeIsolated {
                     guard let self, self.generation == gen, !self.intentionalStop else { return }
                     self.bringUp(index, gen: gen)
+                }
+            }
+        }
+    }
+
+    // Stops every process, then starts them all again with new secrets and ports.
+    private func restartStack(after name: String) {
+        switch stackPolicy.recordExit(at: Date()) {
+        case .giveUp:
+            giveUp("\(name) stopped three times within a minute, so Audicle stopped everything.")
+        case .restart(let delay):
+            stop { [weak self] in
+                guard let self else { return }
+                let gen = self.generation
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                    MainActor.assumeIsolated {
+                        guard let self, self.generation == gen else { return }
+                        self.start()
+                    }
                 }
             }
         }

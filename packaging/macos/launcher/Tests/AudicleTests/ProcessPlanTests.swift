@@ -61,6 +61,13 @@ final class ProcessPlanTests: XCTestCase {
         }
     }
 
+    func testEveryListeningProcessDeclaresItsPortAndStackRules() {
+        let specs = plan()
+        XCTAssertEqual(specs.map(\.port), [51234, 8000, nil])
+        XCTAssertEqual(specs.map(\.repickablePort), [true, false, false])
+        XCTAssertEqual(specs.map(\.restartsStack), [true, false, false])
+    }
+
     func testWorkerCommand() {
         XCTAssertEqual(plan()[2].arguments, [guardPath, "app.worker"])
         XCTAssertEqual(plan()[2].workingDirectory, "/App/Contents/Resources/app")
