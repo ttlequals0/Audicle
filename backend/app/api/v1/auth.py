@@ -151,7 +151,7 @@ async def get_status(
     password_set = auth.is_password_set(conn)
     # Convenience mode (no password) reports authenticated=true, except to an untrusted Mac caller.
     authenticated = (
-        not password_set and not mac_open_mode_untrusted(request, effective, password_set)
+        not password_set and not mac_open_mode_untrusted(request, get_settings(), password_set)
     ) or auth.session_is_current(conn, request.session.get(SESSION_KEY_USER))
     csrf_token = request.cookies.get(csrf.CSRF_COOKIE_NAME) if authenticated else None
     complete = setup.is_complete(conn, password_set)

@@ -37,7 +37,7 @@ LAUNCHER_HEADER = "x-audicle-launcher-secret"
 LOCKOUT_PREFIX = "setup:"
 _TOKEN_BYTES = 32
 
-PROXY_MARKER_HEADERS = {"forwarded", "x-real-ip", "via"}
+_PROXY_MARKER_HEADERS = {"forwarded", "x-real-ip", "via"}
 
 # Loopback, RFC 1918 and link-local only; CGNAT (Tailscale) is deliberately absent. Not the
 # ssrf.py list: that one includes CGNAT and excludes loopback and link-local.
@@ -117,8 +117,10 @@ def secrets_match(supplied: str | None, expected: str | None) -> bool:
 def is_proxied(header_names: Iterable[str]) -> bool:
     """True when any header marks the request as forwarded by a proxy."""
 
-    names = {h.lower() for h in header_names}
-    return bool(names & PROXY_MARKER_HEADERS) or any(h.startswith("x-forwarded-") for h in names)
+    return any(
+        (name := h.lower()) in _PROXY_MARKER_HEADERS or name.startswith("x-forwarded-")
+        for h in header_names
+    )
 
 
 def launcher_secret_valid(peer: str | None, supplied: str | None, settings: Settings) -> bool:
@@ -196,13 +198,13 @@ def announce_generated_token(conn: sqlite3.Connection, settings: Settings) -> No
         return
     _announced.add(token)
     where = (
-        "open `web.log` in the Audicle log folder"
+        "To find the token, open `web.log` in the Audicle log folder."
         if settings.AUDICLE_MAC_APP
-        else "in Docker, run 'docker compose logs app'"
+        else "To find the token in Docker, run 'docker compose logs app'."
     )
     logger.warning(
         "First-run setup token: %s. If Audicle prompts for a token, enter it with the first "
-        "admin password. To find the token, %s.",
+        "admin password. %s",
         token,
         where,
     )
