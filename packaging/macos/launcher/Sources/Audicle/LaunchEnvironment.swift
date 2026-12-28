@@ -5,12 +5,14 @@ import Darwin
 struct LaunchConfig: Equatable {
     let webPort: Int
     let ttsPort: Int
+    let renderPort: Int
     // True when the web process listens on all interfaces. Decided by NetworkExposure, never by the setting alone.
     let exposed: Bool
     let baseURL: String
 
     var bindHost: String { exposed ? "0.0.0.0" : Endpoints.loopbackHost }
     var ttsURL: String { "http://\(Endpoints.loopbackHost):\(ttsPort)" }
+    var renderURL: String { "http://\(Endpoints.loopbackHost):\(renderPort)" }
 }
 
 enum LaunchEnvironment {
@@ -74,6 +76,20 @@ enum LaunchEnvironment {
         return env
     }
 
+    // The render service: loopback only, headless, with the egress filter on, and its browser in the app's cache folder.
+    static func render(
+        base: [String: String], paths: AppPaths, config: LaunchConfig, secrets: LaunchSecrets
+    ) -> [String: String] {
+        var env = base
+        env["RENDER_BIND_HOST"] = Endpoints.loopbackHost
+        env["RENDER_PORT"] = String(config.renderPort)
+        env["RENDER_SERVICE_SECRET"] = secrets.render
+        env["RENDER_HEADLESS"] = "true"
+        env["RENDER_EGRESS_FILTER"] = "true"
+        env["XDG_CACHE_HOME"] = paths.browserCache.path
+        return env
+    }
+
     // The web process and the worker share one block; only the web process gets the launcher secret and the bind host.
     static func app(
         base: [String: String],
@@ -89,6 +105,8 @@ enum LaunchEnvironment {
         env["WEB_WORKERS"] = "1"
         env["TTS_URL"] = config.ttsURL
         env["TTS_SERVICE_SECRET"] = secrets.tts
+        env["RENDER_URL"] = config.renderURL
+        env["RENDER_SERVICE_SECRET"] = secrets.render
         env["AUDICLE_MAC_APP"] = macAppValue
         env["BASE_URL"] = config.baseURL
         if isWeb {

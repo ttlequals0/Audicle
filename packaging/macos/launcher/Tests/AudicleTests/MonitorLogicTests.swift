@@ -53,6 +53,21 @@ final class MonitorLogicTests: XCTestCase {
         XCTAssertEqual(PrefetchModels.repos, ["mlx-community/chatterbox-turbo-8bit"])
     }
 
+    func testPrefetchStepQueue() {
+        let model = PrefetchStep.model(repo: "mlx-community/chatterbox-turbo-8bit")
+        XCTAssertEqual(PrefetchModels.steps(model: true, browser: true), [model, .browser])
+        XCTAssertEqual(PrefetchModels.steps(model: false, browser: true), [.browser])
+        XCTAssertEqual(PrefetchModels.steps(model: true, browser: false), [model])
+        XCTAssertEqual(PrefetchModels.steps(model: false, browser: false), [])
+    }
+
+    func testPrefetchStatusText() {
+        XCTAssertEqual(PrefetchStep.model(repo: "r").statusText(percent: 40), "Downloading speech model 40%")
+        XCTAssertNil(PrefetchStep.model(repo: "r").statusText(percent: nil))
+        XCTAssertEqual(PrefetchStep.browser.statusText(percent: nil), "Downloading browser")
+        XCTAssertEqual(PrefetchStep.browser.statusText(percent: 40), "Downloading browser")
+    }
+
     func testPairingChoosesTheDefaultFeedAddress() {
         let json = Data("""
         [{"is_default": false, "feed_url": "http://other/rss/b.xml"},

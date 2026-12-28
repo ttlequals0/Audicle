@@ -29,8 +29,9 @@ final class ServerControllerTests: XCTestCase {
         ProcessPlan.make(
             layout: layout,
             paths: paths,
-            config: LaunchConfig(webPort: 8000, ttsPort: 51234, exposed: false, baseURL: "http://127.0.0.1:8000"),
-            secrets: LaunchSecrets(launcher: "L", tts: "T"),
+            config: LaunchConfig(webPort: 8000, ttsPort: 51234, renderPort: 51235, exposed: false,
+                                baseURL: "http://127.0.0.1:8000"),
+            secrets: LaunchSecrets(launcher: "L", tts: "T", render: "R"),
             defaults: [:], parent: [:])
     }
 
@@ -38,7 +39,7 @@ final class ServerControllerTests: XCTestCase {
     func testGateOpenedFiresOnceWhenTheWebChildBecomesReadyAgainWhileRunning() throws {
         let controller = try makeController()
         let specs = plan()
-        controller.specs = [specs[2], specs[0], specs[1], specs[2]]
+        controller.specs = [specs[3], specs[0], specs[2], specs[3]]
         var ready = 0
         var opened = 0
         controller.onReady = { ready += 1 }
@@ -57,7 +58,7 @@ final class ServerControllerTests: XCTestCase {
     func testGateOpenedDoesNotFireForTheWrapperOrTheWorker() throws {
         let controller = try makeController()
         let specs = plan()
-        controller.specs = [specs[2], specs[0], specs[1], specs[2]]
+        controller.specs = [specs[3], specs[0], specs[2], specs[3]]
         var opened = 0
         controller.onGateOpened = { opened += 1 }
 

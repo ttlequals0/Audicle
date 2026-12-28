@@ -45,8 +45,9 @@ def pins(path):
 
 backend = pins(tmp / "backend.txt")
 wrapper = pins(tmp / "wrapper.txt")
-# The wrapper is installed last, so its pins win where the two locks differ.
-merged = {**backend, **wrapper}
+render = pins(tmp / "render.txt")
+# The render lock is installed first and the wrapper last, so the wrapper wins, then the backend, then render.
+merged = {**render, **backend, **wrapper}
 (tmp / "constraints.txt").write_text("".join(f"{k}=={v}\n" for k, v in sorted(merged.items())))
 (tmp / "locknames.txt").write_text("".join(f"{k}\n" for k in sorted(merged)))
 uv_cfg = tomllib.loads((root / "tts-wrapper/pyproject.toml").read_text())["tool"]["uv"]
@@ -66,7 +67,7 @@ uv pip compile "$MAC_DIR/requirements-macos.in" --python-version "$PBS_PYTHON_MI
   --generate-hashes --no-header --constraints "$TMP/constraints.txt" --override "$TMP/overrides.txt" \
   --output-file "$TMP/compiled.txt" >/dev/null
 
-# Keep only packages the two lockfiles do not already install.
+# Keep only packages the three lockfiles do not already install.
 uv run --no-project --python "$UVPY" python -I - "$TMP" <<'PY'
 import re
 import sys
