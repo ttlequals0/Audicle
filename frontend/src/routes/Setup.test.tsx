@@ -117,6 +117,16 @@ describe("Setup", () => {
     expect(callsTo("/api/v1/auth/password")[0][1].headers).toEqual({ "X-Audicle-Setup-Token": "tok123" });
   });
 
+  it("submits the password with Enter typed in the setup token field", async () => {
+    setState({ token_required: true });
+    const user = userEvent.setup();
+    renderSetup();
+    await user.type(await screen.findByLabelText(/Password \(minimum/), "longpassword");
+    await user.type(screen.getByLabelText("Setup token"), "tok123{Enter}");
+    await waitFor(() => expect(callsTo("/api/v1/auth/password")).toHaveLength(1));
+    expect(callsTo("/api/v1/auth/password")[0][1].headers).toEqual({ "X-Audicle-Setup-Token": "tok123" });
+  });
+
   it("submits the password with Enter", async () => {
     const user = userEvent.setup();
     renderSetup();
@@ -138,6 +148,16 @@ describe("Setup", () => {
     renderSetup();
     await user.type(await screen.findByLabelText("Title"), " 2{Enter}");
     await waitFor(() => expect(callsTo("/api/v1/feeds/default").filter((c) => c[1]?.method === "PATCH")).toHaveLength(1));
+  });
+
+  it("sends the feed save for an artwork URL without a scheme and lets the server judge it", async () => {
+    setState({ password_set: true, steps: { ...allUndone, password: true, ai_provider: true, voice: true } });
+    const user = userEvent.setup();
+    renderSetup();
+    await user.type(await screen.findByLabelText("Artwork URL (optional)"), "example.com/cover.png");
+    await user.click(screen.getByRole("button", { name: "Save feed" }));
+    await waitFor(() => expect(callsTo("/api/v1/feeds/default").filter((c) => c[1]?.method === "PATCH")).toHaveLength(1));
+    expect(JSON.parse(callsTo("/api/v1/feeds/default")[0][1].body)).toEqual({ artwork_url: "example.com/cover.png" });
   });
 
   it.each([
@@ -175,13 +195,36 @@ describe("Setup", () => {
     expect(done.firstElementChild).toHaveTextContent("1. Admin password (done)");
   });
 
-  it("scrolls the current step into view in the step list", async () => {
+  it("scrolls only the step row on first render, not the page", async () => {
     setState({ password_set: true, steps: { ...allUndone, password: true, ai_provider: true } });
     const scrollIntoView = vi.fn();
     Element.prototype.scrollIntoView = scrollIntoView;
+    const offsetLeft = vi.spyOn(HTMLElement.prototype, "offsetLeft", "get").mockImplementation(function (this: HTMLElement) {
+      return this.getAttribute("aria-current") === "step" ? 400 : 0;
+    });
+    const offsetWidth = vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(100);
+    const clientWidth = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(200);
     renderSetup();
     await screen.findByRole("heading", { name: "Voice" });
-    expect(scrollIntoView.mock.contexts.at(-1)).toBe(screen.getByRole("button", { name: /3\. Voice/ }));
+    expect(screen.getByRole("list", { name: "Setup steps" }).scrollLeft).toBe(350);
+    expect(scrollIntoView).not.toHaveBeenCalled();
+    offsetLeft.mockRestore();
+    offsetWidth.mockRestore();
+    clientWidth.mockRestore();
+    delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+  });
+
+  it("scrolls the new current step into view when the step changes in the session", async () => {
+    setState({ password_set: true, steps: { ...allUndone, password: true, ai_provider: true } });
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    const user = userEvent.setup();
+    renderSetup();
+    await screen.findByRole("heading", { name: "Voice" });
+    await user.click(screen.getByRole("button", { name: "Do this later in Settings" }));
+    await screen.findByRole("heading", { name: "Feed" });
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+    expect(scrollIntoView.mock.contexts[0]).toBe(screen.getByRole("button", { name: /4\. Feed/ }));
     delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
   });
 

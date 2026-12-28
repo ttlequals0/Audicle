@@ -42,7 +42,7 @@ export default function FeedStep() {
   };
 
   return (
-    <form className="space-y-3" onSubmit={submit}>
+    <form className="space-y-3" onSubmit={submit} noValidate>
       <p className="text-sm text-mute">Name your podcast. Everything else keeps its default and can change later.</p>
       <div>
         <label className="label" htmlFor="setup-feed-title">

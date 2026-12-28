@@ -33,7 +33,7 @@ export default function KeyStep({
   };
 
   return (
-    <form onSubmit={submit} className="space-y-3">
+    <form onSubmit={submit} className="space-y-3" noValidate>
       <p className="text-sm text-mute">
         Audicle uses this key to encrypt the API keys, cookie jars and Culvert address it saves.{" "}
         {isMacApp ? "A copy is kept in your Audicle data folder." : (

@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { api, ApiError } from "../lib/api";
 import StatusMessage, { type Msg } from "./StatusMessage";
@@ -7,10 +7,13 @@ export default function SecuritySection({
   passwordSet,
   onChanged,
   setupToken,
+  children,
 }: {
   passwordSet: boolean;
   onChanged: () => void;
   setupToken?: string;
+  // Fields shown above the password, inside the form so Enter in them submits it too.
+  children?: ReactNode;
 }) {
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
@@ -56,7 +59,8 @@ export default function SecuritySection({
   };
 
   return (
-    <form className="space-y-3" onSubmit={submit}>
+    <form className="space-y-3" onSubmit={submit} noValidate>
+      {children}
       {!passwordSet && (
         <p className="text-danger text-sm">
           No password is set. Set one below to restrict admin access.

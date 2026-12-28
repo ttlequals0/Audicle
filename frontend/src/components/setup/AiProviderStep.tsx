@@ -59,7 +59,7 @@ export default function AiProviderStep() {
   };
 
   return (
-    <form className="space-y-3" onSubmit={submit}>
+    <form className="space-y-3" onSubmit={submit} noValidate>
       <p className="text-sm text-mute">
         Audicle uses a language model to clean article text. Processing fails until a provider is set.
       </p>
