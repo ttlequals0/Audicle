@@ -19,8 +19,14 @@ PY=$R/python/bin/python$PBS_PYTHON_MINOR
 
 TMP=$(mktemp -d)
 PIDS=
+stop_holders() {
+  local p
+  [ -f "${HOLDERS:-}" ] || return 0
+  while read -r p; do kill "$p" 2>/dev/null || true; done < "$HOLDERS"
+}
 cleanup() {
   local p
+  stop_holders
   for p in $PIDS; do
     if kill -0 "$p" 2>/dev/null; then kill "$p" 2>/dev/null || true; wait "$p" 2>/dev/null || true; fi
   done
@@ -177,16 +183,19 @@ wait_healthy() {
 }
 
 # Same order as the launcher: wrapper, then web, then worker, all running together. Each child runs through
-# parent_guard.py with an open stdin pipe, as in ProcessPlan; a FIFO stands in for it (the guard exits its child on
-# end of file, so /dev/null would stop it at once). Only this shell holds the write end (fd 9, read-write so the
-# open does not block); each child opens its own read-only end, so closing fd 9 gives every child end of file.
+# parent_guard.py with an open stdin pipe, as in ProcessPlan (the guard exits its child on end of file, so /dev/null
+# would stop it at once). Each child gets its own anonymous pipe, as from the launcher; a holder process that only
+# sleeps has the write end, so stopping the holders gives every child end of file. A named FIFO is not used: macOS
+# did not always report its end of file to a reader that was already waiting.
 GUARD=$R/parent_guard.py
-mkfifo "$TMP/stdin.fifo"
-exec 9<>"$TMP/stdin.fifo"
+HOLDERS=$TMP/holders.pids
+: > "$HOLDERS"
 start() { # start NAME DIR ARGS...
   local name=$1 dir=$2
   shift 2
-  (cd "$dir" && exec "$PY" "$GUARD" "$@") < "$TMP/stdin.fifo" 9<&- > "$TMP/$name.log" 2>&1 &
+  # shellcheck disable=SC2016  # $$ and $0 belong to the holder's shell
+  (cd "$dir" && exec "$PY" "$GUARD" "$@") < <(sh -c 'echo $$ >> "$0"; exec sleep 3600' "$HOLDERS") \
+    > "$TMP/$name.log" 2>&1 &
   STARTED_PID=$!
   PIDS="$PIDS $STARTED_PID"
 }
@@ -230,8 +239,8 @@ if [ "${SMOKE_SKIP_TTS:-0}" != 1 ]; then
   fi
 fi
 
-# Closing the write end must stop every child through the guard, as the launcher's exit does.
-exec 9<&-
+# Closing the write ends must stop every child through the guard, as the launcher's exit does.
+stop_holders
 for _ in 1 2 3 4 5 6 7 8 9 10; do
   STILL=
   for pid in $PIDS; do
@@ -241,12 +250,11 @@ for _ in 1 2 3 4 5 6 7 8 9 10; do
   sleep 1
 done
 if [ -n "$STILL" ]; then
-  # Evidence first: what survived, what its stdin is, and who still holds the FIFO.
+  # Evidence first: what survived and what its stdin is.
   for pid in $STILL; do
     ps -o pid=,stat=,etime=,command= -p "$pid" >&2 || true
     lsof -a -p "$pid" -d 0 >&2 || true
   done
-  lsof "$TMP/stdin.fifo" >&2 || true
   # The web log has the temporary setup token and the host name; leave both out of shared output.
   tail -n 20 "$TMP"/*.log | grep -vE 'setup token|app_starting' >&2 || true
   die "the guard did not stop the children within 10 s of the stdin pipe closing (still running:$STILL)"
