@@ -1,6 +1,6 @@
 # macOS app packaging
 
-These scripts build a self-contained Apple silicon app (arm64, macOS 15.0 or later) and a DMG. They run on a Mac only. Nothing in this directory has been run on a Mac yet: every "expected" line below describes what the script is written to do.
+These scripts build a self-contained Apple silicon app (arm64, macOS 15.0 or later) and a DMG. They run on a Mac only. See Known gaps for the measured results and the open items.
 
 The app bundles Python from python-build-standalone, the backend, the TTS wrapper, the built web UI, a static LGPL ffmpeg, and a Swift launcher. The launcher lives in `packaging/macos/launcher`; see its README for what it does.
 
@@ -14,14 +14,14 @@ No Apple credentials are needed for any step here. Signing is ad-hoc, and the re
    - `swift --version` prints 6.0 or later. If not, install a full Xcode.
    - `uv --version` prints 0.13.10 or later, and `node --version` prints 26.x.
    - `df -h /` shows at least 30 GB free. This figure is an estimate: torch, MLX, the ffmpeg sources, and the bundle are large, and the DMG adds a second copy of the bundle.
-2. Compile and test the launcher first because it has never been compiled:
+2. Compile and test the launcher first:
    ```
    cd packaging/macos/launcher
    swift build -c release 2>&1 | tee ~/audicle-swift-build.log
    swift test 2>&1 | tee ~/audicle-swift-test.log
    cd ../../..
    ```
-   Compile errors are expected on the first try. The riskiest files use AppKit and WebKit, which no test exercises. They are `FirstRunBridge.swift` (its WebKit parts have never been compiled), `MainWindowController.swift`, `AppDelegate.swift`, `ServerController.swift`, and `NetworkExposure.swift`. Swift 6 toolchain strictness (the package builds in Swift 5 language mode) and the `lsof` listener check in `ServerGate.swift` are the next suspects. Fix the build before moving on.
+   If the build fails, fix it before moving on.
 3. Build ffmpeg with `packaging/macos/build_ffmpeg.sh`. It ends with `built ffmpeg 9.1 into dist/macos-cache/prefix`.
 4. Build the app with `packaging/macos/build_app.sh`. It ends with `built dist/Audicle.app (<VERSION>)`, requires network access, and takes the longest.
 5. Sign and package with `SIGN_IDENTITY=- packaging/macos/sign_and_package.sh`. The smoke test requires a valid signature, and ad-hoc is enough.
@@ -40,10 +40,10 @@ No Apple credentials are needed for any step here. Signing is ad-hoc, and the re
 |---|---|
 | Apple silicon Mac, macOS 15 or later | The build checks `uname`. A Mac on macOS 26 works: the scripts pin every compile and download to macOS 15.0. |
 | Xcode command line tools (`xcode-select --install`) | clang, make, git, Swift, `codesign`, `otool`. If `swift build` requires a full Xcode, install it. |
-| uv 0.13.10 or newer | `uv export --locked` reads the repo lockfiles. Older uv rewrites the lockfile revision. `brew install uv`. |
+| uv 0.13.10 or newer | `uv export --locked` reads the repo lockfiles. Older uv rewrites the lockfile revision, and `lib.sh` stops if the system uv is older. `brew install uv`. |
 | Node 26 and npm | The frontend build, same major as the Dockerfile. |
 | Network | PyPI, GitHub, ffmpeg.org, SourceForge, npm. |
-| Free disk | Not measured. Expect several GB for the cache and the bundle (torch and MLX are the bulk). |
+| Free disk | The app is about 2.1 GB and the DMG about 734 MB. The cache size was not measured (torch and MLX are the bulk). |
 
 The scripts are written for the bash 3.2 that macOS includes. `shellcheck` and `bash -n` were run on a Linux machine only.
 
@@ -198,7 +198,7 @@ ffmpeg is built static, LGPL 2.1 or later, with `--disable-autodetect --disable-
 | Protocols | `file`, `pipe` | Every call passes `-protocol_whitelist file,pipe`. |
 | Tools | `ffprobe` | `services/audio.py` `probe_duration`, used by the M4B build. |
 
-The configure flags and the checks were exercised on x86-64 Linux with ffmpeg 9.1 and LAME 3.100 (flags minus the Apple ones, plus `--disable-x86asm`). Audicle's normalize chain, the MP3 encode, and an M4B with chapters and a cover ran correctly on that build. The macOS build is untested.
+The configure flags and the checks were exercised on x86-64 Linux with ffmpeg 9.1 and LAME 3.100 (flags minus the Apple ones, plus `--disable-x86asm`). Audicle's normalize chain, the MP3 encode, and an M4B with chapters and a cover ran correctly on that build. The macOS build also ran correctly (see Known gaps).
 
 ## Entitlements
 
@@ -211,6 +211,16 @@ The MinusPod `allow-dyld-environment-variables` entitlement is omitted because n
 
 ## Known gaps
 
+The launcher, `build_ffmpeg.sh`, `build_app.sh`, `sign_and_package.sh`, and `smoke_test.sh` ran on an Apple M4 Mac with 32 GB, macOS 26.7.1, Xcode 27.3, and Swift 6.4.4, on December 28, 2026, with uv 0.14.0.
+
+| Result | Measured |
+|---|---|
+| Launcher | `swift build -c release` finished with 0 errors and 0 warnings. `swift test` ran 96 tests with 0 failures. |
+| `build_ffmpeg.sh` | Built ffmpeg 9.1 and LAME 3.100 with clang in about 75 s. Neither nasm nor yasm was required. The license and feature checks passed. |
+| `build_app.sh` | Built `dist/Audicle.app` in about 60 to 75 s with downloads cached. The minimum-OS check reported 465 Mach-O files, none above macOS 15.0. |
+| `sign_and_package.sh` | With `SIGN_IDENTITY=-`, produced a valid ad-hoc signature and a DMG of about 734 MB in about 95 s. |
+| `smoke_test.sh` | Passed with a reference WAV in about 30 to 45 s once the model was cached. The wrapper reported device `mlx`, and one `/generate` call returned 2.24 s of audio at 24000 Hz. The PerTh watermark detector scored 1.0 on that audio. The ffmpeg commands (MP3 encode, loudnorm, M4B with chapters and cover, upload decode) worked. |
+
 Still missing or unproven:
 
 | Gap | State |
@@ -220,11 +230,14 @@ Still missing or unproven:
 | Local LLM | None. Cleanup requires a remote or user-run provider. |
 | CI app build | `.github/workflows/macos-tests.yml` builds and tests only the launcher. No workflow runs these scripts or builds the bundle. |
 | Dependency licenses | The bundle includes Audicle, ffmpeg, LAME, Python, and `THIRD_PARTY_NOTICES.md`. It has no inventory of every Python dependency license. |
-| 8 GB Macs | The spike Mac had 32 GB. Nothing here shows that the app runs on 8 GB. |
-| Everything on a Mac | No script here and no launcher source has run on a Mac. The Swift code has never been compiled. |
+| 8 GB Macs | Nothing was tested on an 8 GB machine. |
+| App window | The app window has not been launched by hand, so the look-for list in step 7 is untested. |
+| macOS 15 | Nothing was tested on macOS 15 itself. The minimum-OS check covers the Mach-O files only. |
+| Signing | There is no Developer ID signing or notarization. Only the ad-hoc path ran. |
+| Smoke test child exit | The final check (every child exits within 10 s after the stdin pipe closes) passed in 44 of 45 runs. The cause of the one failure was not captured. The script prints the surviving process, its stdin, and the holders of the pipe when that check fails. |
 | Model prefetch | Nothing is bundled. The launcher's Download speech model action, or the first wrapper start, downloads the MLX weights to the Hugging Face cache in the home folder. |
 | Source builds | `antlr4-python3-runtime`, `feedgen`, `spacy-pkuseg`, and the Perth git pin build from source. Their build backends are fetched without hashes. |
 | One environment | The two locks are installed one after the other, not resolved together. Spike 1 ran both test suites on a freshly resolved combined environment, not this exact install. `uv pip check` output is printed as information only. |
-| Python build | Spike 1 never ran 3.14.11 from python-build-standalone; this is the first run of that build. |
+| Python build | Spike 1 never ran 3.14.11 from python-build-standalone. The smoke test ran on that build. |
 | Checksums | The Python archive checksum is pinned from the release `SHA256SUMS`. The ffmpeg 9.1 checksum was computed from a single download; the download's `.asc` signature was not checked. |
 | Icon | A placeholder: the podcast artwork, scaled. |
