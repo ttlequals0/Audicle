@@ -59,6 +59,19 @@ final class MainWindowController: NSObject, WKNavigationDelegate, WKUIDelegate, 
         NSApp.activate()
     }
 
+    // Opens one page of the app's own origin, such as a Settings deep link.
+    func show(url: URL) {
+        guard isServing(), endpoints().isOwnOrigin(url) else { return }
+        needsLoad = false
+        Task { [self] in
+            await syncLauncherScript()
+            guard isServing() else { return }
+            webView.load(URLRequest(url: url))
+        }
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate()
+    }
+
     func reload() {
         guard isServing() else { return }
         if webView.url == nil {

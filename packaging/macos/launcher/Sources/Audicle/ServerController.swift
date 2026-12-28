@@ -39,6 +39,7 @@ final class ServerController {
     private var cleaningUp = false
     private var nextToStart = 0
     private var activePort: Int?
+    private var pendingExposed = false
     // True while the web process is bound to all interfaces.
     private(set) var isExposed = false
 
@@ -67,8 +68,10 @@ final class ServerController {
 
     // MARK: start
 
-    func start() {
+    // The web process starts on loopback unless exposed is true; the caller decides that from the password state.
+    func start(exposed: Bool = false) {
         guard state == .stopped, children.isEmpty, !cleaningUp else { return }
+        pendingExposed = exposed
         let port = settings.port
         paths.createDirectories()
         // Leftovers from a force-killed launcher hold ports; stopping them takes seconds, so keep it off the main thread.
@@ -102,13 +105,14 @@ final class ServerController {
             onGaveUp?("No free port was available for the speech service.")
             return
         }
-        let allowNetwork = settings.allowNetwork
+        let exposed = pendingExposed
+        isExposed = exposed
         let config = LaunchConfig(
             webPort: port,
             ttsPort: ttsPort,
-            allowNetwork: allowNetwork,
+            exposed: exposed,
             baseURL: LaunchEnvironment.baseURL(
-                allowNetwork: allowNetwork, port: port,
+                exposed: exposed, port: port,
                 networkAddress: { LaunchEnvironment.networkAddress(port: port) })
         )
         specs = ProcessPlan.make(
@@ -179,8 +183,8 @@ final class ServerController {
 
     // MARK: stop
 
-    func restart() {
-        stop { [weak self] in self?.start() }
+    func restart(exposed: Bool = false) {
+        stop { [weak self] in self?.start(exposed: exposed) }
     }
 
     // SIGTERM to every child, then SIGKILL to the groups that are still there after the timeout.
@@ -226,6 +230,7 @@ final class ServerController {
         children.removeAll()
         groups.removeAll()
         activePort = nil
+        isExposed = false
         try? FileManager.default.removeItem(at: pidFileURL)
         setState(.stopped)
         completion()

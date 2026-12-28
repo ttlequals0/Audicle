@@ -98,6 +98,8 @@ struct Endpoints {
     var localBase: String { origin }
     var uiURL: URL { URL(string: "\(origin)/")! }
     var apiBase: String { origin }
+    // The web UI's Settings deep link to the admin password section.
+    var adminAccessURL: URL { URL(string: "\(origin)/settings?category=system&section=admin-access")! }
     var healthURL: URL { URL(string: "\(origin)/health/live")! }
 
     // True only for the exact origin the launcher's own web process serves.

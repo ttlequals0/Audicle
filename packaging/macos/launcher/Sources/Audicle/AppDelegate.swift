@@ -14,7 +14,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         endpoints: { Endpoints(port: SettingsStore.standard.port) },
         launcherSecret: server.secrets.launcher,
         isServing: { [unowned self] in self.isServing },
-        isFirstRun: { [unowned self] in await self.passwordIsUnset() })
+        isFirstRun: { [unowned self] in await self.passwordState() == .unset })
     private lazy var prefetch = ModelPrefetch(environment: {
         let layout = BundleLayout.standard
         return LaunchEnvironment.base(
@@ -43,6 +43,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var forceQuit = false
     private var jobsAlert: NSAlert?
     private var signalSources: [DispatchSourceSignal] = []
+    private var exposureTimer: Timer?
+    private var evaluatingExposure = false
 
     // The one gate for every action that sends credentials to the local server.
     private var isServing: Bool { server.isServing(currentPort: settings.port) }
@@ -56,6 +58,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         wireCallbacks()
 
         server.start()
+        startExposureChecks()
         addressWatcher.start()
         activity.start()
         updates.start()
@@ -103,6 +106,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func shutDown() -> NSApplication.TerminateReply {
         terminating = true
         prefetch.cancel()
+        exposureTimer?.invalidate()
+        exposureTimer = nil
         activity.stop()
         updates.stop()
         guard server.isActive else { return .terminateNow }
@@ -269,12 +274,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: server questions
 
-    // True while the server reports no admin password; the status route is public.
-    private func passwordIsUnset() async -> Bool {
-        guard let reply = await api.get("/api/v1/auth/status", timeout: 3), reply.status == 200,
-              let json = try? JSONSerialization.jsonObject(with: reply.data) as? [String: Any],
-              let passwordSet = json["password_set"] as? Bool else { return false }
-        return !passwordSet
+    // What the server says about the admin password; the status route is public. A failed call is unknown.
+    private func passwordState() async -> PasswordState {
+        let reply = await api.get("/api/v1/auth/status", timeout: 3)
+        return PasswordState.parse(status: reply?.status, data: reply?.data)
+    }
+
+    // MARK: network exposure
+
+    // The web process always starts on loopback. Once the server reports a password, the setting decides.
+    private func startExposureChecks() {
+        let timer = Timer(timeInterval: 30, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.evaluateExposure() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        exposureTimer = timer
+    }
+
+    private func evaluateExposure() {
+        guard isServing, !evaluatingExposure, !terminating, !confirmingQuit, !confirmingRestart else { return }
+        evaluatingExposure = true
+        Task { [self] in
+            let password = await passwordState()
+            evaluatingExposure = false
+            guard isServing, !terminating, !confirmingQuit, !confirmingRestart else { return }
+            let action = NetworkExposure.action(
+                allowNetwork: settings.allowNetwork, password: password, exposed: server.isExposed)
+            switch action {
+            case .none:
+                break
+            case .exposeOnAllInterfaces:
+                server.restart(exposed: true)
+            case .returnToLoopback(let passwordRemoved):
+                server.restart(exposed: false)
+                if passwordRemoved { showPasswordRemoved() }
+            }
+        }
     }
 
     private func runningJobs() async -> Int {
@@ -317,13 +352,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             openWhenReady = false
         }
         if mainWindow.hasLoadedOnce { mainWindow.reload() }
+        evaluateExposure()
         if !settings.didPrefetchModel && !prefetch.isRunning { prefetch.start() }
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         let allowNetwork = settings.allowNetwork
         // On loopback the item stays while Culvert is on, because Culvert gives the feed an address a phone can reach.
-        let hidePhone = !allowNetwork && activity.culvertState == nil
+        let hidePhone = !server.isExposed && activity.culvertState == nil
         let loginEnabled = SMAppService.mainApp.status == .enabled
         for item in networkItems { item.state = allowNetwork ? .on : .off }
         for item in phoneItems { item.isHidden = hidePhone }
@@ -368,7 +404,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
         Task { [self] in
-            guard let feed = await PairingAPI.feed(api, allowNetwork: settings.allowNetwork) else {
+            guard let feed = await PairingAPI.feed(api, allowNetwork: server.isExposed) else {
                 showMessage("Audicle could not find a feed address to share. Sign in to the Audicle window, turn on Allow other devices on my network or Culvert, then try again.")
                 return
             }
@@ -376,9 +412,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    // Turning it on needs a password the server reports; the setting stays off until then.
     @objc private func toggleNetwork() {
-        restartAfterConfirm {
-            self.settings.allowNetwork.toggle()
+        if settings.allowNetwork {
+            restartAfterConfirm(exposed: false) { self.settings.allowNetwork = false }
+            return
+        }
+        Task { [self] in
+            guard await passwordState() == .set else {
+                offerAdminPassword()
+                return
+            }
+            restartAfterConfirm(exposed: true) { self.settings.allowNetwork = true }
         }
     }
 
@@ -426,11 +471,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         restartAfterConfirm()
     }
 
-    private func restartAfterConfirm(beforeRestart: (() -> Void)? = nil) {
+    private func restartAfterConfirm(exposed: Bool = false, beforeRestart: (() -> Void)? = nil) {
         guard !confirmingRestart else { return }
         guard server.state == .running else {
             beforeRestart?()
-            server.restart()
+            server.restart(exposed: exposed)
             return
         }
         confirmingRestart = true
@@ -441,7 +486,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             confirmingRestart = false
             guard proceed, !terminating, !confirmingQuit else { return }
             beforeRestart?()
-            server.restart()
+            server.restart(exposed: exposed)
         }
     }
 
@@ -495,6 +540,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // Ends an open quit or restart dialog so the task waiting on it continues.
     private func dismissJobsAlert() {
         if jobsAlert != nil { NSApp.abortModal() }
+    }
+
+    private func offerAdminPassword() {
+        let alert = NSAlert()
+        alert.messageText = "Set an admin password first"
+        alert.informativeText = "Allow other devices on my network opens Audicle to everyone on your network. Without an admin password, anyone there could use it. Set a password, then turn this on again."
+        let canOpen = isServing
+        if canOpen { alert.addButton(withTitle: "Open admin password settings") }
+        alert.addButton(withTitle: canOpen ? "Cancel" : "OK")
+        if present(alert) == .alertFirstButtonReturn, canOpen {
+            mainWindow.show(url: Endpoints(port: settings.port).adminAccessURL)
+        }
+    }
+
+    private func showPasswordRemoved() {
+        let alert = NSAlert()
+        alert.messageText = "Audicle is limited to this Mac"
+        alert.informativeText = "The admin password was removed, so Audicle stopped listening on your network and is restarting. Set a password again and it opens to your network again, as long as Allow other devices on my network is on."
+        alert.addButton(withTitle: "OK")
+        present(alert)
     }
 
     private func showMessage(_ text: String) {

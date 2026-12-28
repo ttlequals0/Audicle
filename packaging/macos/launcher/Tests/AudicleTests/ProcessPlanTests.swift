@@ -5,7 +5,7 @@ final class ProcessPlanTests: XCTestCase {
     private let layout = BundleLayout(resources: URL(fileURLWithPath: "/App/Contents/Resources"))
     private let paths = AppPaths(root: URL(fileURLWithPath: "/Users/test/Library/Application Support/Audicle"))
     private let secrets = LaunchSecrets(launcher: "LAUNCHER-SECRET-VALUE", tts: "TTS-SECRET-VALUE")
-    private let config = LaunchConfig(webPort: 8000, ttsPort: 51234, allowNetwork: false, baseURL: "http://127.0.0.1:8000")
+    private let config = LaunchConfig(webPort: 8000, ttsPort: 51234, exposed: false, baseURL: "http://127.0.0.1:8000")
 
     private let guardPath = "/App/Contents/Resources/parent_guard.py"
 
@@ -44,7 +44,7 @@ final class ProcessPlanTests: XCTestCase {
     func testWebBindsLoopbackOrAllInterfaces() {
         XCTAssertEqual(plan()[1].arguments,
                        [guardPath, "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", "8000", "--workers", "1"])
-        let open = LaunchConfig(webPort: 8000, ttsPort: 51234, allowNetwork: true, baseURL: "http://mac.local:8000")
+        let open = LaunchConfig(webPort: 8000, ttsPort: 51234, exposed: true, baseURL: "http://mac.local:8000")
         let specs = ProcessPlan.make(layout: layout, paths: paths, config: open, secrets: secrets,
                                      defaults: [:], parent: [:])
         XCTAssertEqual(specs[1].arguments[4], "0.0.0.0")

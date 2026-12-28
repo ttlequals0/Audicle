@@ -5,10 +5,11 @@ import Darwin
 struct LaunchConfig: Equatable {
     let webPort: Int
     let ttsPort: Int
-    let allowNetwork: Bool
+    // True when the web process listens on all interfaces. Decided by NetworkExposure, never by the setting alone.
+    let exposed: Bool
     let baseURL: String
 
-    var bindHost: String { allowNetwork ? "0.0.0.0" : "127.0.0.1" }
+    var bindHost: String { exposed ? "0.0.0.0" : "127.0.0.1" }
     var ttsURL: String { "http://127.0.0.1:\(ttsPort)" }
 }
 
@@ -115,8 +116,8 @@ enum LaunchEnvironment {
     }
 
     // Base URL for feeds and artwork until the user saves one, so setup never asks for it.
-    static func baseURL(allowNetwork: Bool, port: Int, networkAddress: () -> String) -> String {
-        allowNetwork ? networkAddress() : Endpoints(port: port).localBase
+    static func baseURL(exposed: Bool, port: Int, networkAddress: () -> String) -> String {
+        exposed ? networkAddress() : Endpoints(port: port).localBase
     }
 
     static func primaryIPv4() -> String? {

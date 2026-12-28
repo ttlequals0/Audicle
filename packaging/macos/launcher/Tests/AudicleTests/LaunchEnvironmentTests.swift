@@ -9,7 +9,7 @@ final class LaunchEnvironmentTests: XCTestCase {
                           "SOME_OTHER": "must-not-leak"]
 
     private func config(allowNetwork: Bool = false) -> LaunchConfig {
-        LaunchConfig(webPort: 8000, ttsPort: 51234, allowNetwork: allowNetwork,
+        LaunchConfig(webPort: 8000, ttsPort: 51234, exposed: allowNetwork,
                      baseURL: allowNetwork ? "http://mac.local:8000" : "http://127.0.0.1:8000")
     }
 
@@ -91,9 +91,9 @@ final class LaunchEnvironmentTests: XCTestCase {
     }
 
     func testBaseURLChoice() {
-        XCTAssertEqual(LaunchEnvironment.baseURL(allowNetwork: false, port: 8123, networkAddress: { "http://x:1" }),
+        XCTAssertEqual(LaunchEnvironment.baseURL(exposed: false, port: 8123, networkAddress: { "http://x:1" }),
                        "http://127.0.0.1:8123")
-        XCTAssertEqual(LaunchEnvironment.baseURL(allowNetwork: true, port: 8123, networkAddress: { "http://x:1" }),
+        XCTAssertEqual(LaunchEnvironment.baseURL(exposed: true, port: 8123, networkAddress: { "http://x:1" }),
                        "http://x:1")
     }
 
