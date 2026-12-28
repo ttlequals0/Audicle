@@ -25,7 +25,7 @@ An install that already has a password, or that is already configured, is not se
 
 While no admin password exists, every admin route is open (convenience mode). Setting the first password is guarded by a setup token.
 
-- No token is needed when you open the UI from the same machine, or from a private network address (10.x, 172.16-31.x, 192.168.x, link-local, and the IPv6 equivalents), and the request did not come through a reverse proxy.
+- No token is needed when you open the UI from the same machine or from a private network address (10.x, 172.16-31.x, 192.168.x, link-local, and the IPv6 equivalents). The request must not have come through a reverse proxy.
 - A token is needed through a reverse proxy (any `X-Forwarded-*`, `Forwarded`, `X-Real-IP` or `Via` header), from any other address, and from everyone when `AUDICLE_SETUP_TOKEN_REQUIRED=true`.
 - Audicle generates the token on first start and prints it once in the app log (`docker compose logs app`) at WARNING. It is stored in the database and deleted when the password is set. It is never returned by the API.
 - To choose your own token, set `AUDICLE_SETUP_TOKEN`. It wins over the generated one. Remove it after setup.
