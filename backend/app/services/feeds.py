@@ -319,7 +319,7 @@ def ui_media_by_id(conn: sqlite3.Connection) -> dict[str, UiMedia]:
     media: dict[str, UiMedia] = {}
     for row in rows:
         key = ui_key(row, default, password_set=password_set)
-        media[row.id] = UiMedia(key, ui_cover_url(row, default, key))
+        media[row.id] = UiMedia(key, ui_cover_url(row.id, resolve_artwork(row, default), key))
     return media
 
 
@@ -377,13 +377,12 @@ def artwork_path(feed_id: str, artwork: Artwork, key: str | None = None) -> str:
     return f"/media/feed-art/{f'{stem}-{key}' if key else stem}.jpg"
 
 
-def ui_cover_url(row: Feed, default: Feed, key: str | None) -> str:
-    """The cover link the web app loads for ``row``: its image, else the built-in cover."""
+def ui_cover_url(feed_id: str, image: Artwork, key: str | None) -> str:
+    """The cover link the web app loads for a feed's resolved ``image``, else the built-in cover."""
 
-    image = resolve_artwork(row, default)
     if image.owner is not None:
-        return artwork_path(row.id, image, key)
-    return image.url or feed.default_cover_url("", row.id, key)
+        return artwork_path(feed_id, image, key)
+    return image.url or feed.default_cover_url("", feed_id, key)
 
 
 def remove_artwork_file(settings: Settings, feed_id: str, version: str) -> None:

@@ -141,7 +141,7 @@ def _feed_out(
     media_key: str | None,
 ) -> FeedOut:
     """``base`` is the settings overlay and ``default`` the default feed, both read once per request.
-    ``media_key`` goes into the artwork link only (see ``feeds.ui_keys_by_id``)."""
+    ``media_key`` goes into the artwork link only (see ``feeds.ui_media_by_id``)."""
 
     resolved = feeds.effective(row, default)
     current = feeds.as_settings(base, row, default)
@@ -160,7 +160,7 @@ def _feed_out(
         artwork_url=str(resolved.artwork_url),
         artwork_uploaded=bool(row.artwork_version),
         artwork_source=image.source,  # type: ignore[arg-type]
-        artwork_image_url=feeds.ui_cover_url(row, default, media_key),
+        artwork_image_url=feeds.ui_cover_url(row.id, image, media_key),
         explicit=bool(resolved.explicit),
         auth_enabled=bool(resolved.auth_enabled),
         retention_days=int(resolved.retention_days or 0),

@@ -32,7 +32,7 @@ export default function EncryptionKeyReveal({
     else return;
     focusNext.current = null;
   }, [key]);
-  // The confirmed status replaces the tick that had focus; a hidden key has no Hide button to take it.
+  // The confirmed status replaces the tick that had focus.
   useEffect(() => {
     if (ack.isSuccess) hideRef.current?.focus();
   }, [ack.isSuccess]);
