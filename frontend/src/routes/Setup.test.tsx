@@ -69,7 +69,6 @@ const culvertBody = () => ({
   identity_exists: false,
   crypto_ready: true,
   feed_auth_enabled: false,
-  remote_base: null,
   status: { state: culvertOn ? "connected" : "disabled", lastError: null, lastConnectedAt: null },
 });
 
