@@ -401,7 +401,9 @@ def test_a_relayed_feed_has_every_link_on_the_remote_base_and_unchanged_guids(en
                           'transcript', 'chapters'}
     assert {k: v for k, v in links.items() if not (v.startswith(BASE + '/') or v == BASE)} == {}
     assert links['self'] == f'{BASE}/rss/{FEED_HASH}.xml?key={KEY}'
-    assert links['itunes_image'] == f'{BASE}/media/default-{KEY}.jpg'
+    with database.connection(env) as conn:
+        feed_id = feeds.get_default(conn).id
+    assert links['itunes_image'] == f'{BASE}/media/default-{feed_id}-{KEY}.jpg'
     assert links['enclosure'].startswith(f'{BASE}/media/ep.mp3') and f'key={KEY}' in links['enclosure']
     assert 'test_feed' not in links['self']
     assert BASE.encode() not in local.get('/rss/test_feed.xml', params={'key': KEY}).content
