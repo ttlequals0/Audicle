@@ -30,7 +30,7 @@ final class SleepAssertion {
             reason as CFString,
             &id)
         isHeld = result == kIOReturnSuccess
-        NSLog("Audicle: idle sleep held off (%@)", isHeld ? "ok" : "failed")
+        LauncherLog.shared.log(isHeld ? .info : .warning, "idle sleep held off: \(isHeld ? "ok" : "failed")")
     }
 
     func release() {
@@ -38,7 +38,7 @@ final class SleepAssertion {
         IOPMAssertionRelease(id)
         id = IOPMAssertionID(0)
         isHeld = false
-        NSLog("Audicle: idle sleep no longer held off")
+        LauncherLog.shared.log(.info, "idle sleep no longer held off")
     }
 
     deinit { if isHeld { IOPMAssertionRelease(id) } }

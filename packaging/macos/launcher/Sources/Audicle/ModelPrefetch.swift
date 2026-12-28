@@ -6,6 +6,14 @@ enum PrefetchStep: Equatable {
     // The build is CAMOUFOX_BROWSER from server.env.
     case browser
 
+    // Fixed text for the launcher log.
+    var logName: String {
+        switch self {
+        case .model: return "speech model"
+        case .browser: return "browser"
+        }
+    }
+
     // Status line text; the browser download reports no byte progress, so it has no percentage.
     func statusText(percent: Int?) -> String? {
         switch self {
@@ -112,6 +120,7 @@ final class ModelPrefetch {
     private var queue: [PrefetchStep] = []
     private var highWater = 0
     private var permanentFailure = false
+    private var stepStarted: Date?
 
     init(layout: BundleLayout = .standard, paths: AppPaths = .standard, environment: @escaping () -> [String: String]) {
         self.layout = layout
@@ -124,12 +133,14 @@ final class ModelPrefetch {
     func start(model: Bool, browser: Bool) {
         guard process == nil else { return }
         queue = PrefetchModels.steps(model: model, browser: browser)
+        LauncherLog.shared.log(.info, "download queue: \(queue.map(\.logName).joined(separator: ", "))")
         cancelled = false
         next()
     }
 
     private func next() {
         guard let step = queue.first else {
+            LauncherLog.shared.log(.info, "downloads finished")
             currentStep = nil
             onProgress?(nil)
             onFinish?(true)
@@ -145,7 +156,7 @@ final class ModelPrefetch {
         case .browser:
             guard PrefetchModels.browserPin(env) != nil,
                   let build = env["CAMOUFOX_BROWSER"], let sha256 = env["CAMOUFOX_BROWSER_SHA256"] else {
-                NSLog("Audicle: browser download could not start: CAMOUFOX_BROWSER or CAMOUFOX_BROWSER_SHA256 is missing from server.env")
+                LauncherLog.shared.log(.error, "browser download could not start: CAMOUFOX_BROWSER or CAMOUFOX_BROWSER_SHA256 is missing from server.env")
                 currentStep = nil
                 onProgress?(nil)
                 onFinish?(false)
@@ -185,10 +196,13 @@ final class ModelPrefetch {
             try p.run()
             process = p
             currentStep = step
+            stepStarted = Date()
+            LauncherLog.shared.log(.info, "download started: \(step.logName)")
             // Refreshes the status line: the browser step has no progress events of its own.
             onProgress?(nil)
         } catch {
-            NSLog("Audicle: download could not start: %@", error.localizedDescription)
+            let detail = error as NSError
+            LauncherLog.shared.log(.error, "download could not start: \(step.logName) (error \(detail.domain) \(detail.code))")
             currentStep = nil
             onProgress?(nil)
             onFinish?(false)
@@ -197,6 +211,7 @@ final class ModelPrefetch {
 
     func cancel() {
         cancelled = true
+        if process != nil { LauncherLog.shared.log(.info, "download cancelled") }
         queue.removeAll()
         process?.terminate()
     }
@@ -205,12 +220,18 @@ final class ModelPrefetch {
         process = nil
         buffer.removeAll()
         if cancelled { currentStep = nil; onProgress?(nil); return }
+        let seconds = String(format: "%.1f", Date().timeIntervalSince(stepStarted ?? Date()))
         if ok {
+            LauncherLog.shared.log(.info, "download finished: \(queue.first?.logName ?? "unknown") in \(seconds) s")
             onStepFinish?(queue.removeFirst())
             next()
         } else {
             // The browser script exits 3 for a permanent failure; the error event may arrive after the exit.
-            if let step = queue.first { onStepFailed?(step, permanentFailure || status == 3) }
+            let permanent = permanentFailure || status == 3
+            LauncherLog.shared.log(
+                .error,
+                "download failed: \(queue.first?.logName ?? "unknown") after \(seconds) s, exit status \(status), permanent: \(permanent ? "yes" : "no")")
+            if let step = queue.first { onStepFailed?(step, permanent) }
             currentStep = nil
             onProgress?(nil)
             onFinish?(false)
@@ -232,9 +253,10 @@ final class ModelPrefetch {
             // Totals grow as files start, so the raw percentage can dip; the bar only moves forward.
             highWater = max(highWater, percent)
             onProgress?(highWater)
-        case .error(let message, let permanent):
+        case .error(_, let permanent):
             if permanent { permanentFailure = true }
-            NSLog("Audicle: download error: %@", message)
+            // The message can hold URLs and paths, so it is not logged.
+            LauncherLog.shared.log(.warning, "download reported an error (permanent: \(permanent ? "yes" : "no"))")
         case nil:
             break
         }

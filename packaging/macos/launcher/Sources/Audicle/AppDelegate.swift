@@ -43,12 +43,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var forceQuit = false
     private var jobsAlert: NSAlert?
     private var signalSources: [DispatchSourceSignal] = []
+    private let log = LauncherLog.shared
 
     // The one gate for every action that sends credentials to the local server.
     private var isServing: Bool { server.isServing(currentPort: settings.port) }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        paths.createDirectories()
+        log.open(at: paths.logFile(for: "launcher"))
+        let build = BuildInfo.load(from: layout.resources.appendingPathComponent("BUILD_INFO"))
+        let os = ProcessInfo.processInfo.operatingSystemVersion
         openWhenReady = !Self.wasLaunchedAsLoginItem()
+        log.log(
+            .info,
+            "app start: version \(build.version), commit \(build.commit), macOS \(os.majorVersion).\(os.minorVersion).\(os.patchVersion), login item launch: \(openWhenReady ? "no" : "yes")")
         api.cookieHeader = { [unowned self] in await self.mainWindow.sessionCookieHeader() }
         installSignalHandlers()
         buildMainMenu()
@@ -70,9 +78,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return false
     }
 
+    func applicationWillTerminate(_ notification: Notification) {
+        log.log(.info, "app quit")
+        log.flush()
+    }
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         // A second quit request does not wait for a clean stop.
         if terminating {
+            log.log(.warning, "second quit request; killing the processes now")
             server.killNow()
             return .terminateNow
         }
@@ -103,6 +117,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func shutDown() -> NSApplication.TerminateReply {
         terminating = true
+        log.log(.info, "quit: stopping the stack")
         prefetch.cancel()
         activity.stop()
         updates.stop()
@@ -110,7 +125,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         server.stop { NSApp.reply(toApplicationShouldTerminate: true) }
         // Quit must finish even if the stop callback never runs.
         let watchdog = Timer(timeInterval: 15, repeats: false) { [server] _ in
-            MainActor.assumeIsolated { server.killNow() }
+            MainActor.assumeIsolated {
+                LauncherLog.shared.log(.error, "quit watchdog fired after 15 s; killing the processes")
+                server.killNow()
+            }
+            LauncherLog.shared.flush()
             exit(0)
         }
         RunLoop.main.add(watchdog, forMode: .common)
@@ -258,6 +277,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             source.setEventHandler { [weak self] in
                 MainActor.assumeIsolated {
                     guard let self else { return }
+                    self.log.log(.info, "quit signal received")
                     self.forceQuit = true
                     if self.confirmingQuit {
                         self.dismissJobsAlert()
@@ -346,10 +366,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 prefetched: settings.prefetchedBrowser, failed: settings.failedBrowser, pin: pin)
         let model = !settings.didPrefetchModel
         guard model || browser else { return }
+        log.log(.info, "download requested (\(manual ? "manual" : "automatic"))")
         prefetch.start(model: model, browser: browser)
     }
 
     private func serverBecameReady() {
+        log.log(.info, "server ready; window opens: \(openWhenReady ? "yes" : "no")")
         if openWhenReady {
             mainWindow.show()
             openWhenReady = false
@@ -417,7 +439,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // Saves the setting and restarts the stack so the web process binds as the setting says. The setting changes
     // only after the jobs question is answered, so Cancel leaves it as it was.
     @objc private func toggleNetwork() {
-        restartAfterConfirm(beforeRestart: { [settings] in settings.allowNetwork.toggle() })
+        restartAfterConfirm(reason: "network setting changed", beforeRestart: { [settings, log] in
+            settings.allowNetwork.toggle()
+            log.log(.info, "network setting is now \(settings.allowNetwork ? "on" : "off")")
+        })
     }
 
     @objc private func toggleLogin() {
@@ -428,6 +453,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 try SMAppService.mainApp.register()
             }
         } catch {
+            let detail = error as NSError
+            log.log(.warning, "login item change failed (error \(detail.domain) \(detail.code))")
             let alert = NSAlert()
             alert.messageText = "Could not change the login setting"
             alert.informativeText = error.localizedDescription
@@ -461,14 +488,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func restartServer() {
-        restartAfterConfirm()
+        restartAfterConfirm(reason: "user restart")
     }
 
-    private func restartAfterConfirm(beforeRestart: (() -> Void)? = nil) {
+    private func restartAfterConfirm(reason: String, beforeRestart: (() -> Void)? = nil) {
         guard !confirmingRestart else { return }
         guard server.state == .running else {
             beforeRestart?()
-            server.restart(retryRender: true)
+            server.restart(retryRender: true, reason: reason)
             return
         }
         confirmingRestart = true
@@ -478,9 +505,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             var proceed = !quitting
             if proceed, count > 0 { proceed = await confirmRestart(jobs: count) }
             confirmingRestart = false
-            guard proceed, !terminating, !confirmingQuit else { return }
+            guard proceed, !terminating, !confirmingQuit else {
+                log.log(.info, "restart cancelled (\(reason))")
+                return
+            }
             beforeRestart?()
-            server.restart(retryRender: true)
+            server.restart(retryRender: true, reason: reason)
         }
     }
 

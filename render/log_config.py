@@ -93,7 +93,7 @@ class TextFormatter(logging.Formatter):
     """Human-readable single line for local runs."""
 
     def format(self, record: logging.LogRecord) -> str:
-        base = f"{record.levelname:<5} {record.name} {record.getMessage()}"
+        base = f"{self.formatTime(record, '%H:%M:%S')} {record.levelname:<5} {record.name} {record.getMessage()}"
         extras = _extras(record)
         if extras:
             base = f"{base} [{' '.join(f'{k}={v}' for k, v in extras.items())}]"
