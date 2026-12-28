@@ -4,7 +4,6 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { AuthProvider, useAuth } from "./lib/auth";
 import { api } from "./lib/api";
 import { useHealthLive } from "./lib/useHealthLive";
-import { needsSetup, useSetupState } from "./lib/setup";
 import PullToRefresh from "./components/PullToRefresh";
 import OpenModeBanner from "./components/OpenModeBanner";
 import UpdateBanner from "./components/UpdateBanner";
@@ -64,7 +63,6 @@ function Shell() {
   const healthQ = useHealthLive();
   const qc = useQueryClient();
   const locked = !!status?.password_set && !status.authenticated;
-  const setupQ = useSetupState(!loading && !failed && !locked && !status?.setup_complete);
   // App-wide pull-to-refresh: a no-arg invalidate refetches every active
   // query, so a pull on Home/Feed/Settings refreshes whatever that page shows.
   const refreshAll = useCallback(() => qc.invalidateQueries(), [qc]);
@@ -83,7 +81,7 @@ function Shell() {
 
   // Hold a neutral splash until auth status resolves so protected UI never
   // flashes before the gate decides.
-  if (loading || (!failed && !locked && setupQ.isLoading)) return <div className="min-h-screen bg-ink" />;
+  if (loading) return <div className="min-h-screen bg-ink" />;
   if (failed) {
     return (
       <main className="min-h-screen safe-x py-10 text-danger">
@@ -105,7 +103,7 @@ function Shell() {
     );
   }
 
-  if (setupQ.data && needsSetup(setupQ.data) && location.pathname !== "/setup") {
+  if (status?.setup_needed && location.pathname !== "/setup") {
     return <Navigate to="/setup" replace />;
   }
 

@@ -64,3 +64,15 @@ def steps(conn: sqlite3.Connection, settings: Settings, password_set: bool) -> d
         "feed": default_feed.title.strip() != packaged_title or bool((default_feed.author or "").strip()),
         "feed_access": settings_store.get(conn, FEED_ACCESS_KEY) in FEED_ACCESS_CHOICES,
     }
+
+
+def needs_setup(conn: sqlite3.Connection, settings: Settings, password_set: bool) -> bool:
+    """A fresh install the app sends to /setup: unfinished, no password, and no step touched.
+
+    An open-mode install already configured (provider, voice or feed) is left alone.
+    """
+
+    if is_complete(conn, password_set) or password_set:
+        return False
+    done = steps(conn, settings, password_set)
+    return not (done["ai_provider"] or done["voice"] or done["feed"])

@@ -143,6 +143,11 @@ function SetupFlow({ state }: { state: SetupState }) {
 
 export default function Setup() {
   const setupQ = useSetupState();
+  const { refresh } = useAuth();
+  // The shell reads setup_needed from the auth status, so keep it in step with each saved step.
+  useEffect(() => {
+    if (setupQ.data) refresh();
+  }, [setupQ.data, setupQ.dataUpdatedAt, refresh]);
   if (setupQ.isLoading) return <p className="text-sm text-mute">Loading setup...</p>;
   if (setupQ.isError || !setupQ.data) {
     return (

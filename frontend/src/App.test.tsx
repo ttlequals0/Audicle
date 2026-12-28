@@ -17,15 +17,6 @@ vi.mock("./routes/Feed", () => ({ default: () => <h1>Feed page</h1> }));
 vi.mock("./routes/Settings", () => ({ default: () => <h1>Settings page</h1> }));
 vi.mock("./routes/Setup", () => ({ default: () => <h1>Setup page</h1> }));
 
-const steps = { password: false, ai_provider: false, voice: false, feed: false, feed_access: false };
-let setupState: Record<string, unknown> = {
-  complete: true,
-  password_set: true,
-  token_required: false,
-  steps: { ...steps, password: true },
-  is_mac_app: false,
-};
-
 function renderApp() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
@@ -40,7 +31,6 @@ function renderApp() {
 beforeEach(() => {
   apiMock.mockImplementation((path: string) => {
     if (path === "/api/v1/auth/status") return Promise.resolve({ password_set: true, authenticated: true });
-    if (path === "/api/v1/setup/state") return Promise.resolve(setupState);
     return Promise.resolve({});
   });
 });
@@ -92,42 +82,32 @@ describe("App main focus", () => {
 });
 
 describe("App setup gate", () => {
-  const withSetup = (state: Record<string, unknown>, passwordSet: boolean) => {
-    setupState = { token_required: false, is_mac_app: false, ...state };
+  const withStatus = (status: Record<string, unknown>) =>
     apiMock.mockImplementation((path: string) => {
-      if (path === "/api/v1/auth/status") return Promise.resolve({ password_set: passwordSet, authenticated: true });
-      if (path === "/api/v1/setup/state") return Promise.resolve(setupState);
+      if (path === "/api/v1/auth/status") return Promise.resolve({ authenticated: true, ...status });
       return Promise.resolve({});
     });
-  };
 
   it("sends a fresh install to /setup", async () => {
-    withSetup({ complete: false, password_set: false, steps }, false);
+    withStatus({ password_set: false, setup_complete: false, setup_needed: true });
     renderApp();
     expect(await screen.findByRole("heading", { name: "Setup page" })).toBeInTheDocument();
   });
 
-  it("leaves an existing open-mode install alone", async () => {
-    withSetup({ complete: false, password_set: false, steps: { ...steps, ai_provider: true, feed: true } }, false);
+  it("leaves an existing open-mode install alone and never fetches the setup state", async () => {
+    withStatus({ password_set: false, setup_complete: false, setup_needed: false });
     renderApp();
     expect(await screen.findByRole("heading", { name: "Home page" })).toBeInTheDocument();
-  });
-
-  it("does not fetch setup state once auth status reports setup complete", async () => {
-    apiMock.mockImplementation((path: string) => {
-      if (path === "/api/v1/auth/status") {
-        return Promise.resolve({ password_set: true, authenticated: true, setup_complete: true });
-      }
-      return Promise.resolve({});
-    });
-    renderApp();
-    await screen.findByRole("heading", { name: "Home page" });
     expect(apiMock).not.toHaveBeenCalledWith("/api/v1/setup/state");
   });
 
-  it("leaves a complete install alone", async () => {
-    withSetup({ complete: true, password_set: true, steps: { ...steps, password: true } }, true);
+  it("does not fetch the setup state on Home or Settings of a complete install", async () => {
+    const user = userEvent.setup();
+    withStatus({ password_set: true, setup_complete: true });
     renderApp();
-    expect(await screen.findByRole("heading", { name: "Home page" })).toBeInTheDocument();
+    await screen.findByRole("heading", { name: "Home page" });
+    await user.click(screen.getByRole("link", { name: "Settings" }));
+    await screen.findByRole("heading", { name: "Settings page" });
+    expect(apiMock).not.toHaveBeenCalledWith("/api/v1/setup/state");
   });
 });

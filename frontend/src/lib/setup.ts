@@ -27,12 +27,6 @@ export function useSetupState(enabled = true) {
   });
 }
 
-// Only a fresh install is sent to /setup. An open-mode install that is already
-// configured (provider, voice or feed done) is left alone.
-export function needsSetup(s: SetupState): boolean {
-  return !s.complete && !s.password_set && !s.steps.ai_provider && !s.steps.voice && !s.steps.feed;
-}
-
 // Index into SETUP_STEP_IDS of the first undone step; SETUP_STEP_IDS.length means all done.
 export function firstUndoneIndex(s: SetupState): number {
   const i = SETUP_STEP_IDS.findIndex((id) => !s.steps[id]);

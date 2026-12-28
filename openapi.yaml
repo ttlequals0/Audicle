@@ -4630,6 +4630,10 @@ components:
           type: boolean
           title: Setup Complete
           default: false
+        setup_needed:
+          type: boolean
+          title: Setup Needed
+          default: false
       additionalProperties: false
       type: object
       required:

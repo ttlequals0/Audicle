@@ -84,6 +84,7 @@ class StatusResponse(BaseModel):
     csrf_token: str | None = None
     is_mac_app: bool = False
     setup_complete: bool = False
+    setup_needed: bool = False
 
 
 class AuthActionResponse(BaseModel):
@@ -136,6 +137,9 @@ async def get_status(
         csrf_token=csrf_token,
         is_mac_app=get_settings().AUDICLE_MAC_APP,
         setup_complete=setup.is_complete(conn, password_set),
+        setup_needed=setup.needs_setup(
+            conn, runtime_settings.overlay_from_conn(get_settings(), conn), password_set
+        ),
     )
 
 

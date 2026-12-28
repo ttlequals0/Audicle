@@ -1,5 +1,5 @@
 import { Fragment, StrictMode } from "react";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
@@ -9,7 +9,7 @@ import { feedRow } from "../test/feedFixtures";
 import Setup from "./Setup";
 import KeyStep from "../components/setup/KeyStep";
 
-const { apiMock, ApiErrorMock } = vi.hoisted(() => {
+const { refreshMock, apiMock, ApiErrorMock } = vi.hoisted(() => {
   class ApiErrorMock extends Error {
     status: number;
     detail: unknown;
@@ -21,14 +21,14 @@ const { apiMock, ApiErrorMock } = vi.hoisted(() => {
       this.detail = reason;
     }
   }
-  return { apiMock: vi.fn(), ApiErrorMock };
+  return { apiMock: vi.fn(), refreshMock: vi.fn(), ApiErrorMock };
 });
 
 vi.mock("../lib/api", () => ({ api: apiMock, ApiError: ApiErrorMock, readCsrf: () => null }));
 vi.mock("../components/QrCode", () => ({ default: ({ label }: { label: string }) => <div role="img" aria-label={label} /> }));
 vi.mock("../components/ModelField", () => ({ default: () => <div>model field</div> }));
 vi.mock("../components/VoicesWidget", () => ({ default: () => <div>voices widget</div> }));
-vi.mock("../lib/auth", () => ({ useAuth: () => ({ refresh: vi.fn() }) }));
+vi.mock("../lib/auth", () => ({ useAuth: () => ({ refresh: refreshMock }) }));
 
 const allUndone = { password: false, ai_provider: false, voice: false, feed: false, feed_access: false };
 let state: Record<string, unknown>;
@@ -42,8 +42,11 @@ function setState(over: Record<string, unknown>) {
   state = { complete: false, password_set: false, token_required: false, is_mac_app: false, crypto_ready: true, key_source: "generated", key_acknowledged: true, steps: allUndone, ...over };
 }
 
+let lastClient: QueryClient;
+
 function renderSetup(strict = false) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  lastClient = client;
   const Mode = strict ? StrictMode : Fragment;
   render(
     <Mode>
@@ -99,6 +102,15 @@ afterEach(() => {
 const callsTo = (path: string) => apiMock.mock.calls.filter((c) => c[0] === path);
 
 describe("Setup", () => {
+  it("refreshes the auth status each time the setup state is read, without looping", async () => {
+    refreshMock.mockClear();
+    renderSetup();
+    await screen.findByRole("heading", { name: "Admin password" });
+    await waitFor(() => expect(refreshMock).toHaveBeenCalledTimes(1));
+    await act(() => lastClient.invalidateQueries({ queryKey: ["setup-state"] }));
+    await waitFor(() => expect(refreshMock).toHaveBeenCalledTimes(2));
+  });
+
   it("shows the token field only when required", async () => {
     renderSetup();
     await screen.findByRole("heading", { name: "Admin password" });

@@ -171,8 +171,9 @@ export interface AuthStatus {
   password_set: boolean;
   authenticated: boolean;
   csrf_token: string | null;
-  // The setup marker, so the app skips /setup/state once setup is done.
   setup_complete?: boolean;
+  // A fresh install the app sends to /setup, so the shell never fetches /setup/state.
+  setup_needed?: boolean;
   is_mac_app?: boolean;
 }
 

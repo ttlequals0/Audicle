@@ -323,6 +323,32 @@ def test_auth_status_setup_complete_follows_the_marker(open_env: Path) -> None:
         assert client.get("/api/v1/auth/status").json()["setup_complete"] is True
 
 
+def test_auth_status_setup_needed_only_for_an_untouched_open_install(open_env: Path, monkeypatch) -> None:
+    monkeypatch.setattr(voices, "filled_slots", lambda: [])
+    with database.connection(open_env) as conn:
+        runtime_settings.set_value(conn, "LLM_MODEL", "")
+        feeds.update(conn, feeds.get_default(conn).id, {"title": "Audicle", "author": ""})
+        conn.commit()
+    with _client() as client:
+        assert client.get("/api/v1/auth/status").json()["setup_needed"] is True
+        monkeypatch.setattr(voices, "filled_slots", lambda: [1])
+        assert client.get("/api/v1/auth/status").json()["setup_needed"] is False
+        monkeypatch.setattr(voices, "filled_slots", lambda: [])
+        assert client.post("/api/v1/setup/complete").status_code == 200
+        assert client.get("/api/v1/auth/status").json()["setup_needed"] is False
+
+
+def test_auth_status_setup_needed_is_false_once_a_password_is_set(open_env: Path, monkeypatch) -> None:
+    monkeypatch.setattr(voices, "filled_slots", lambda: [])
+    with database.connection(open_env) as conn:
+        runtime_settings.set_value(conn, "LLM_MODEL", "")
+        auth.set_password(conn, PW)
+        setup.mark_started(conn)
+    with _client() as client:
+        _login(client)
+        assert client.get("/api/v1/auth/status").json()["setup_needed"] is False
+
+
 KEY = "/api/v1/setup/encryption-key"
 ACK = "/api/v1/setup/encryption-key/acknowledge"
 NO_PASSWORD_DETAIL = "Set the admin password before viewing the encryption key"
