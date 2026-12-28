@@ -1,4 +1,5 @@
 import { useState, useEffect, useId, type ReactNode } from "react";
+import { sectionSlug } from "../lib/settingsSections";
 import { SectionVisibleContext } from "./SectionVisibleContext";
 import { useSettingsSearch } from "./SettingsSearchContext";
 
@@ -54,7 +55,7 @@ export default function CollapsibleSection({
   searchKey,
   openRequested = false,
 }: CollapsibleSectionProps) {
-  const key = storageKey ?? `settings-section-${title.toLowerCase().replace(/\s+/g, "-")}`;
+  const key = storageKey ?? `settings-section-${sectionSlug(title)}`;
   const [open, setOpen] = usePersistentOpen(key, defaultOpen);
   useEffect(() => {
     if (openRequested) setOpen(true);

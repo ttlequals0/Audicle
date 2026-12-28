@@ -9,6 +9,7 @@ import {
   SidecarSettingsPayload,
 } from "../lib/api";
 import { useAuth } from "../lib/auth";
+import { sectionSlug } from "../lib/settingsSections";
 import { useHealthLive } from "../lib/useHealthLive";
 import { useUnsavedChanges } from "../lib/useUnsavedChanges";
 import CollapsibleSection from "../components/CollapsibleSection";
@@ -718,6 +719,19 @@ export default function SettingsRoute() {
       return next;
     });
   };
+  // CollapsibleSection opens in its own effect, which runs before this one, so the param is spent once seen.
+  const requestedSection = params.get("section");
+  useEffect(() => {
+    if (!requestedSection) return;
+    setParams(
+      (previous) => {
+        const next = new URLSearchParams(previous);
+        next.delete("section");
+        return next;
+      },
+      { replace: true },
+    );
+  }, [requestedSection, setParams]);
   const clearSearch = () => {
     setQInput("");
     searchInputRef.current?.focus();
@@ -1100,7 +1114,7 @@ export default function SettingsRoute() {
                     storageKey={name === "Admin access" ? "settings-section-security" : undefined}
                     searchKey={name}
                     defaultOpen={name === "System info"}
-                    openRequested={name === "Admin access" && params.get("section") === "admin-access"}
+                    openRequested={params.get("section") === sectionSlug(name)}
                   >
                     {widgets[name]}
                   </CollapsibleSection>
@@ -1116,6 +1130,7 @@ export default function SettingsRoute() {
                   active={active}
                   searchKey={group}
                   defaultOpen={group === "LLM"}
+                  openRequested={params.get("section") === sectionSlug(group)}
                 >
                   {GROUP_NOTES[group] && (
                     <p className="text-sm text-dim mb-4 leading-relaxed">{GROUP_NOTES[group]}</p>

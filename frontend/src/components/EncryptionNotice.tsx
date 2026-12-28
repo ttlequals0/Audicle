@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import { SecretEncryption } from "../lib/api";
 import { SECRET_ENCRYPTION_LOST_KEY_DOCS_URL } from "../lib/docs";
+import { settingsSectionLink } from "../lib/settingsSections";
 import { WARNING_TONE } from "../lib/tones";
 import EncryptionHint from "./EncryptionHint";
 
@@ -51,7 +52,7 @@ export default function EncryptionNotice({
       {keyUnconfirmed && (
         <p>
           You have not confirmed that you saved the encryption key.{" "}
-          <Link to="/settings?category=system&section=admin-access" className="underline hover:no-underline">
+          <Link to={settingsSectionLink("System", "Admin access")} className="underline hover:no-underline">
             Open Admin access
           </Link>
         </p>

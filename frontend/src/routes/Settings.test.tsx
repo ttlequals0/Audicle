@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
@@ -371,12 +371,15 @@ describe("SettingsRoute secret encryption", () => {
 
   const healthy = { crypto_ready: true, key_source: "env", plaintext_secrets: 0, unreadable_secrets: 0, key_acknowledged: false };
 
+  const LocationProbe = () => <output data-testid="location">{useLocation().search}</output>;
+
   function renderWithAuth(category: string) {
     render(
       <QueryClientProvider client={createClient()}>
         <AuthProvider>
           <MemoryRouter initialEntries={[`/settings?category=${category}`]}>
             <SettingsRoute />
+            <LocationProbe />
           </MemoryRouter>
         </AuthProvider>
       </QueryClientProvider>
@@ -478,6 +481,26 @@ describe("SettingsRoute secret encryption", () => {
       expect(screen.getByRole("button", { name: /^Admin access/ })).toHaveAttribute("aria-expanded", "false");
       await user.click(screen.getByRole("link", { name: "Open Admin access" }));
       await waitFor(() => expect(screen.getByRole("button", { name: /^Admin access/ })).toHaveAttribute("aria-expanded", "true"));
+    });
+
+    it("opens the section on every click of the reminder link and drops the section from the URL", async () => {
+      withKey({});
+      renderWithAuth("system");
+      const user = userEvent.setup();
+      const toggle = () => screen.getByRole("button", { name: /^Admin access/ });
+      const link = await screen.findByRole("link", { name: "Open Admin access" });
+      await user.click(link);
+      await waitFor(() => expect(toggle()).toHaveAttribute("aria-expanded", "true"));
+      await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent("?category=system"));
+      expect(screen.getByTestId("location")).not.toHaveTextContent("section=");
+      await user.click(toggle());
+      expect(toggle()).toHaveAttribute("aria-expanded", "false");
+      await user.click(screen.getByRole("link", { name: "Open Admin access" }));
+      await waitFor(() => expect(toggle()).toHaveAttribute("aria-expanded", "true"));
+      expect(localStorage.getItem("settings-section-security")).toBe("true");
+      await user.click(toggle());
+      expect(toggle()).toHaveAttribute("aria-expanded", "false");
+      expect(localStorage.getItem("settings-section-security")).toBe("false");
     });
 
     it("has no top-of-page reminder before a password is set", async () => {
