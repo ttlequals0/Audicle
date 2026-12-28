@@ -1,0 +1,181 @@
+#!/usr/bin/env bash
+# Checks a built bundle the way the launcher runs it. Usage: smoke_test.sh [path/to/Audicle.app]
+#   SMOKE_NO_GPU=1       skip the MPS and MLX tensor checks (a Mac VM with no GPU)
+#   SMOKE_TTS_START=1    also start the TTS wrapper and wait for its model (downloads gigabytes on first run)
+set -euo pipefail
+. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+
+require_mac_arm64
+require_cmd curl otool codesign openssl lsof
+
+APP_PATH=${1:-$APP}
+R=$APP_PATH/Contents/Resources
+PY=$R/python/bin/python$PBS_PYTHON_MINOR
+[ -x "$PY" ] || die "no bundle at $APP_PATH"
+PORT=8000   # app/listen.py, tts-wrapper/listen.py and render/listen.py all bind 8000; there is no port setting yet
+
+TMP=$(mktemp -d)
+PIDS=
+cleanup() {
+  local p
+  for p in $PIDS; do
+    if kill -0 "$p" 2>/dev/null; then kill "$p" 2>/dev/null || true; wait "$p" 2>/dev/null || true; fi
+  done
+  rm -rf "$TMP"
+}
+trap cleanup EXIT
+touch "$TMP/marker"
+sleep 1
+
+note "bundle shape"
+for p in Info.plist MacOS/$APP_NAME Frameworks Resources/server.env Resources/bin/ffmpeg Resources/bin/ffprobe \
+         Resources/app/app/main.py Resources/app/static/ui/index.html Resources/app/VERSION \
+         Resources/tts-wrapper/main.py Resources/tts-wrapper/listen.py Resources/licenses/FFMPEG-NOTICE.txt; do
+  [ -e "$APP_PATH/Contents/$p" ] || die "bundle lacks Contents/$p"
+done
+PLIST=$APP_PATH/Contents/Info.plist
+[ "$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$PLIST")" = "$MACOS_MIN_VERSION" ] \
+  || die "LSMinimumSystemVersion is not $MACOS_MIN_VERSION"
+[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$PLIST")" = "$APP_VERSION" ] \
+  || die "CFBundleShortVersionString does not match VERSION ($APP_VERSION)"
+[ "$(tr -d '[:space:]' < "$R/app/VERSION")" = "$APP_VERSION" ] || die "bundled VERSION does not match the repo VERSION"
+PREFIX=$("$PY" -I -c 'import sys; print(sys.prefix)')
+case "$PREFIX" in "$R"/python*) ;; *) die "python resolved its prefix outside the bundle: $PREFIX" ;; esac
+echo "version $APP_VERSION, minimum macOS $MACOS_MIN_VERSION, python prefix inside the bundle"
+
+note "signature"
+if codesign --verify --deep --strict "$APP_PATH" 2>"$TMP/codesign.err"; then
+  echo "codesign verify ok"
+else
+  cat "$TMP/codesign.err" >&2
+  die "the bundle is not validly signed (run sign_and_package.sh first, ad-hoc is enough)"
+fi
+
+note "load commands and minimum OS"
+bad=0
+while IFS= read -r -d '' f; do
+  # Lines ending in ":" are per-architecture file headers, not load commands.
+  if otool -L "$f" 2>/dev/null | grep -v ':$' | grep -E '/opt/homebrew|/usr/local|/Users/|/Library/Frameworks'; then
+    echo "  in ${f#"$APP_PATH"/}" >&2
+    bad=1
+  fi
+done < <(macho_files "$APP_PATH")
+[ "$bad" = 0 ] || die "bundled binaries reference paths outside the bundle and the system"
+echo "no load command points at Homebrew, /usr/local or a user directory"
+check_macho_minos "$APP_PATH"
+
+# The environment the launcher builds: static defaults, then per-launch values.
+SUPPORT=$TMP/support
+mkdir -p "$SUPPORT" "$TMP/home"
+set -a; . "$R/server.env"; set +a
+export HOME=$TMP/home
+export PATH=$R/bin:/usr/bin:/bin:/usr/sbin:/sbin
+export DATA_DIR=$SUPPORT/data REFERENCE_DIR=$SUPPORT/reference PROMPTS_DIR=$SUPPORT/prompts CORRECTIONS_DIR=$SUPPORT/corrections
+export APP_BIND_HOST=127.0.0.1 TTS_BIND_HOST=127.0.0.1 BASE_URL="http://localhost:$PORT"
+AUDICLE_APP_LAUNCHER_SECRET=$(openssl rand -hex 16)
+TTS_SERVICE_SECRET=$(openssl rand -hex 16)
+export AUDICLE_APP_LAUNCHER_SECRET TTS_SERVICE_SECRET
+export TTS_URL="http://127.0.0.1:$PORT" TTS_REFERENCE_PATH=$SUPPORT/reference/voice.wav
+export HF_HOME=$SUPPORT/hf TTS_HOME=$SUPPORT/tts_home XDG_CACHE_HOME=$SUPPORT/cache NUMBA_CACHE_DIR=$SUPPORT/numba MPLCONFIGDIR=$SUPPORT/mpl
+
+note "ffmpeg: license and Audicle's own commands"
+"$R/bin/ffmpeg" -hide_banner -version | sed -n 1,2p
+"$R/bin/ffprobe" -hide_banner -version | sed -n 1p
+FF_LICENSE=$("$R/bin/ffmpeg" -hide_banner -L | tr '\n' ' ')
+grep -q 'GNU Lesser General Public License' <<<"$FF_LICENSE" || die "bundled ffmpeg is not LGPL"
+FF_VERSION=$("$R/bin/ffmpeg" -hide_banner -version)
+if grep -Eq -- '--enable-(gpl|nonfree|version3)' <<<"$FF_VERSION"; then die "bundled ffmpeg was built with a GPL flag"; fi
+"$PY" -I - "$TMP/tone.wav" "$TMP/cover.jpg" <<'PY'
+import math, struct, sys, wave
+from PIL import Image
+with wave.open(sys.argv[1], "wb") as w:
+    w.setnchannels(1); w.setsampwidth(2); w.setframerate(24000)
+    w.writeframes(b"".join(struct.pack("<h", int(9000 * math.sin(2 * math.pi * (200 + (i // 2000) % 7 * 40) * i / 24000))) for i in range(24000 * 8)))
+Image.new("RGB", (64, 64), (200, 30, 30)).save(sys.argv[2])
+PY
+# The filter chain from backend/app/services/audio.py (_PRE_LOUDNORM_FILTERS, the two-pass gain form, _POST_LOUDNORM_FILTERS).
+PRE="agate=threshold=-25dB:ratio=1.4:attack=10:release=250,afftdn=nf=-70,acompressor=threshold=-20dB:ratio=2:attack=80:release=200:makeup=1dB"
+POST="equalizer=f=150:t=q:w=2:g=1,equalizer=f=250:t=q:w=2:g=-3,equalizer=f=3000:t=q:w=2:g=2,equalizer=f=5500:t=q:w=2:g=-4,equalizer=f=9000:t=q:w=2:g=-2,highpass=f=63"
+"$R/bin/ffmpeg" -hide_banner -nostdin -i "$TMP/tone.wav" -af "$PRE,loudnorm=I=-16:TP=-1.5:LRA=11:print_format=json" -f null - 2>"$TMP/loudnorm.txt" \
+  || { tail -n 20 "$TMP/loudnorm.txt" >&2; die "loudnorm measurement pass failed"; }
+grep -q '"input_i"' "$TMP/loudnorm.txt" || die "loudnorm printed no measurement"
+"$R/bin/ffmpeg" -hide_banner -loglevel error -nostdin -y -i "$TMP/tone.wav" \
+  -af "$PRE,volume=1.50dB,$POST,alimiter=limit=0.841395:attack=2:release=25:level=false" \
+  -c:a libmp3lame -b:a 96k -ar 44100 -ac 2 "$TMP/ep.mp3"
+printf ";FFMETADATA1\ntitle=Test\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=0\nEND=4000\ntitle=One\n" > "$TMP/meta.txt"
+printf "file '%s'\nfile '%s'\n" "$TMP/ep.mp3" "$TMP/ep.mp3" > "$TMP/list.txt"
+"$R/bin/ffmpeg" -hide_banner -loglevel error -nostdin -y -f concat -safe 0 -i "$TMP/list.txt" -i "$TMP/meta.txt" -i "$TMP/cover.jpg" \
+  -map 0:a -map_metadata 1 -map_chapters 1 -map 2:v -c:v copy -disposition:v:0 attached_pic \
+  -c:a aac -ac 1 -b:a 64k -movflags +faststart -f ipod "$TMP/book.m4b"
+DUR=$("$R/bin/ffprobe" -v error -show_entries format=duration -of default=nw=1:nk=1 "$TMP/book.m4b")
+awk -v d="$DUR" 'BEGIN { exit !(d > 15 && d < 17) }' || die "the m4b duration is $DUR s, expected about 16 s"
+"$R/bin/ffmpeg" -hide_banner -loglevel error -nostdin -y -protocol_whitelist file,pipe -i "$TMP/book.m4b" -t 3 -ac 1 -ar 24000 \
+  -c:a pcm_s16le -f wav "$TMP/decoded.wav"
+echo "mp3 encode, loudnorm, m4b with chapters and cover, and upload decode all worked (m4b $DUR s)"
+
+note "python stack"
+(cd "$R/app" && "$PY" -B -c "import app.main, app.worker, soundfile, torch; print('backend imports ok')")
+(cd "$R/tts-wrapper" && "$PY" -B -c "import main, chatterbox_engine, mlx.core, mlx_audio; print('wrapper imports ok')")
+if [ "${SMOKE_NO_GPU:-0}" = 1 ]; then
+  echo "SMOKE_NO_GPU=1: skipping the MPS and MLX tensor checks"
+else
+  "$PY" -B -I - <<'PY' || die "the GPU checks failed (set SMOKE_NO_GPU=1 only on a Mac without a GPU)"
+import mlx.core as mx
+import torch
+
+assert torch.backends.mps.is_available(), "torch MPS is not available"
+x = torch.ones(512, 512, device="mps")
+want = 512.0 * 512 * 512
+assert abs(float((x @ x).sum().cpu()) - want) < 1e-3 * want, "MPS matmul gave a wrong result"
+assert mx.default_device().type == mx.DeviceType.gpu, "MLX has no GPU device"
+y = mx.ones((512, 512))
+assert abs(float((y @ y).sum().item()) - want) < 1e-3 * want, "MLX matmul gave a wrong result"
+print("torch MPS and MLX Metal ok")
+PY
+fi
+
+# lsof exits 0 and prints when something already listens.
+if lsof -nP -iTCP:"$PORT" -sTCP:LISTEN >/dev/null 2>&1; then die "port $PORT is in use; stop what listens there first"; fi
+
+wait_healthy() {
+  local url=$1 pid=$2 log=$3 limit=$4 deadline=$((SECONDS + $4))
+  until curl -fsS -o /dev/null "$url"; do
+    if ! kill -0 "$pid" 2>/dev/null; then tail -n 40 "$log" >&2; die "process exited before $url answered"; fi
+    if [ "$SECONDS" -ge "$deadline" ]; then tail -n 40 "$log" >&2; die "$url did not answer within $limit s"; fi
+    sleep 2
+  done
+}
+
+note "web process and worker on 127.0.0.1:$PORT"
+(cd "$R/app" && exec "$PY" -m app.listen) > "$TMP/web.log" 2>&1 &
+WEB_PID=$!
+PIDS="$WEB_PID"
+(cd "$R/app" && exec "$PY" -m app.worker) > "$TMP/worker.log" 2>&1 &
+WORKER_PID=$!
+PIDS="$PIDS $WORKER_PID"
+wait_healthy "http://127.0.0.1:$PORT/health/live" "$WEB_PID" "$TMP/web.log" 120
+curl -fsS "http://127.0.0.1:$PORT/health/ready" >/dev/null || die "/health/ready failed"
+INDEX=$(curl -fsS "http://127.0.0.1:$PORT/")
+grep -qi '<div id="root"' <<<"$INDEX" || die "the web UI is not served at /"
+sleep 3
+kill -0 "$WORKER_PID" 2>/dev/null || { tail -n 40 "$TMP/worker.log" >&2; die "the worker exited"; }
+echo "web /health/live, /health/ready and the UI answered; worker still running"
+kill "$WEB_PID" "$WORKER_PID" 2>/dev/null || true
+wait "$WEB_PID" "$WORKER_PID" 2>/dev/null || true
+PIDS=
+
+if [ "${SMOKE_TTS_START:-0}" = 1 ]; then
+  note "tts wrapper (waits for the model; first run downloads it)"
+  (cd "$R/tts-wrapper" && exec "$PY" listen.py) > "$TMP/tts.log" 2>&1 &
+  TTS_PID=$!
+  PIDS="$TTS_PID"
+  wait_healthy "http://127.0.0.1:$PORT/health/live" "$TTS_PID" "$TMP/tts.log" 3600
+  echo "wrapper /health/live answered"
+else
+  echo "TTS wrapper start skipped (SMOKE_TTS_START=1 runs it)"
+fi
+
+note "bundle left untouched"
+CHANGED=$(find "$APP_PATH" -newer "$TMP/marker" -print | head -n 10)
+[ -z "$CHANGED" ] || { echo "$CHANGED" >&2; die "files inside the bundle changed while the processes ran (bytecode or caches written into the bundle?)"; }
+echo "smoke test passed"
