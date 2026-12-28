@@ -16,6 +16,8 @@ services:
       - path: .env
         required: false
     environment:
+      TTS_SERVICE_SECRET: ${TTS_SERVICE_SECRET:-}
+      RENDER_SERVICE_SECRET: ${RENDER_SERVICE_SECRET:-}
       RENDER_URL: ${RENDER_URL-http://render:8000}
       # Encrypts stored secrets. Recommended for any deployment that keeps API keys.
       AUDICLE_MASTER_PASSPHRASE: ${AUDICLE_MASTER_PASSPHRASE:-}
@@ -63,6 +65,7 @@ services:
     # RENDER_URL=http://render:8000 by default. Disable it in Settings.
     image: ttlequals0/audicle-render:${BUILD_VERSION:-latest}
     environment:
+      - RENDER_SERVICE_SECRET=${RENDER_SERVICE_SECRET:-}
       - RENDER_PROXY_URL=http://${RENDER_PROXY_IP:-172.30.0.3}:3128
       - RENDER_PROXY_IP=${RENDER_PROXY_IP:-172.30.0.3}
     # Headful Firefox needs a large /dev/shm or it crashes mid-render; the Docker
@@ -101,6 +104,7 @@ services:
     networks:
       - app-network
     environment:
+      - TTS_SERVICE_SECRET=${TTS_SERVICE_SECRET:-}
       - TTS_DEVICE=${TTS_DEVICE:-cuda}
       - TTS_LANGUAGE=${TTS_LANGUAGE:-en}
       # Generation knobs (temperature, repetition penalty, top_p, top_k, seed,
@@ -110,6 +114,8 @@ services:
       - TTS_SAMPLE_RATE=${TTS_SAMPLE_RATE:-24000}
       # Legacy environment defaults; saved wrapper settings override these.
       # Configure transcription and model selection from Settings.
+      - WHISPER_DEVICE=${WHISPER_DEVICE:-}
+      - WHISPER_COMPUTE_TYPE=${WHISPER_COMPUTE_TYPE:-}
       - WHISPER_ENABLED=${WHISPER_ENABLED:-false}
       - WHISPER_MODEL=${WHISPER_MODEL:-base}
       # Memory ladder (0.55.0). This process serves hundreds of chunks from one

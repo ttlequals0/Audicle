@@ -20,6 +20,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from app.config import RUNTIME_SETTING_BOUNDS, Settings, get_settings
+from app.core import database
 from app.core.paths import feed_artwork_path
 from app.services import (
     auth,
@@ -34,6 +35,7 @@ from app.services import (
     source_fallbacks_store,
 )
 from app.services.atomic_write import write_bytes_atomic
+from app.services.jobs import UnknownFeedError as UnknownFeedError
 
 # Settings key -> feeds column, for every feed-backed field except the auth key.
 SETTING_FIELDS: dict[str, str] = {
@@ -81,14 +83,6 @@ class SlugConflictError(Exception):
 
 class InvalidFeedValueError(ValueError):
     """A feed field value outside what the column accepts."""
-
-
-class UnknownFeedError(LookupError):
-    """A feed reference (id or slug) that matches no feed."""
-
-    def __init__(self, ref: str) -> None:
-        super().__init__(f"unknown feed {ref!r}")
-        self.ref = ref
 
 
 class DefaultFeedError(Exception):
@@ -288,8 +282,10 @@ def effective_auth(feed: Feed, default: Feed) -> tuple[bool, str | None]:
     only the on/off toggle inherits from the default feed.
     """
 
-    resolved = effective(feed, default)
-    return bool(resolved.auth_enabled), (resolved.auth_key or None)
+    if feed.is_default:
+        feed = with_env_auth(feed)
+    enabled = feed.auth_enabled if feed.auth_enabled is not None else with_env_auth(default).auth_enabled
+    return bool(enabled), feed.auth_key or None
 
 
 def ui_key(feed: Feed, default: Feed, *, password_set: bool) -> str | None:
@@ -448,9 +444,8 @@ def as_settings(base: Settings, feed: Feed, default: Feed) -> Settings:
             update[key] = value
     artwork = resolve_artwork(feed, default)
     if artwork.owner is not None:
-        enabled, own_key = effective_auth(feed, default)
         update["FEED_ARTWORK_URL"] = base.BASE_URL.rstrip("/") + artwork_path(
-            feed.id, artwork, own_key if enabled else None
+            feed.id, artwork, resolved.auth_key if resolved.auth_enabled else None
         )
     return base.model_copy(update=update)
 
@@ -473,14 +468,15 @@ def _clean_artwork_url(value: str) -> str:
     if not value:
         return value
     problem = InvalidFeedValueError("Artwork URL must be an absolute http or https URL with a host.")
-    if any(ch.isspace() for ch in value):
+    if any(ch.isspace() or ord(ch) < 32 or ch == "\x7f" for ch in value):
         raise problem
     try:
         parts = urlsplit(value)
         host = parts.hostname
+        port = parts.port
     except ValueError as exc:
         raise problem from exc
-    if parts.scheme not in ("http", "https") or not host:
+    if parts.scheme not in ("http", "https") or not host or port == 0 or parts.username is not None:
         raise problem
     return value
 
@@ -569,6 +565,13 @@ def update(conn: sqlite3.Connection, feed_id: str, changes: dict[str, Any]) -> F
             assignments["slug"] = slug.feed_slug(assignments["title"])
         else:
             assignments[field] = _clean_field(field, value)
+    if "auth_enabled" in assignments:
+        resolved = with_env_auth(feed) if feed.is_default else feed
+        enabled = assignments["auth_enabled"]
+        if enabled is None and feed.is_default:
+            enabled = get_settings().FEED_AUTH_ENABLED
+        if enabled and not resolved.auth_key:
+            assignments["auth_key"] = feed_auth.generate_key()
     if "slug" in assignments:
         _validate_slug_free(conn, str(assignments["slug"]), feed_id)
     if assignments:
@@ -625,18 +628,31 @@ def delete(conn: sqlite3.Connection, settings: Settings, feed_id: str) -> None:
         raise UnknownFeedError(feed_id)
     if feed.is_default:
         raise DefaultFeedError("the default feed cannot be deleted")
-    placeholders = ",".join("?" for _ in _IN_FLIGHT)
-    busy = conn.execute(
-        f"SELECT 1 FROM jobs WHERE feed_id = ? AND status IN ({placeholders}) LIMIT 1",
-        (feed_id, *_IN_FLIGHT),
-    ).fetchone()
-    if busy is not None:
-        raise FeedBusyError("the feed has queued or processing jobs")
+
+    def ensure_idle() -> None:
+        placeholders = ",".join("?" for _ in _IN_FLIGHT)
+        busy = conn.execute(
+            f"SELECT 1 FROM jobs WHERE feed_id = ? AND status IN ({placeholders}) "
+            "UNION ALL SELECT 1 FROM books b JOIN book_m4b m ON b.id = m.book_id "
+            "WHERE b.feed_id = ? AND m.state = 'building' LIMIT 1",
+            (feed_id, *_IN_FLIGHT, feed_id),
+        ).fetchone()
+        if busy is not None:
+            raise FeedBusyError("Wait for jobs and audiobook builds to finish before deleting this feed.")
+
+    ensure_idle()
     retention.purge_older_than(settings, 0, feed_id=feed_id)
     for row in conn.execute("SELECT id FROM books WHERE feed_id = ?", (feed_id,)).fetchall():
-        books.delete_book(conn, settings, row["id"])
-    conn.execute("BEGIN IMMEDIATE")
-    try:
+        with database.upload_staging_lock(settings.DATA_DIR, row["id"]):
+            books.delete_book(conn, settings, row["id"], feed_id=feed_id)
+    with database.write_transaction(conn):
+        # A job, upload, or move may have arrived during the purge.
+        ensure_idle()
+        if conn.execute(
+            "SELECT 1 FROM episodes WHERE feed_id = ? UNION ALL SELECT 1 FROM books WHERE feed_id = ? LIMIT 1",
+            (feed_id, feed_id),
+        ).fetchone():
+            raise FeedBusyError("The feed changed during deletion. Review its contents and try again.")
         conn.execute(
             "DELETE FROM jobs WHERE feed_id = ? "
             "AND id NOT IN (SELECT job_id FROM episodes WHERE job_id IS NOT NULL)",
@@ -644,11 +660,6 @@ def delete(conn: sqlite3.Connection, settings: Settings, feed_id: str) -> None:
         )
         conn.execute("DELETE FROM feed_host_rules WHERE feed_id = ?", (feed_id,))
         conn.execute("DELETE FROM feeds WHERE id = ?", (feed_id,))
-        conn.execute("COMMIT")
-    except Exception:
-        if conn.in_transaction:
-            conn.execute("ROLLBACK")
-        raise
     remove_artwork_files(settings, feed_id)
 
 
@@ -666,28 +677,22 @@ def replace_host_rules(conn: sqlite3.Connection, rules: list[tuple[str, str]]) -
     rules untouched. Rules never move existing episodes."""
 
     resolved: dict[str, str] = {}
-    for raw_host, ref in rules:
-        try:
-            host = source_fallbacks_store.validate_host(raw_host)
-        except ValueError as exc:
-            raise InvalidFeedValueError(str(exc)) from exc
-        if host in resolved:
-            raise InvalidFeedValueError(f"duplicate host rule for {host}")
-        feed = get_by_ref(conn, ref)
-        if feed is None:
-            raise UnknownFeedError(ref)
-        resolved[host] = feed.id
-    conn.execute("BEGIN IMMEDIATE")
-    try:
+    with database.write_transaction(conn):
+        for raw_host, ref in rules:
+            try:
+                host = source_fallbacks_store.validate_host(raw_host)
+            except ValueError as exc:
+                raise InvalidFeedValueError(str(exc)) from exc
+            if host in resolved:
+                raise InvalidFeedValueError(f"duplicate host rule for {host}")
+            feed = get_by_ref(conn, ref)
+            if feed is None:
+                raise UnknownFeedError(ref)
+            resolved[host] = feed.id
         conn.execute("DELETE FROM feed_host_rules")
         conn.executemany(
             "INSERT INTO feed_host_rules (host, feed_id) VALUES (?, ?)", list(resolved.items())
         )
-        conn.execute("COMMIT")
-    except Exception:
-        if conn.in_transaction:
-            conn.execute("ROLLBACK")
-        raise
 
 
 def match_host(conn: sqlite3.Connection, url: str) -> Feed | None:
@@ -729,13 +734,11 @@ def move_episode(conn: sqlite3.Connection, episode_id: str, feed_id: str) -> lis
     GUIDs are untouched. Every feed the rows leave and the target feed bump.
     Returns the ids of every episode that moved."""
 
-    if get(conn, feed_id) is None:
-        raise UnknownFeedError(feed_id)
-    if not jobs.episode_exists(conn, episode_id):
-        raise LookupError(f"unknown episode {episode_id}")
-    chapter = books.chapter_for_episode(conn, episode_id)
-    conn.execute("BEGIN IMMEDIATE")
-    try:
+    with database.write_transaction(conn):
+        _require(conn, feed_id)
+        if not jobs.episode_exists(conn, episode_id):
+            raise LookupError(f"unknown episode {episode_id}")
+        chapter = books.chapter_for_episode(conn, episode_id)
         if chapter is not None:
             book = chapter[0]
             ids = [
@@ -761,9 +764,4 @@ def move_episode(conn: sqlite3.Connection, episode_id: str, feed_id: str) -> lis
         conn.execute(f"UPDATE jobs SET feed_id = ? WHERE episode_id IN ({placeholders})", [feed_id, *ids])
         for touched_id in (touched | {feed_id}) - {None}:
             feed_revision.bump(conn, touched_id)
-        conn.execute("COMMIT")
-    except Exception:
-        if conn.in_transaction:
-            conn.execute("ROLLBACK")
-        raise
     return ids

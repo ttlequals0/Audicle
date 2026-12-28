@@ -14,7 +14,7 @@ from app.core import database
 from app.services import books, feed_revision, feeds, jobs
 from fastapi.testclient import TestClient
 
-from tests.conftest import simple_epub
+from tests.conftest import _freeze_now, simple_epub
 from tests.test_api_feeds import API, _client, _db, _default_id, _make_feed, _publish, _submit
 from tests.test_migration_034 import _KEY, _seed_033
 
@@ -71,15 +71,6 @@ def test_deleting_a_book_with_null_feed_id_still_bumps_the_default_feed(env: Pat
         assert client.delete(f"{API}/books/{book['book_id']}").status_code == 204
     conn = _db(env)
     assert feed_revision.current(conn, default_id).revision > before
-
-
-def _freeze_now(monkeypatch: pytest.MonkeyPatch, fake_now: datetime) -> None:
-    class _Frozen(datetime):
-        @classmethod
-        def now(cls, tz=None):
-            return fake_now
-
-    monkeypatch.setattr(worker, "datetime", _Frozen)
 
 
 def _seed_old_job(conn, job_id: str, feed_id: str) -> None:

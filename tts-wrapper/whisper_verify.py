@@ -63,9 +63,11 @@ class WhisperVerifier:
                             "compute_type": self._compute_type,
                         },
                     )
+                    device, _, index = self._device.partition(":")
                     self._model = WhisperModel(
                         self._model_name,
-                        device=self._device,
+                        device=device,
+                        device_index=int(index or 0),
                         compute_type=self._compute_type,
                     )
         return self._model

@@ -73,6 +73,7 @@ class Settings(BaseSettings):
         env_file=".env",
         env_file_encoding="utf-8",
         case_sensitive=False,
+        hide_input_in_errors=True,
         # ignore (not forbid): nothing should block startup -- a leftover or
         # legacy env var (or a deprecated auth key) is ignored rather than
         # fatal. Operational config is set at runtime via the Settings UI.
@@ -321,9 +322,9 @@ class Settings(BaseSettings):
     # is the operator's own; empty means a generated one is used. REQUIRED asks
     # for it from every caller. The launcher secret is the Mac app's per-launch
     # proof that a request comes from the app itself.
-    AUDICLE_SETUP_TOKEN: str = ""
+    AUDICLE_SETUP_TOKEN: SecretStr = SecretStr("")
     AUDICLE_SETUP_TOKEN_REQUIRED: bool = False
-    AUDICLE_APP_LAUNCHER_SECRET: str = ""
+    AUDICLE_APP_LAUNCHER_SECRET: SecretStr = SecretStr("")
     AUDICLE_MAC_APP: bool = False
 
     # Shared secrets for the TTS wrapper and the render sidecar. Env-only and
@@ -622,8 +623,9 @@ class Settings(BaseSettings):
 
     @field_validator("AUDICLE_SETUP_TOKEN")
     @classmethod
-    def _validate_setup_token(cls, value: str) -> str:
-        if value.strip() and len(value.strip()) < 16:
+    def _validate_setup_token(cls, value: SecretStr) -> SecretStr:
+        token = value.get_secret_value().strip()
+        if token and len(token) < 16:
             raise ValueError("AUDICLE_SETUP_TOKEN must be at least 16 characters")
         return value
 

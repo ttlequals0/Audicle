@@ -141,9 +141,9 @@ def _validate(key: str, value: Any) -> None:
         if not isinstance(value, str) or not _MODEL_RE.fullmatch(value):
             raise HTTPException(status_code=400, detail=f"{key} must be a valid model identifier")
     elif key == "WHISPER_DEVICE" and (
-        not isinstance(value, str) or value not in {"cuda", "cpu"}
+        not isinstance(value, str) or not re.fullmatch(r"cuda(:\d+)?|cpu", value)
     ):
-        raise HTTPException(status_code=400, detail="WHISPER_DEVICE must be cuda or cpu")
+        raise HTTPException(status_code=400, detail="WHISPER_DEVICE must be cuda, cuda:N, or cpu.")
     elif key == "WHISPER_ENABLED" and not isinstance(value, bool):
         raise HTTPException(status_code=400, detail="WHISPER_ENABLED must be boolean")
     elif key == "LOG_LEVEL" and (

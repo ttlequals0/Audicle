@@ -37,15 +37,7 @@ LAUNCHER_HEADER = "x-audicle-launcher-secret"
 LOCKOUT_PREFIX = "setup:"
 _TOKEN_BYTES = 32
 
-PROXY_MARKER_HEADERS = (
-    "x-forwarded-for",
-    "forwarded",
-    "x-forwarded-proto",
-    "x-forwarded-host",
-    "x-forwarded-port",
-    "x-real-ip",
-    "via",
-)
+PROXY_MARKER_HEADERS = {"forwarded", "x-real-ip", "via"}
 
 # Loopback, RFC 1918 and link-local only; CGNAT (Tailscale) is deliberately absent. Not the
 # ssrf.py list: that one includes CGNAT and excludes loopback and link-local.
@@ -91,13 +83,21 @@ def host_is_local(host: str) -> bool:
     """True when the Host header names localhost or a loopback IP literal."""
 
     host = host.strip()
+    port = None
     if host.startswith("["):
-        end = host.find("]")
-        if end < 0:
+        name, end, rest = host[1:].partition("]")
+        if not end or (rest and not rest.startswith(":")):
             return False
-        name = host[1:end]
+        if rest:
+            port = rest[1:]
+    elif host.count(":") == 1:
+        name, port = host.split(":")
     else:
-        name = host.rsplit(":", 1)[0] if host.count(":") == 1 else host
+        name = host
+    if port is not None and not (
+        port.isascii() and port.isdigit() and len(port) <= 5 and int(port) <= 65535
+    ):
+        return False
     name = name.rstrip(".").lower()
     if name == "localhost":
         return True
@@ -114,6 +114,13 @@ def secrets_match(supplied: str | None, expected: str | None) -> bool:
     return hmac.compare_digest(supplied.encode(), expected.encode())
 
 
+def is_proxied(header_names: Iterable[str]) -> bool:
+    """True when any header marks the request as forwarded by a proxy."""
+
+    names = {h.lower() for h in header_names}
+    return bool(names & PROXY_MARKER_HEADERS) or any(h.startswith("x-forwarded-") for h in names)
+
+
 def launcher_secret_valid(peer: str | None, supplied: str | None, settings: Settings) -> bool:
     """The Mac launcher's per-launch secret, accepted from a loopback peer only."""
 
@@ -121,7 +128,7 @@ def launcher_secret_valid(peer: str | None, supplied: str | None, settings: Sett
     return (
         parsed is not None
         and parsed.is_loopback
-        and secrets_match(supplied, settings.AUDICLE_APP_LAUNCHER_SECRET.strip())
+        and secrets_match(supplied, settings.AUDICLE_APP_LAUNCHER_SECRET.get_secret_value().strip())
     )
 
 
@@ -139,8 +146,7 @@ def decide(
 
     if launcher_ok:
         return SetupDecision(SETUP_NONE, token, source)
-    names = {h.lower() for h in header_names}
-    direct = not any(h in names for h in PROXY_MARKER_HEADERS) and host_is_local(host)
+    direct = not is_proxied(header_names) and host_is_local(host)
     parsed = parse_ip(peer or "")
     if direct and parsed is not None and not required:
         if parsed.is_loopback:
@@ -159,7 +165,7 @@ def effective_token(
     Reads only unless ``create``; request paths must not write.
     """
 
-    env = settings.AUDICLE_SETUP_TOKEN.strip()
+    env = settings.AUDICLE_SETUP_TOKEN.get_secret_value().strip()
     if env:
         return env, SOURCE_ENV
     if auth.is_password_set(conn):
@@ -189,18 +195,17 @@ def announce_generated_token(conn: sqlite3.Connection, settings: Settings) -> No
     if source != SOURCE_GENERATED or token is None or token in _announced:
         return
     _announced.add(token)
-    opening = (
-        "First-run setup: enter this setup token on the setup page to set the password"
-        if settings.AUDICLE_SETUP_TOKEN_REQUIRED
-        else "First-run setup needs no token from this machine or a private network; to set the "
-        "password through a reverse proxy or from a public address, enter this setup token"
-    )
     where = (
-        "`web.log` in the Audicle log folder"
+        "open `web.log` in the Audicle log folder"
         if settings.AUDICLE_MAC_APP
-        else "`docker compose logs app`"
+        else "in Docker, run 'docker compose logs app'"
     )
-    logger.warning("%s: %s (find it again in the app log, e.g. %s)", opening, token, where)
+    logger.warning(
+        "First-run setup token: %s. If Audicle prompts for a token, enter it with the first "
+        "admin password. To find the token, %s.",
+        token,
+        where,
+    )
 
 
 def decision_for(

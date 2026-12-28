@@ -43,6 +43,18 @@ LEXICON_SYNC_LOCK_FILENAME = ".lexicon-sync.lock"
 BACKUP_PREFIX = "podcast.db.backup-"
 
 
+@contextmanager
+def write_transaction(conn: sqlite3.Connection) -> Iterator[None]:
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        yield
+        conn.execute("COMMIT")
+    except BaseException:
+        if conn.in_transaction:
+            conn.execute("ROLLBACK")
+        raise
+
+
 def db_path(data_dir: Path) -> Path:
     return Path(data_dir) / DB_FILENAME
 

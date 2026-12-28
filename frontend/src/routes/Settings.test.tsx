@@ -414,7 +414,7 @@ describe("SettingsRoute secret encryption", () => {
       renderSystem()({ ...crypto, ...over });
       const base = apiMock.getMockImplementation()!;
       apiMock.mockImplementation((path: string, options?: RequestInit) => {
-        if (path === "/api/v1/auth/status") return Promise.resolve({ password_set: passwordSet, authenticated: true, is_mac_app: isMacApp });
+        if (path === "/api/v1/auth/status") return Promise.resolve({ password_set: passwordSet, authenticated: true, is_mac_app: isMacApp, setup_token_required: !passwordSet });
         if (path === "/api/v1/setup/encryption-key") return Promise.resolve({ key: SECRET });
         return base(path, options);
       });
@@ -714,10 +714,16 @@ describe("SettingsRoute secret encryption", () => {
       expect(screen.queryByRole("button", { name: "Show encryption key" })).not.toBeInTheDocument();
     });
 
-    it("asks nothing and shows nothing while no password is set", async () => {
+    it("accepts a setup token for the first password and hides the encryption key", async () => {
       withKey({}, false);
       await openAdminAccess();
-      await screen.findByLabelText(/^Password \(minimum/);
+      const user = userEvent.setup();
+      await user.type(await screen.findByLabelText(/^Password \(minimum/), "longpassword");
+      await user.type(screen.getByLabelText("Setup token"), "tok123{Enter}");
+      await waitFor(() => expect(apiMock).toHaveBeenCalledWith("/api/v1/auth/password", expect.objectContaining({
+        method: "PUT",
+        headers: { "X-Audicle-Setup-Token": "tok123" },
+      })));
       expect(screen.queryByRole("button", { name: "Show encryption key" })).not.toBeInTheDocument();
     });
 

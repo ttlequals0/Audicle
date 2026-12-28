@@ -18,6 +18,7 @@ MARKERS = [
     "X-Forwarded-Proto",
     "X-Forwarded-Host",
     "X-Forwarded-Port",
+    "X-Forwarded-Prefix",
     "X-Real-IP",
     "Via",
 ]
@@ -52,20 +53,17 @@ def _decide(peer, *, headers=(), host="localhost", source="generated", required=
 
 
 @pytest.mark.parametrize("name", sorted(PEERS))
-@pytest.mark.parametrize("marker", [None, *MARKERS])
 @pytest.mark.parametrize("source", ["generated", "env"])
 @pytest.mark.parametrize("required", [False, True])
-def test_decision_matrix(name, marker, source, required) -> None:
-    headers = [marker] if marker else []
-    direct = marker is None and not required
-    tokenless = direct and (name in LOOPBACK or (name in PRIVATE and source == "generated"))
-    got = _decide(PEERS[name], headers=headers, source=source, required=required)
+def test_direct_peer_policy(name, source, required) -> None:
+    tokenless = not required and (name in LOOPBACK or (name in PRIVATE and source == "generated"))
+    got = _decide(PEERS[name], source=source, required=required)
     assert got == ("none" if tokenless else "token")
 
 
-def test_decision_marker_names_are_case_insensitive() -> None:
-    assert _decide("127.0.0.1", headers=["x-forwarded-for"]) == "token"
-    assert _decide("127.0.0.1", headers=["X-FORWARDED-FOR"]) == "token"
+@pytest.mark.parametrize("marker", MARKERS)
+def test_proxy_markers_require_a_token_even_on_loopback(marker) -> None:
+    assert _decide("127.0.0.1", headers=[marker.upper()]) == "token"
 
 
 @pytest.mark.parametrize(
@@ -82,6 +80,9 @@ def test_decision_marker_names_are_case_insensitive() -> None:
         ("audicle.example.test", False),
         ("192.168.1.2:8000", False),
         ("[::1", False),
+        ("[::1].example.test", False),
+        ("localhost:invalid", False),
+        ("[::1]:65536", False),
         ("", False),
     ],
 )
@@ -258,6 +259,7 @@ def test_env_token_gates_private_peers_but_not_loopback(open_env: Path, monkeypa
     monkeypatch.setenv("AUDICLE_SETUP_TOKEN", "operator-setup-token")
     get_settings.cache_clear()
     with _client("192.168.1.20") as client:
+        assert "operator-setup-token" not in repr(get_settings())
         assert _put(client).status_code == 403
         assert _put(client, {"X-Audicle-Setup-Token": "operator-setup-token"}).status_code == 200
 
@@ -275,6 +277,7 @@ def test_launcher_secret_replaces_the_token(open_env: Path, monkeypatch) -> None
     monkeypatch.setenv("AUDICLE_APP_LAUNCHER_SECRET", "launch-secret")
     get_settings.cache_clear()
     with _client() as client:
+        assert "launch-secret" not in get_settings().model_dump_json()
         assert _put(client, {"X-Audicle-Launcher-Secret": "wrong"}).status_code == 403
         assert _put(client, {"X-Audicle-Launcher-Secret": "launch-secret"}).status_code == 200
 
@@ -340,8 +343,9 @@ def test_overlay_cannot_loosen_the_setup_lockout(open_env: Path) -> None:
 
 
 def test_short_operator_token_is_rejected() -> None:
-    with pytest.raises(ValueError, match="at least 16 characters"):
+    with pytest.raises(ValueError, match="at least 16 characters") as error:
         Settings(AUDICLE_SETUP_TOKEN="short-token")
+    assert "short-token" not in str(error.value)
 
 
 def test_overlay_proxy_trust_cannot_rotate_the_setup_lockout_key(open_env: Path) -> None:

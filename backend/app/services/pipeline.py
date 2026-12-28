@@ -1174,6 +1174,7 @@ async def _stage_cleanup(job_id: str, markdown: str, settings: Settings) -> str:
     windows = chunker.pack_paragraphs(markdown, settings.LLM_CLEANUP_WINDOW_CHARS) or [markdown]
     cleaned_parts: list[str] = []
     fidelity_failed = False
+    dropped_chars = 0
     for index, window in enumerate(windows):
         # Repeat the directive in the user turn (many models weight it higher
         # than the system prompt) and delimit the article so the model cleans it
@@ -1211,7 +1212,10 @@ async def _stage_cleanup(job_id: str, markdown: str, settings: Settings) -> str:
                 system_prompt, cleanup_output.RETRY_INSTRUCTION + user_message, settings
             )
             part = cleanup_output.extract_clean_output(raw)
-        if _cleanup_output_is_truncated(window, part, settings):
+        # The sentinel is the contracted answer for a window without article text, not a short one.
+        if cleanup_output.EMPTY_SECTION_SENTINEL not in part and _cleanup_output_is_truncated(
+            window, part, settings
+        ):
             logger.warning(
                 "Cleanup output retained too little article text; retrying",
                 extra={
@@ -1249,6 +1253,7 @@ async def _stage_cleanup(job_id: str, markdown: str, settings: Settings) -> str:
         output_chars = len(part)  # the model's real output, before we drop it
         if empty:
             part = ""
+            dropped_chars += len(window)
         cleaned_parts.append(part)
         _set_progress(job_id, index + 1, len(windows), settings)
         logger.info(
@@ -1264,10 +1269,22 @@ async def _stage_cleanup(job_id: str, markdown: str, settings: Settings) -> str:
     # Deterministic _normalize_for_tts runs later in the normalize stage, once on
     # the full text, so cleanup just joins the surviving windows here.
     cleaned = "\n\n".join(p for p in cleaned_parts if p)
+    total_chars = sum(len(w) for w in windows)
+    if dropped_chars > total_chars * (1 - settings.CLEANUP_MIN_RETENTION_RATIO):
+        fidelity_failed = True
+        logger.warning(
+            "Cleanup dropped too large a share of the article as empty",
+            extra={
+                "event": "cleanup_sentinel_share_fallback",
+                "dropped_chars": dropped_chars,
+                "input_chars": total_chars,
+                "minimum_retention_ratio": settings.CLEANUP_MIN_RETENTION_RATIO,
+            },
+        )
     if fidelity_failed or len(cleaned) < settings.MIN_CLEANUP_CHARS:
         # The LLM produced too little -- it balked: a refusal, a chat deflection, or the
         # NO_ARTICLE_CONTENT sentinel (which some models emit to refuse real content, so
-        # it is not trusted as authoritative). Deterministically bin the obvious
+        # it is trusted only for a minority share of the article). Deterministically bin the obvious
         # boilerplate from the extraction and narrate that instead of failing. This
         # doubles as the article detector: a real article survives the strip
         # (>= floor -> ship); a genuinely cruft-only page strips to near-nothing

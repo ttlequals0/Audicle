@@ -26,6 +26,8 @@ from app.services import (
 from app.services.book_chapters import DetectedBook, DetectedChapter
 from fastapi.testclient import TestClient
 
+from tests.conftest import _freeze_now
+
 _PODCAST_NS = "https://podcastindex.org/namespace/1.0"
 _SAMPLES: dict[str, object] = {
     "description": "Own description",
@@ -38,15 +40,6 @@ _SAMPLES: dict[str, object] = {
     "auth_enabled": True,
     "retention_days": 7,
 }
-
-
-def _freeze_now(monkeypatch: pytest.MonkeyPatch, fake_now: datetime) -> None:
-    class _Frozen(datetime):
-        @classmethod
-        def now(cls, tz=None):
-            return fake_now
-
-    monkeypatch.setattr(worker, "datetime", _Frozen)
 
 
 def _conn(env: Path) -> sqlite3.Connection:
@@ -594,6 +587,8 @@ def test_delete_removes_rows_files_books_jobs_and_rules(env: Path) -> None:
     feeds.delete(conn, get_settings(), second.id)
 
     assert feeds.get(conn, second.id) is None
+    with pytest.raises(feeds.UnknownFeedError):
+        jobs.create_job(conn, "https://example.test/j", feed_id=second.id)
     assert episodes.get_by_id(conn, "gone") is None
     assert episodes.get_by_id(conn, "stays") is not None
     assert not (media / "gone.mp3").exists()

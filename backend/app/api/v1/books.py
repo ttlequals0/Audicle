@@ -109,7 +109,7 @@ def book_response(
 ) -> BookResponse:
     chapters = books.get_chapters(conn, book.id)
     statuses = books.chapter_statuses(conn, book.id)
-    min_chars = runtime_settings.overlay_from_conn(get_settings(), conn).MIN_EXTRACTION_CHARS
+    effective = runtime_settings.overlay_from_conn(get_settings(), conn)
     summary = books.BookSummary(
         counts=dict(Counter(statuses.values())),
         can_resume=bool(books.parse_selection("remaining", chapters, statuses)),
@@ -121,14 +121,13 @@ def book_response(
             word_count=c.word_count,
             default_selected=c.default_selected,
             selectable=c.selectable,
-            short=c.char_count < min_chars and not c.default_selected,
+            short=c.char_count < effective.MIN_EXTRACTION_CHARS and not c.default_selected,
             requested=c.requested,
             status=statuses[c.idx],
             episode_id=c.episode_id,
         )
         for c in chapters
     ]
-    effective = runtime_settings.overlay_from_conn(get_settings(), conn)
     export = m4b.status(conn, effective, book.id)
     return _response(book, summary, outs, ref_by_id(conn, book.feed_id), export, queued, skipped)
 
@@ -162,7 +161,7 @@ def _get_or_404(conn: sqlite3.Connection, book_id: str) -> books.Book:
 
 
 @router.get("", response_model=list[BookResponse], summary="List chapter-split books")
-async def list_books(conn: Annotated[sqlite3.Connection, Depends(get_conn)]) -> list[BookResponse]:
+def list_books(conn: Annotated[sqlite3.Connection, Depends(get_conn)]) -> list[BookResponse]:
     summaries = books.book_summaries(conn)
     empty = books.BookSummary(counts={}, can_resume=False)
     refs = refs_by_id(conn)
@@ -176,7 +175,7 @@ async def list_books(conn: Annotated[sqlite3.Connection, Depends(get_conn)]) -> 
 
 
 @router.get("/{book_id}", response_model=BookResponse, summary="Book detail with every chapter")
-async def get_book(
+def get_book(
     book_id: str, conn: Annotated[sqlite3.Connection, Depends(get_conn)]
 ) -> BookResponse:
     return book_response(conn, _get_or_404(conn, book_id))
@@ -189,7 +188,7 @@ async def get_book(
     summary="Queue chapters of a book for narration",
     dependencies=[Depends(require_voice_loaded)],
 )
-async def queue_chapters(
+def queue_chapters(
     book_id: str,
     body: QueueChaptersRequest,
     conn: Annotated[sqlite3.Connection, Depends(get_conn)],
@@ -219,18 +218,19 @@ def _m4b_status(conn: sqlite3.Connection, settings: Settings, book_id: str) -> M
     response_model=M4bStatus,
     summary="Queue an audiobook (M4B) build for a book",
 )
-async def build_m4b(
+def build_m4b(
     book_id: str,
     conn: Annotated[sqlite3.Connection, Depends(get_conn)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> M4bStatus:
-    _get_or_404(conn, book_id)
-    m4b.request_build(conn, book_id)
+    with database.write_transaction(conn):
+        _get_or_404(conn, book_id)
+        m4b.request_build(conn, book_id)
     return _m4b_status(conn, settings, book_id)
 
 
 @router.get("/{book_id}/m4b", response_model=M4bStatus, summary="Audiobook (M4B) build status")
-async def get_m4b(
+def get_m4b(
     book_id: str,
     conn: Annotated[sqlite3.Connection, Depends(get_conn)],
     settings: Annotated[Settings, Depends(get_settings)],
@@ -244,7 +244,7 @@ async def get_m4b(
     summary="Download the built audiobook (M4B)",
     response_class=FileResponse,
 )
-async def download_m4b(
+def download_m4b(
     book_id: str,
     conn: Annotated[sqlite3.Connection, Depends(get_conn)],
     settings: Annotated[Settings, Depends(get_settings)],
@@ -254,11 +254,13 @@ async def download_m4b(
     if path is None:
         raise HTTPException(status_code=404, detail="audiobook not built")
     stem = re.sub(r"[^A-Za-z0-9._ -]+", "", book.title).strip(" .") or "audiobook"
-    return FileResponse(path, media_type="audio/mp4", filename=f"{stem}.m4b")
+    return FileResponse(
+        path, media_type="audio/mp4", filename=f"{stem}.m4b", headers={"Cache-Control": "private, no-store"}
+    )
 
 
 @router.delete("/{book_id}", status_code=204, summary="Delete a book and its stored source")
-async def delete_book(
+def delete_book(
     book_id: str,
     conn: Annotated[sqlite3.Connection, Depends(get_conn)],
     settings: Annotated[Settings, Depends(get_settings)],
@@ -266,8 +268,6 @@ async def delete_book(
     _get_or_404(conn, book_id)
     with database.upload_staging_lock(settings.DATA_DIR, book_id):
         book = _get_or_404(conn, book_id)
-        if books.has_in_flight(conn, book_id):
-            raise HTTPException(status_code=409, detail="a chapter of this book is processing")
         published = books.has_published_chapter(conn, book_id)
         books.delete_book(conn, settings, book_id)
         if published:

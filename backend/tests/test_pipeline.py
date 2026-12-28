@@ -1445,11 +1445,17 @@ async def test_cleanup_drops_boilerplate_only_windows(
     the real article body survives into the cleaned text."""
 
     database.run_migrations(env)
-    monkeypatch.setattr(pipeline.chunker, "pack_paragraphs", lambda _md, _n: ["a", "b", "c"])
+    article_window = "The mayor announced the budget today and the council approved it. " * 8
+    windows = [
+        "Home | News | Sport | Weather | Sign in | Subscribe | Contact us",
+        article_window,
+        "Copyright 2026 Example Media. All rights reserved. Privacy policy.",
+    ]
+    monkeypatch.setattr(pipeline.chunker, "pack_paragraphs", lambda _md, _n: windows)
     outputs = iter(
         [
             "NO_ARTICLE_CONTENT",
-            "The mayor announced the budget today and the council approved it. " * 8,
+            article_window,
             "There is no article body text in the content you provided.",
         ]
     )
@@ -1462,6 +1468,64 @@ async def test_cleanup_drops_boilerplate_only_windows(
     assert "NO_ARTICLE_CONTENT" not in cleaned
     assert "there is no article" not in cleaned.lower()
     assert "mayor announced the budget" in cleaned
+
+
+async def test_cleanup_keeps_article_windows_when_trailing_window_is_boilerplate(
+    env: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A realistic-size footer window answered with the sentinel is dropped without
+    a fidelity retry and without discarding the other windows."""
+
+    database.run_migrations(env)
+    first = "The mayor announced the budget today and the council approved it. " * 8
+    second = "Residents said the new transit plan would cut commute times a lot. " * 8
+    footer = "Share this story on social media and subscribe to our newsletter. " * 8
+    windows = [first, second, footer]
+    monkeypatch.setattr(pipeline.chunker, "pack_paragraphs", lambda _md, _n: windows)
+    calls: list[str] = []
+
+    async def _fake(_system, user, _settings, **_kwargs):
+        calls.append(user)
+        if footer in user:
+            return "NO_ARTICLE_CONTENT"
+        return first if first in user else second
+
+    def _no_strip(_md):
+        raise AssertionError("deterministic strip must not run")
+
+    monkeypatch.setattr(pipeline, "_llm_with_retry", _fake)
+    monkeypatch.setattr(pipeline.article_prep, "strip_boilerplate", _no_strip)
+    cleaned = await pipeline._stage_cleanup("job", "markdown", get_settings())
+    assert first.strip() in cleaned
+    assert second.strip() in cleaned
+    assert "newsletter" not in cleaned
+    assert "NO_ARTICLE_CONTENT" not in cleaned
+    assert len(calls) == 3
+
+
+async def test_cleanup_sentinel_share_cap_falls_back_to_deterministic_strip(
+    env: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """When the model declares most of the article empty, the sentinel is not
+    trusted and the deterministic strip is used."""
+
+    database.run_migrations(env)
+    settings = get_settings()
+    windows = [
+        "The mayor announced the budget today and the council approved it. " * 8,
+        "Residents said the new transit plan would cut commute times a lot. " * 8,
+        "The school board also voted on the new calendar for next year. " * 8,
+    ]
+    monkeypatch.setattr(pipeline.chunker, "pack_paragraphs", lambda _md, _n: windows)
+
+    async def _fake(_system, user, _settings, **_kwargs):
+        return windows[0] if windows[0] in user else "NO_ARTICLE_CONTENT"
+
+    marker = "x" * settings.MIN_CLEANUP_CHARS
+    monkeypatch.setattr(pipeline, "_llm_with_retry", _fake)
+    monkeypatch.setattr(pipeline.article_prep, "strip_boilerplate", lambda _md: marker)
+    cleaned = await pipeline._stage_cleanup("job", "markdown", settings)
+    assert cleaned == marker
 
 
 async def test_cleanup_falls_back_to_deterministic_cleaner_when_llm_deflects(

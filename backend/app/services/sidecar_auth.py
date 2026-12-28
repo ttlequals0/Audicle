@@ -1,16 +1,15 @@
 """Shared-secret header for calls to the TTS wrapper and the render sidecar.
 
 Both sidecars check ``X-Audicle-Service-Secret`` when a secret is configured on
-their side. The secrets are env-only and never leave the process, and they are
-sent only to the origin the environment configures: ``TTS_URL`` and ``RENDER_URL``
-can be changed at runtime, and a changed URL must not receive the secret.
+their side. Each secret is sent only to the origin configured in the environment.
 """
 
 from __future__ import annotations
 
 import logging
 from typing import Literal
-from urllib.parse import urlsplit
+
+import httpx
 
 from app.config import Settings, get_settings
 
@@ -26,15 +25,16 @@ _warned: set[str] = set()
 
 def _origin(url: str) -> tuple[str, str, int | None]:
     try:
-        parts = urlsplit(url.strip())
-        scheme = parts.scheme.lower()
-        return scheme, (parts.hostname or "").lower(), parts.port or _DEFAULT_PORTS.get(scheme)
-    except ValueError:
-        return "", "", None
+        parts = httpx.URL(url)
+        if parts.scheme in _DEFAULT_PORTS and parts.host and not parts.userinfo and parts.port != 0:
+            return parts.scheme, parts.host, parts.port or _DEFAULT_PORTS[parts.scheme]
+    except (httpx.InvalidURL, ValueError):
+        pass
+    return "", "", None
 
 
 def _label(origin: tuple[str, str, int | None]) -> str:
-    return f"{origin[1]}:{origin[2]}"
+    return f"{origin[1]}:{origin[2]}" if origin[1] else "unavailable"
 
 
 def _secret_and_env_url(sidecar: Sidecar, settings: Settings) -> tuple[str, str]:
@@ -53,8 +53,8 @@ def withheld_note(sidecar: Sidecar, settings: Settings, url: str) -> str | None:
     if target == configured and target[1]:
         return None
     return (
-        f"The service secret is not sent because the URL ({_label(target)}) differs "
-        f"from the environment value ({_label(configured)}), so the service will refuse requests."
+        f"Audicle withheld the service secret for {_label(target)}. "
+        f"Match the scheme, host, and port of the environment value ({_label(configured)})."
     )
 
 

@@ -139,7 +139,7 @@ CodeQL runs on every PR through GitHub's default-setup code scanning (there is n
 
 The application code is MIT. A few things downstream of it have their own terms:
 
-- **Chatterbox** is the TTS engine. The `chatterbox-tts` library and its model weights are MIT, so there's no non-commercial restriction on the model itself. Every output carries Resemble's inaudible PerTh watermark for provenance, with no flag to turn it off.
+- **Chatterbox** is the TTS engine. The `chatterbox-tts` library and its model weights are MIT, so there's no non-commercial restriction on the model itself. Every output includes Resemble's inaudible PerTh watermark for provenance, with no flag to turn it off.
 - **Runtimes**: the backend needs Python `>=3.13` and ships on `python:3.14-slim`. The wrapper and render images also use Python 3.14. The GPU wrapper image uses the CUDA 12.6 torch wheels and needs a host driver that exposes CUDA 12.6 or newer.
 
 The Audicle name and logo are reserved; see `branding/README.md`.

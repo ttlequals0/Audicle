@@ -22,7 +22,7 @@ Every term the app uses, in plain words, with a link to the part of the docs tha
 
 ## C
 
-**Chapter episode** - The episode made from one chapter of a book. It carries season and episode tags in the feed and is a normal job and episode otherwise. Not the same as Chapters below. [Feeds > Books and seasons](feeds-and-podcasting.md#books-and-seasons)
+**Chapter episode** - The episode made from one chapter of a book. It includes season and episode tags in the feed and is a normal job and episode otherwise. Not the same as Chapters below. [Feeds > Books and seasons](feeds-and-podcasting.md#books-and-seasons)
 
 **Chapters** - Topic markers with titles, picked from transcript windows and shipped as Podcasting 2.0 JSON and ID3 frames in the MP3. [Feeds > Chapters](feeds-and-podcasting.md#chapters)
 
@@ -34,7 +34,7 @@ Every term the app uses, in plain words, with a link to the part of the docs tha
 
 **Cleanup** - The LLM pass that strips an extracted page down to the article. Its prompt is editable. [How it works](how-it-works.md#cleanup-summary-chunking-and-pronunciation)
 
-**Convenience mode** - The state before an admin password is set: every admin endpoint is open. Fine on a private network; the UI warns otherwise. [Installation](installation.md#required-configuration)
+**Convenience mode** - Until you set an admin password, anyone who can reach Audicle can change settings. The web app warns you about this. [Installation](installation.md#required-configuration)
 
 **Cookie jar** - Your logged-in session cookies for a subscribed site, stored against its FlareSolverr or render rule so articles fetch as you. [Paywalls > Subscriber paywalls](paywalls.md#subscriber-paywalls-cookie-jar)
 
@@ -64,7 +64,7 @@ Every term the app uses, in plain words, with a link to the part of the docs tha
 
 ## I
 
-**Idle restart** - The worker asking a memory-heavy wrapper to restart itself while the job queue is empty, so the reload cost lands between jobs instead of mid-episode. [How it works > The wrapper's memory ladder](how-it-works.md#the-wrappers-memory-ladder)
+**Idle restart** - The worker asking a memory-heavy wrapper to restart itself while the job queue is empty, so the model reloads between jobs. [How it works > The wrapper's memory ladder](how-it-works.md#the-wrappers-memory-ladder)
 
 **Inherit** - A feed field left unset follows the default feed's value. Setting it overrides the default, and resetting it returns to following. [Feeds > Inheritance](feeds-and-podcasting.md#inheritance)
 
@@ -108,13 +108,13 @@ Every term the app uses, in plain words, with a link to the part of the docs tha
 
 ## S
 
-**Season** - The number a book gets in the feed: one per book, assigned in the order books are added and never reused. Chapter episodes carry it as `itunes:season` and `podcast:season`. [Feeds > Books and seasons](feeds-and-podcasting.md#books-and-seasons)
+**Season** - The number a book gets in the feed: one per book, assigned in the order books are added and never reused. Chapter episodes include it as `itunes:season` and `podcast:season`. [Feeds > Books and seasons](feeds-and-podcasting.md#books-and-seasons)
 
 **Site override** - A per-host paywall rule: which bypass strategy a host gets, its teaser threshold, and optionally a cookie jar. [Paywalls](paywalls.md)
 
 **Slot** - One of the five labelled reference-voice positions. [Voices and TTS](voices-and-tts.md#reference-voice-slots)
 
-**Summary** - The LLM-written episode description that lands in the feed. [How it works](how-it-works.md#cleanup-summary-chunking-and-pronunciation)
+**Summary** - The LLM-written episode description in the feed. [How it works](how-it-works.md#cleanup-summary-chunking-and-pronunciation)
 
 ## T
 

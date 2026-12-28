@@ -23,7 +23,7 @@ Send `null` for an individual setting to reset it. The app stores desired values
 | Submit | `POST /submit` (URL), `POST /upload` (one file per request; the UI loops for batches), `POST /upload/{episode_id}/reprocess`, `GET /status/{job_id}` |
 | Books | `GET /books`, `GET /books/{book_id}`, `POST /books/{book_id}/chapters`, `POST /books/{book_id}/m4b`, `GET /books/{book_id}/m4b`, `GET /books/{book_id}/m4b/download`, `DELETE /books/{book_id}` |
 | Jobs | `GET /jobs?status=&page=&per_page=` (`X-Total-Count` header), `POST /jobs/{id}/requeue`, `POST /jobs/{id}/cancel`, `DELETE /jobs/{id}`, `DELETE /jobs?scope=all` or `failed` (finished runs only; queued and processing jobs are kept) |
-| Episodes | `GET /episodes?page=&per_page=&q=&feed=` (paginated, `X-Total-Count` header carries the filtered total; `q` matches title, source URL, and uploaded filename), `PATCH /episodes/{id}` (move to another feed), `DELETE /episodes/{id}`, `POST /episodes/{id}/chapters` |
+| Episodes | `GET /episodes?page=&per_page=&q=&feed=` (paginated, `X-Total-Count` header reports the filtered total, `q` matches title, source URL, and uploaded filename), `PATCH /episodes/{id}` (move to another feed), `DELETE /episodes/{id}`, `POST /episodes/{id}/chapters` |
 | Feed | `GET/POST /feed-auth`, `POST /feed-auth/regenerate`, `POST /feed/recreate?confirm=true` (GUID reset for the default feed; every subscriber of it re-downloads; returns `podcast_guid` and `guid_epoch`). See [Feeds and feed rules](#feeds-and-feed-rules) for the per-feed routes |
 | Feeds | `GET/POST /feeds`, `GET/PATCH/DELETE /feeds/{id}`, `POST /feeds/{id}/recreate`, `GET/PUT /feeds/{id}/auth`, `POST /feeds/{id}/auth/regenerate`, `POST/DELETE /feeds/{id}/artwork`, `GET/PUT /feed-rules` |
 | Culvert | `GET/PUT /culvert` (`enabled`, `server_url`, `confirm`; a server change with an existing address returns 409 without `confirm: true` and `details.code` `relay_address_exists`), `POST /culvert/rotate`, `POST /culvert/reset?confirm=true`. See [Culvert](culvert.md). `GET /feeds` returns `remote_feed_url`, null while Culvert is off |
@@ -39,11 +39,15 @@ Send `null` for an individual setting to reset it. The app stores desired values
 
 `GET /setup/state` returns `complete`, `password_set`, and `token_required` (whether this caller must send the setup token to set the first password). It also returns `steps` (`password`, `ai_provider`, `voice`, `feed`, `feed_access`, each from live state), `is_mac_app`, `crypto_ready`, `key_source` (`env`, `generated`, or `none`), and `key_acknowledged` (whether you confirmed saving the generated key). It is readable without a session only while no admin password exists; afterwards it requires a session like every other route. It never returns the key or the token.
 
-`PUT /setup/feed-access` takes `{"choice": "culvert" | "own_address" | "local_only"}` and stores it; it changes no feed setting. The same request turns Culvert on for `culvert` and off for the other two. It returns the same errors as `PUT /culvert` when it cannot turn on, for example 400 for an invalid relay server URL. Without an encryption key, `culvert` returns `409` with `details.code` `crypto_unavailable`, and the setup page grays out the choice based on `crypto_ready`. The choice is stored only if that succeeds. `POST /setup/complete` marks setup finished, with or without a password, and can be repeated. `GET /auth/status` includes `setup_complete` and `setup_needed`. `setup_needed` is true only for a fresh install that is not finished, has no password, and has no step done, which is the install the app sends to `/setup`. The app reads these and requests `GET /setup/state` only on the setup page. `PUT /setup/feed-access` and `POST /setup/complete` require a session and CSRF once a password exists.
+`PUT /setup/feed-access` takes `{"choice": "culvert" | "own_address" | "local_only"}`. Choosing `culvert` enables the relay and requires a key on every feed. Both other choices turn off the relay and leave feed keys and network rules alone. Audicle saves the choice and relay settings together. Failures return the same errors as `PUT /culvert`, including 400 for an invalid server URL and `409` with `details.code` set to `crypto_unavailable` for a missing encryption key. The setup page checks `crypto_ready` before offering Culvert.
+
+`POST /setup/complete` marks setup finished with or without a password. You can repeat it. Once you set a password, both setup writes require a session and a CSRF token.
+
+`GET /auth/status` includes `setup_complete`, `setup_needed`, and `setup_token_required`. Audicle sends you to `/setup` when setup is unfinished and you have no password, configured provider, voice, or custom feed title or author. Only that page requests `GET /setup/state`.
 
 `GET /setup/encryption-key` returns `{"key": "..."}` for the generated key, with `Cache-Control: no-store`, at most 30 times per hour per client. `POST /setup/encryption-key/acknowledge` records that you saved it and returns `{"key_acknowledged": true}`; it can be repeated. Both routes verify the session themselves. They return `404` unless the key is the generated file and `409` ("Set the admin password before viewing the encryption key.") while no admin password exists. Without a signed-in session they return `401`, and `403` for a `POST` without a valid CSRF token. The key remains readable after you acknowledge it. The server never logs it.
 
-Setting the first password with `PUT /auth/password` while no password exists may require the setup token in the `X-Audicle-Setup-Token` header. Without it, the route returns 403 with "Setup token is missing or incorrect."; repeated failures from one address return 423 with "Account locked until" and an ISO 8601 time. A login during a lockout returns the same 423 message. Changing an existing password does not use the token. If an install already has a password and never started setup, `GET /setup/state` returns `complete: true`.
+If `setup_token_required` is true, send `X-Audicle-Setup-Token` with `PUT /auth/password` to set the first password. A missing or incorrect token returns 403 with "Setup token is missing or incorrect." Repeated failures from one address return 423 with "Account locked until" and an ISO 8601 time. A login during a lockout returns the same 423 message. Changing an existing password does not use the token. If an install already has a password and never started setup, `GET /setup/state` returns `complete: true`.
 
 `GET /settings` returns an `encryption` object with `crypto_ready`, `key_source`, `plaintext_secrets`, `unreadable_secrets`, and `key_acknowledged`. The last is true once you confirm saving the generated key. The Settings page reads its key reminder from this object.
 
@@ -116,7 +120,7 @@ curl -b cookies.txt -H "X-CSRF-Token: $CSRF" \
 
 The response is the book with `queued` (chapter numbers) and `skipped` (chapters already done or in flight, not selectable, or already requested by another call). A failed or cancelled chapter listed by number is queued again. A chapter number out of range, a chapter with no text named explicitly, or a malformed value returns 400; an unknown book returns 404. A book narrates in one voice: `voice` is stored on the book the first time chapters are queued, and later calls reuse it unless `voice` is given.
 
-`DELETE /books/{book_id}` returns 204, or 409 while any chapter is queued or processing. It removes the book and its stored original and cover. Published chapter episodes stay in the feed but can no longer be reprocessed. To re-run one chapter, use `POST /upload/{episode_id}/reprocess` or `POST /jobs/{id}/requeue`; both read the source from the book.
+`DELETE /books/{book_id}` returns 409 if a chapter job is queued or running, or if Audicle is building the audiobook. On success, it returns 204 and removes the book, original file, and cover. Published episodes stay in the feed. To reprocess a chapter, use `POST /upload/{episode_id}/reprocess` or `POST /jobs/{id}/requeue` before deleting the book. Both need the original file.
 
 `POST /books/{book_id}/m4b` queues an audiobook build and returns 202 with the status object. A second call while a build is queued or running returns the current status and does not queue another. `GET /books/{book_id}/m4b` returns the same object:
 
@@ -132,11 +136,11 @@ The response is the book with `queued` (chapter numbers) and `skipped` (chapters
 
 `GET /books` and `GET /books/{book_id}` include `m4b_state`, `m4b_stale` and `m4b_download_available`, the same values as the status object, so a list needs no extra request per book.
 
-`GET /books/{book_id}/m4b/download` serves the file as an attachment, with Range support. It needs the admin session, returns 404 until a build has succeeded, and is never reachable with a feed key. A stale file can still be downloaded. After a failed rebuild, or while another build is queued or running, the last good file is still served and `state` and `error` describe the newer build. See [How it works](how-it-works.md#audiobook-export).
+`GET /books/{book_id}/m4b/download` serves the file as an attachment with Range support and `Cache-Control: private, no-store`. It needs the admin session, returns 404 until a build has succeeded, and is never reachable with a feed key. A stale file can still be downloaded. After a failed rebuild, or while another build is queued or running, the last good file is still served and `state` and `error` describe the newer build. See [How it works](how-it-works.md#audiobook-export).
 
 In `GET /jobs`, a chapter job has `source_filename` set to the book's filename and `chapter` set to its number. `chapter` is null for every other job.
 
-The feed is served at `/rss/{slug}.xml` and media under `/media/`: `{id}.mp3`, `{id}.vtt`, `{id}.chapters.json`, `{id}.txt` (the cleaned article), and `{id}.jpg`, plus uploaded feed images under `feed-art/`. Both are outside `/api/v1` and, with [authenticated feeds](feeds-and-podcasting.md#authenticated-feeds) on, need the feed key. Published URLs add `?v=<generation>` to non-artwork media; artwork carries the generation in its filename.
+The feed is served at `/rss/{slug}.xml` and media under `/media/`: `{id}.mp3`, `{id}.vtt`, `{id}.chapters.json`, `{id}.txt` (the cleaned article), and `{id}.jpg`, plus uploaded feed images under `feed-art/`. Both are outside `/api/v1` and, with [authenticated feeds](feeds-and-podcasting.md#authenticated-feeds) on, need the feed key. Published URLs add `?v=<generation>` to non-artwork media. The artwork filename includes the generation.
 
 ## Feeds and feed rules
 
@@ -189,7 +193,7 @@ curl -b cookies.txt -H "X-CSRF-Token: $CSRF" -H "Content-Type: application/json"
 }
 ```
 
-The values are the effective ones. `inherited` lists the fields that currently follow the default feed, and it is empty for the default feed. `feed_url` includes `?key=` when the feed has auth on. `remote_feed_url` is the address through [Culvert](culvert.md), or null while Culvert is off. The create body takes `title` plus any of `description`, `author`, `email`, `language`, `category`, `artwork_url`, `explicit`, `auth_enabled` and `retention_days`. `PATCH` takes the same fields and `title`. A field you leave out is unchanged, and one sent as `null` is reset to inherit (the title cannot be reset). A title that maps to a slug another feed uses returns 409, and an invalid value returns 400. A non-empty `artwork_url` must be an absolute `http://` or `https://` URL with a host and no spaces. Otherwise, the request returns 400 with "Artwork URL must be an absolute http or https URL with a host." An empty string or `null` clears it, and a URL already stored is not changed. A rename changes `feed_url` and rotates the feed's GUIDs.
+The values are the effective ones. `inherited` lists the fields that currently follow the default feed, and it is empty for the default feed. `feed_url` includes `?key=` when the feed has auth on. `remote_feed_url` is the address through [Culvert](culvert.md), or null while Culvert is off. The create body takes `title` plus any of `description`, `author`, `email`, `language`, `category`, `artwork_url`, `explicit`, `auth_enabled` and `retention_days`. `PATCH` takes the same fields and `title`. A field you leave out is unchanged, and one sent as `null` is reset to inherit (the title cannot be reset). A title that maps to a slug another feed uses returns 409, and an invalid value returns 400. A non-empty `artwork_url` must be an absolute `http://` or `https://` URL with a host. Audicle rejects credentials, invalid ports, spaces, and control characters. Otherwise, the request returns 400 with "Artwork URL must be an absolute http or https URL with a host." An empty string or `null` clears it, and a URL already stored is not changed. A rename changes `feed_url` and rotates the feed's GUIDs.
 
 `artwork_uploaded` is true when the feed has its own uploaded image. `artwork_source` names the image the feed uses: `upload`, `url`, `default_feed_upload`, `default_feed_url` or `builtin`. `artwork_image_url` is the link to that image. It includes the feed's key when its auth is enabled and no admin password is set. A feed with no image of its own gets the built-in cover, `/media/default-<feed id>.jpg`. `artwork_url` keeps its meaning as the effective artwork URL setting. The upload route takes a JPEG or PNG and returns 400 for a file that is not an image, is in another format, is under the minimum size, has dimensions that are too large, or is over the size limit. Both artwork routes change the feed's RSS ETag. On the default feed they also change the ETag of every feed that uses the default feed's image. See [Feed artwork](feeds-and-podcasting.md#feed-artwork).
 
@@ -199,7 +203,7 @@ curl -X PATCH -b cookies.txt -H "X-CSRF-Token: $CSRF" -H "Content-Type: applicat
   http://your-server:8000/api/v1/feeds/long_reads
 ```
 
-`DELETE` returns 400 without `confirm=true`, 404 for an unknown feed, and 409 for the default feed or while the feed has staging, queued or processing jobs.
+`DELETE` returns 400 without `confirm=true`, 404 for an unknown feed, and 409 for the default feed, active jobs (staging, queued, or processing), or an audiobook build in progress.
 
 `POST /feeds/{id}/recreate?confirm=true` returns the same body as `/feed/recreate`:
 
@@ -213,7 +217,7 @@ The per-feed auth routes return the same shape as `/feed-auth`:
 {"enabled": true, "key": "9e1f...64 hex characters...b7", "keyed_feed_url": "http://your-server:8000/rss/long_reads.xml?key=9e1f...b7"}
 ```
 
-`PUT /feeds/{id}/auth` takes `{"enabled": true}` and sets the toggle on that feed, which stops it following the default feed. Every feed has a key from creation, so enabling auth never has to generate one. `regenerate` returns 409 while auth is off.
+`PUT /feeds/{id}/auth` takes `{"enabled": true}` and sets the toggle on that feed, which stops it following the default feed. Enabling auth here or through `PATCH /feeds/{id}` creates a key if the feed has none. Existing keys stay valid. `regenerate` returns 409 while auth is off.
 
 ### Feed rules
 
@@ -272,7 +276,7 @@ Submitting the same URL to the same feed keeps the existing behavior: 409 unless
 
 ### Existing routes
 
-`POST /feed/recreate`, `GET/POST /feed-auth`, `POST /feed-auth/regenerate` and the `FEED_*`, `FEED_AUTH_*` and `RETENTION_DAYS` keys on `PUT /settings` keep working. They act on the default feed, so existing scripts need no change. `GET /settings` reports the default feed's values for those keys. `POST /purge` still covers every feed.
+`POST /feed/recreate`, `GET/POST /feed-auth`, and `POST /feed-auth/regenerate` act on the default feed. `PUT /settings` accepts its `FEED_*` metadata and `RETENTION_DAYS`. To change `FEED_AUTH_*`, use `/feed-auth`. `GET /settings` reports the default feed's settings. `POST /purge` covers every feed.
 
 ## Site override rules
 

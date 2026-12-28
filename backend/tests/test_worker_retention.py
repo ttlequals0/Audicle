@@ -13,24 +13,7 @@ from app.config import get_settings
 from app.core import database
 from app.services import episodes, retention, runtime_settings, tts_cache
 
-
-def _freeze_now(monkeypatch: pytest.MonkeyPatch, fake_now: datetime) -> None:
-    """Replace ``worker.datetime`` with a class whose ``now`` returns
-    ``fake_now`` but whose remaining surface delegates to the real datetime.
-
-    Wrapping (rather than only stubbing ``now``) means a future change in
-    ``worker.py`` that adds ``datetime.fromisoformat(...)`` or constructs a
-    new ``datetime(...)`` doesn't break every test in this file with an
-    AttributeError.
-    """
-
-    class _Frozen(datetime):
-        @classmethod
-        def now(cls, tz=None):
-            return fake_now
-
-    # Keep the original behavior of every classmethod/staticmethod except now.
-    monkeypatch.setattr(worker, "datetime", _Frozen)
+from tests.conftest import _freeze_now
 
 
 def _seed_old(env: Path, *, id_: str) -> None:

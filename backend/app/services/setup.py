@@ -11,17 +11,12 @@ from __future__ import annotations
 import sqlite3
 
 from app.config import Settings
-from app.services import auth, feeds, llm, settings_store, voices
+from app.services import auth, llm, settings_store, voices
 
-SETUP_STARTED_KEY = "setup_started"
 SETUP_COMPLETED_KEY = "setup_completed"
 FEED_ACCESS_KEY = "setup_feed_access"
 KEY_ACKNOWLEDGED_KEY = "encryption_key_acknowledged"
 FEED_ACCESS_CHOICES = ("culvert", "own_address", "local_only")
-
-
-def mark_started(conn: sqlite3.Connection) -> None:
-    settings_store.set_(conn, SETUP_STARTED_KEY, "1")
 
 
 def mark_complete(conn: sqlite3.Connection) -> None:
@@ -29,7 +24,7 @@ def mark_complete(conn: sqlite3.Connection) -> None:
 
 
 def set_feed_access(conn: sqlite3.Connection, choice: str) -> None:
-    settings_store.set_(conn, FEED_ACCESS_KEY, choice)
+    settings_store.set_without_commit(conn, FEED_ACCESS_KEY, choice)
 
 
 def acknowledge_key(conn: sqlite3.Connection) -> None:
@@ -48,31 +43,30 @@ def is_complete(conn: sqlite3.Connection, password_set: bool | None = None) -> b
         return True
     if password_set is None:
         password_set = auth.is_password_set(conn)
-    return password_set and not settings_store.get(conn, SETUP_STARTED_KEY)
+    return password_set and not settings_store.get(conn, settings_store.SETUP_STARTED_KEY)
 
 
 def steps(conn: sqlite3.Connection, settings: Settings, password_set: bool) -> dict[str, bool]:
     """Each flag from live state; ``settings`` is the runtime-overlaid view."""
 
-    default_feed = feeds.get_default(conn)
     packaged_title = Settings.model_fields["FEED_TITLE"].default
     return {
         "password": password_set,
         "ai_provider": llm.is_configured(settings),
-        "voice": voices.is_ready(conn, settings),
+        "voice": voices.is_ready(settings),
         # Changed from the packaged title, or an author saved: the operator touched the feed.
-        "feed": default_feed.title.strip() != packaged_title or bool((default_feed.author or "").strip()),
+        "feed": settings.FEED_TITLE.strip() != packaged_title or bool(settings.FEED_AUTHOR.strip()),
         "feed_access": settings_store.get(conn, FEED_ACCESS_KEY) in FEED_ACCESS_CHOICES,
     }
 
 
-def needs_setup(conn: sqlite3.Connection, settings: Settings, password_set: bool) -> bool:
+def needs_setup(conn: sqlite3.Connection, settings: Settings, password_set: bool, complete: bool) -> bool:
     """A fresh install the app sends to /setup: unfinished, no password, and no step touched.
 
     An open-mode install already configured (provider, voice or feed) is left alone.
     """
 
-    if is_complete(conn, password_set) or password_set:
+    if complete or password_set:
         return False
     done = steps(conn, settings, password_set)
     return not (done["ai_provider"] or done["voice"] or done["feed"])

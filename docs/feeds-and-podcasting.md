@@ -4,7 +4,7 @@
 
 The RSS feed is served at a slug derived from the feed name: `FEED_TITLE="Articles of Interest"` becomes `/rss/articles_of_interest.xml`. The Feed page always shows the exact URL to paste into a podcatcher. Renaming the feed changes the slug and mints new feed and episode GUIDs, so subscribers resubscribe to the new URL.
 
-Episodes carry a Podcasting 2.0 `podcast:transcript` (WebVTT), `podcast:chapters` (JSON), and the usual iTunes tags. A successful reprocess publishes a new immutable generation. Its token appears in the episode GUID, the media query string, and the artwork filename, so clients fetch one consistent set of audio, artwork, transcript, and chapters. A failed or cancelled reprocess leaves the previous generation published.
+Episodes include a Podcasting 2.0 `podcast:transcript` (WebVTT), `podcast:chapters` (JSON), and the usual iTunes tags. A successful reprocess publishes a new immutable generation. Its token appears in the episode GUID, the media query string, and the artwork filename, so clients fetch one consistent set of audio, artwork, transcript, and chapters. A failed or cancelled reprocess leaves the previous generation published.
 
 ## Multiple feeds
 
@@ -16,7 +16,7 @@ A feed owns:
 |---|---|
 | Title and URL | The slug comes from the title, as for the single feed: "Long Reads" is served at `/rss/long_reads.xml`. |
 | Metadata | Description, author, email, language, category, explicit flag, artwork URL and an uploaded artwork image. |
-| Key | Its own 64-hex feed key, made when the feed is created. |
+| Key | Each new feed gets a 64-character hex key. If the default feed has none, Audicle creates one when you require a key. |
 | Retention | How many days its episodes are kept. |
 | Identity | Its own `podcast:guid`, so podcast apps treat each feed as a separate show. |
 
@@ -38,7 +38,7 @@ Renaming a feed changes its slug. The old URL returns 404, so subscribers need t
 
 Every feed has its own key, so sharing one feed's URL exposes only that feed. A feed key opens that feed's RSS, audio, transcript, chapters and text URLs and its cover art, and no other feed's. Only the on/off toggle inherits: a feed with no setting of its own follows the default feed's toggle, and the toggle can be set on a feed by itself. A feed that has a key but auth off serves keyless URLs. Turning auth on later reuses the stored key.
 
-Cover art carries its key in the path, as `/media/<id>-<key>.jpg`, and the key must belong to the feed the episode is in. An uploaded feed image is keyed the same way, as `/media/feed-art/<feed id>-<version>-<key>.jpg`, with the id and key of the feed whose RSS links it. The built-in cover is linked as `/media/default-<feed id>.jpg`, or `/media/default-<feed id>-<key>.jpg` when that feed requires a key. It follows that feed's own setting, so a public feed's cover stays public while another feed is protected. The older shared `/media/default.jpg` still works and accepts any feed's key. Regenerating a feed's key breaks only that feed's subscriptions. The default feed's key can also come from the environment; see [Environment variables](environment-variables.md#identity-and-feed).
+Cover art includes its key in the path, as `/media/<id>-<key>.jpg`, and the key must belong to the feed the episode is in. An uploaded feed image is keyed the same way, as `/media/feed-art/<feed id>-<version>-<key>.jpg`, with the id and key of the feed whose RSS links it. The built-in cover is linked as `/media/default-<feed id>.jpg`, or `/media/default-<feed id>-<key>.jpg` when that feed requires a key. It follows that feed's own setting, so a public feed's cover stays public while another feed is protected. The older shared `/media/default.jpg` still works and accepts any feed's key. Regenerating a feed's key breaks only that feed's subscriptions. You can also set the default feed's key in the environment. See [Environment variables](environment-variables.md#identity-and-feed).
 
 ### Which feed a new episode goes to
 
@@ -54,7 +54,7 @@ One URL belongs to one feed, because the episode is identified by its URL. Submi
 
 ### Moving an episode
 
-Move an episode from its menu on the Feed page, or with `PATCH /episodes/{id}`. The episode keeps its GUID, so podcast apps see it leave one feed and appear in the other without downloading it again. Both feeds update. Moving a chapter of a book moves the whole book and all its chapters, because a book belongs to one feed. Its jobs move with it, so a requeue lands in the new feed.
+Move an episode from its menu on the Feed page, or with `PATCH /episodes/{id}`. The episode keeps its GUID, so podcast apps see it leave one feed and appear in the other without downloading it again. Both feeds update. Moving a chapter of a book moves the whole book and all its chapters, because a book belongs to one feed. Its jobs move with it, so requeued jobs use the new feed.
 
 ### Books and seasons
 
@@ -62,7 +62,7 @@ Season numbers come from one counter shared by all feeds. A feed that holds only
 
 ### Deleting a feed
 
-Deleting a feed deletes its episodes, their media files, its books and its host rules. It cannot be undone. The UI asks you to type the feed title. The API needs `confirm=true`. A feed is refused with 409 while any of its jobs are staging, queued or processing; cancel them or wait. The default feed cannot be deleted.
+Deleting a feed deletes its episodes, their media files, its books and its host rules. It cannot be undone. The UI asks you to type the feed title. The API needs `confirm=true`. The API returns 409 while a job is staging, queued, or processing, or an audiobook is building. Cancel active jobs or wait for them to finish. The default feed cannot be deleted.
 
 ### Recreating a feed
 
@@ -70,7 +70,7 @@ Recreating a feed rotates its `podcast:guid` and the GUID of every episode in it
 
 ## Books and seasons
 
-Each chapter of a chapter-split book is an ordinary episode in the same feed. Chapter episodes carry `itunes:season`, `itunes:episode`, `podcast:season` and `podcast:episode`; `podcast:season` has a `name` attribute holding the book title while the book exists. Other episodes have none of these tags. The channel stays `episodic`.
+Each chapter of a chapter-split book is an ordinary episode in the same feed. Chapter episodes include `itunes:season`, `itunes:episode`, `podcast:season` and `podcast:episode`. While the book exists, the `name` attribute on `podcast:season` gives its title. Other episodes have none of these tags. The channel stays `episodic`.
 
 | Tag | Value |
 |---|---|
@@ -81,7 +81,7 @@ Apps that read season tags can group a book's chapters and order them by episode
 
 ## Authenticated feeds
 
-The feed is open by default: anyone with the URL can read it. Turning on "Require a key" for a feed, in Settings > Publishing > Feeds, puts a 64-hex key on every feed and media URL. The RSS, MP3, transcript, chapters, and text URLs take `?key=<key>`, and artwork uses `/media/<id>-v<generation>-<key>.jpg`. Podcast apps can drop query strings from image URLs, so artwork carries both tokens in the path. With the toggle on, a request without a valid key gets a 401. Protected responses use `Cache-Control: private, no-store`, so a shared cache cannot keep serving a revoked key.
+The feed is open by default: anyone with the URL can read it. Turning on "Require a key" for a feed, in Settings > Publishing > Feeds, puts a 64-hex key on every feed and media URL. The RSS, MP3, transcript, chapters, and text URLs take `?key=<key>`, and artwork uses `/media/<id>-v<generation>-<key>.jpg`. Podcast apps can drop query strings from image URLs, so artwork includes both tokens in the path. With the toggle on, a request without a valid key gets a 401. Protected responses use `Cache-Control: private, no-store`, so a shared cache cannot keep serving a revoked key.
 
 The Feed page shows the subscribe URL with the key included. Regenerating the key changes every protected URL, so existing subscriptions need the new feed URL. Disabling authentication removes the key from generated URLs. The same controls sit behind `GET`/`POST /api/v1/feed-auth` and `POST /api/v1/feed-auth/regenerate`. Regeneration returns 409 while authentication is off and is rate limited to 3 per hour. Re-enabling reuses the stored key.
 
@@ -101,9 +101,9 @@ A feed uses the first of these that exists:
 4. The default feed's artwork URL.
 5. The built-in cover.
 
-An artwork URL set on a feed never deletes its uploaded image, and the uploaded image wins while both exist. The editor shows which one is in use. An artwork URL set to an empty value skips steps 3 and 4.
+Use an absolute HTTP or HTTPS URL without credentials, spaces, or control characters. An uploaded image takes precedence and stays in place when you set a URL. The editor shows which one is in use. An artwork URL set to an empty value skips steps 3 and 4.
 
-The image is served at `/media/feed-art/<feed id>-<version>.jpg`. The version changes on every upload, so a new image gets a new URL and apps do not keep showing the old one. The old URL returns 404. The id in the URL is always the feed that links it. With a key required, the URL carries that feed's own key and no other, so one feed's output never contains another feed's key. A feed that follows the default feed's image links it the same way. A feed with its key turned off links the image without one, so a followed default image is public through that feed even when the default feed requires a key. The version is that of the file served, so a new upload on the default feed changes the URL in every feed that follows it. Deleting a feed deletes its image.
+The image is served at `/media/feed-art/<feed id>-<version>.jpg`. The version changes on every upload, so a new image gets a new URL and apps do not keep showing the old one. The old URL returns 404. The id in the URL is always the feed that links it. With a key required, the URL includes that feed's own key and no other, so one feed's output never contains another feed's key. A feed that follows the default feed's image links it the same way. A feed with its key turned off links the image without one, so a followed default image is public through that feed even when the default feed requires a key. The version is that of the file served, so a new upload on the default feed changes the URL in every feed that follows it. Deleting a feed deletes its image.
 
 ## Episode artwork
 

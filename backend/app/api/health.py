@@ -15,6 +15,7 @@ import platform
 import subprocess
 import time
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 from fastapi import APIRouter, Request, Response, status
@@ -30,6 +31,18 @@ logger = logging.getLogger("app.api.health")
 router = APIRouter(tags=["health"])
 
 
+def _public_url(url: str | None) -> str | None:
+    if not url:
+        return url
+    try:
+        parts = urlsplit(url)
+        if parts.scheme not in {"http", "https"} or not parts.hostname:
+            return None
+        return parts._replace(netloc=parts.netloc.rsplit("@", 1)[-1], query="", fragment="").geturl()
+    except ValueError:
+        return None
+
+
 @router.get("/health/live")
 def health_live(request: Request) -> dict[str, Any]:
     started_at = getattr(request.app.state, "started_at", None)
@@ -40,7 +53,7 @@ def health_live(request: Request) -> dict[str, Any]:
         "ok": True,
         "version": __version__,
         "uptime_seconds": uptime_seconds,
-        "base_url": get_settings().BASE_URL,
+        "base_url": _public_url(get_settings().BASE_URL),
     }
 
 
@@ -177,7 +190,7 @@ async def health_ingestion(request: Request, response: Response) -> dict[str, An
             "secret_note": sidecar_auth.withheld_note("tts_wrapper", settings, settings.TTS_URL),
         },
         "firecrawl": {
-            "url": settings.FIRECRAWL_URL,
+            "url": _public_url(settings.FIRECRAWL_URL),
             "selected": settings.EXTRACTION_ENGINE == "firecrawl",
             "status": _coerce_result(firecrawl_result),
             "reachable": _reachable(_coerce_result(firecrawl_result)),
@@ -188,18 +201,18 @@ async def health_ingestion(request: Request, response: Response) -> dict[str, An
             "reachable": _reachable(checks["llm"]),
         },
         "render": {
-            "url": settings.RENDER_URL or None,
+            "url": _public_url(settings.RENDER_URL or None),
             **render_detail,
             "reachable": _reachable(render_check),
             "secret_note": sidecar_auth.withheld_note("render", settings, settings.RENDER_URL),
         },
         "tts_remote": {
-            "url": remote_tts_url,
+            "url": _public_url(remote_tts_url),
             "status": _coerce_result(remote_tts),
             "reachable": _reachable(_coerce_result(remote_tts)),
         },
         "asr_remote": {
-            "url": remote_asr_url,
+            "url": _public_url(remote_asr_url),
             "status": _coerce_result(remote_asr),
             "reachable": _reachable(_coerce_result(remote_asr)),
         },

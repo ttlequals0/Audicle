@@ -118,14 +118,15 @@ async def test_source_fallback(
     body: dict[str, Any],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> dict[str, Any]:
-    """Run the stored bypass config against ``url`` once and report what came back, so
-    the operator can confirm a rule (and its cookie jar) actually fetches the article.
-    Uses the real stored cookies but never echoes them -- only a char count, the
-    strategy that matched, and a short text sample of the extracted article."""
+    """Fetch ``url`` once with the saved rules and cookies.
+
+    The response includes the matching strategy, character count, and a short
+    sample of the article. It omits the cookies.
+    """
 
     url = str(body.get("url", "")).strip()
     if not url:
-        raise HTTPException(status_code=400, detail="A url is required.")
+        raise HTTPException(status_code=400, detail="A URL is required.")
     # Reject non-http(s) schemes (file://, gopher://, ...) before handing the URL to
     # Firecrawl/the solver -- the same AnyHttpUrl guard the /submit endpoint uses.
     try:

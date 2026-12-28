@@ -9,15 +9,7 @@ import pytest
 from app.config import get_settings
 from app.services import reachability
 
-
-def _patch_async_client(monkeypatch: pytest.MonkeyPatch, transport: httpx.MockTransport) -> None:
-    original = httpx.AsyncClient
-
-    def factory(*args, **kwargs):
-        kwargs.setdefault("transport", transport)
-        return original(*args, **kwargs)
-
-    monkeypatch.setattr(httpx, "AsyncClient", factory)
+from tests.conftest import _patch_async_client
 
 
 async def test_llm_openai_compatible_ok(env: Path, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -243,25 +243,28 @@ def _mps_vram_stats(torch_module: object) -> dict[str, int]:
     return stats
 
 
-def vram_stats(torch_module: object | None) -> dict[str, int]:
+def vram_stats(torch_module: object | None, device: str | None = None) -> dict[str, int]:
     """Device-wide VRAM use plus this process's allocator numbers, in MB.
 
     ``used``/``total`` come from ``mem_get_info`` (total minus free), so they
     include other processes on the GPU. On Apple MPS, ``used`` is the driver allocation and
     ``total`` the recommended working-set budget. Empty when no GPU backend is available."""
 
-    if torch_module is None:
+    if torch_module is None or device == "cpu":
         return {}
     if hasattr(torch_module, "device_memory_stats"):  # MLX adapter, not a torch module
         return torch_module.device_memory_stats()  # type: ignore[attr-defined]
     try:
+        if device == "mps":
+            return _mps_vram_stats(torch_module)
         cuda = torch_module.cuda  # type: ignore[attr-defined]
         if not cuda.is_available():
             return _mps_vram_stats(torch_module)
-        free, total = cuda.mem_get_info()
+        args = (device,) if device and device.startswith("cuda:") else ()
+        free, total = cuda.mem_get_info(*args)
         return {
-            "vram_allocated_mb": cuda.memory_allocated() // _BYTES_PER_MB,
-            "vram_reserved_mb": cuda.memory_reserved() // _BYTES_PER_MB,
+            "vram_allocated_mb": cuda.memory_allocated(*args) // _BYTES_PER_MB,
+            "vram_reserved_mb": cuda.memory_reserved(*args) // _BYTES_PER_MB,
             "vram_used_mb": (total - free) // _BYTES_PER_MB,
             "vram_total_mb": total // _BYTES_PER_MB,
         }

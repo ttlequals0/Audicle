@@ -8,6 +8,7 @@ type-coerced against the ``Settings`` field annotations so a stored string
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import json
 import operator
@@ -21,7 +22,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException
 from limits.util import parse as parse_rate_limit
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from app.api.deps import get_conn
+from app.api.deps import get_conn, get_effective_settings
 from app.config import RUNTIME_SETTING_BOUNDS, Settings, get_settings, parse_extra_body
 from app.core.masking import MASK_SENTINEL
 from app.services import (
@@ -111,14 +112,15 @@ async def get_ocr_languages() -> OcrLanguagesResponse:
 
 @router.get("/settings/sidecars")
 async def get_sidecar_settings(
-    settings: Annotated[Settings, Depends(get_settings)],
+    effective: Annotated[Settings, Depends(get_effective_settings)],
     conn: Annotated[sqlite3.Connection, Depends(get_conn)],
 ) -> dict[str, Any]:
-    effective = runtime_settings.validated_overlay(settings, runtime_settings.get_all(conn))
+    render_config, tts_config = await asyncio.gather(
+        sidecar_settings.fetch_config(effective.RENDER_URL, "render"),
+        sidecar_settings.fetch_config(effective.TTS_URL, "tts_wrapper"),
+    )
     render_values = sidecar_settings.get_saved(conn, "render")
     tts_values = sidecar_settings.get_saved(conn, "tts_wrapper")
-    render_config = await sidecar_settings.fetch_config(effective.RENDER_URL, "render")
-    tts_config = await sidecar_settings.fetch_config(effective.TTS_URL, "tts_wrapper")
     return {
         "render": _sidecar_response(render_config, render_values, "render", effective.RENDER_URL),
         "tts_wrapper": _sidecar_response(tts_config, tts_values, "tts_wrapper", effective.TTS_URL),
@@ -128,7 +130,7 @@ async def get_sidecar_settings(
 @router.put("/settings/sidecars")
 async def put_sidecar_settings(
     payload: Annotated[dict[str, dict[str, Any | None]], Body()],
-    settings: Annotated[Settings, Depends(get_settings)],
+    effective: Annotated[Settings, Depends(get_effective_settings)],
     conn: Annotated[sqlite3.Connection, Depends(get_conn)],
 ) -> dict[str, Any]:
     unknown = set(payload) - {"render", "tts_wrapper"}
@@ -144,7 +146,6 @@ async def put_sidecar_settings(
         for key, value in updates.items():
             if value is not None:
                 sidecar_settings._validate(key, value)
-    effective = runtime_settings.overlay(settings)
     tts_config = (
         await sidecar_settings.fetch_config(effective.TTS_URL, "tts_wrapper")
         if "tts_wrapper" in payload
@@ -168,14 +169,7 @@ async def put_sidecar_settings(
         await sidecar_settings.apply_config(
             effective.TTS_URL, "tts_wrapper", saved["tts_wrapper"]
         )
-    render_config = await sidecar_settings.fetch_config(effective.RENDER_URL, "render")
-    tts_config = await sidecar_settings.fetch_config(effective.TTS_URL, "tts_wrapper")
-    render_values = sidecar_settings.get_saved(conn, "render")
-    tts_values = sidecar_settings.get_saved(conn, "tts_wrapper")
-    return {
-        "render": _sidecar_response(render_config, render_values, "render", effective.RENDER_URL),
-        "tts_wrapper": _sidecar_response(tts_config, tts_values, "tts_wrapper", effective.TTS_URL),
-    }
+    return await get_sidecar_settings(effective, conn)
 
 
 def _sidecar_response(

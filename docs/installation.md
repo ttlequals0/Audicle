@@ -11,13 +11,15 @@ To control upgrades, copy `.env.example` to `.env` and set `BUILD_VERSION` to th
 
 ## First start
 
-Open the web UI. On a fresh install, you are sent to the setup page (`/setup`) with five steps, plus a sixth that appears when Audicle generated the encryption key:
+Open `http://localhost:8000/`. If you use plain HTTP over a private network, turn off Secure session cookie under Settings > System > Security before you set a password. Keep it on for HTTPS.
+
+On a fresh install, `/setup` has five steps. Audicle adds a sixth if it generated your encryption key.
 
 1. Admin password. You are signed in once it is saved. "Continue without a password" retains open mode, where anyone who can reach the app can change its settings. It is not offered when a setup token is required.
 2. AI provider. Select a provider, enter the key or base URL, choose a model, and test the connection.
 3. Voice. Upload a reference clip into slot 1, or skip if your speech backend requires none.
 4. Feed. Set the title, author, and optional artwork URL of the default feed.
-5. Feed access. Choose the Culvert relay, your own address, or local network only. The Culvert choice displays the privacy notice first and enables Culvert only when you select Turn on Culvert and continue. It requires secret encryption, whose key a fresh install generates at first start; see [Culvert](culvert.md) and [Secret encryption](secret-encryption.md).
+5. Feed access. Choose the Culvert relay, your own address, or local network only. For local access, restrict connections in your firewall or reverse proxy. For Culvert, read the privacy notice and select "Turn on Culvert and continue" to enable the relay. Culvert needs an encryption key. Audicle generates one on a fresh install. See [Culvert](culvert.md) and [Secret encryption](secret-encryption.md).
 6. Save your encryption key. Copy the key shown, store it outside the data folder, and select I saved this key and then Continue, or select Skip for now and confirm it later in Settings. Audicle uses it to encrypt the API keys, cookie jars, and Culvert address it saves. A copy is kept in the data folder as `.encryption_key`. If you lose the key, you must re-enter the saved secrets. Setting `AUDICLE_MASTER_PASSPHRASE` instead skips this step; see [Secret encryption](secret-encryption.md).
 
 See [Web interface](web-interface.md#setup) for what each screen does and [Secret encryption](secret-encryption.md#viewing-the-generated-key) for the key.
@@ -26,17 +28,17 @@ On the AI provider, Voice, Feed, and Feed access steps, an unfinished step displ
 
 An install that already has a password, or that is already configured, is not sent to the setup page. Until setup is complete, Settings displays a Finish setup link and a Skip setup button. Skip setup marks setup complete, so the link does not return after a reload.
 
-When no admin password exists, every admin route is open (convenience mode). Setting the first password is guarded by a setup token.
+Anyone who can reach Audicle can change settings until you set an admin password. The setup token protects only that first password.
 
-- No token is required when you open the UI from the same machine or from a private network address (10.x, 172.16-31.x, 192.168.x, link-local, and the IPv6 equivalents). The request must not have come via a reverse proxy.
-- A token is required via a reverse proxy (any `X-Forwarded-*`, `Forwarded`, `X-Real-IP` or `Via` header), from any other address, and from everyone when `AUDICLE_SETUP_TOKEN_REQUIRED=true`.
-- Audicle generates the token on first start and prints it once in the app log (`docker compose logs app`) at WARNING. It is stored in the database and deleted once the password is set. It is never returned by the API.
-- To choose your own token, set `AUDICLE_SETUP_TOKEN`. It takes precedence over the generated token. Remove it after setup.
-- The token authorizes only setting the first password. Send it in the `X-Audicle-Setup-Token` header; the setup page displays a token field when one is needed and sends it for you. A missing or incorrect token returns 403 with "Setup token is missing or incorrect.", and repeated failures lock the request out with 423.
+- A direct connection to `localhost` or a loopback IP needs no token if the client also uses loopback. With a generated token, Audicle also accepts private and link-local client addresses, including Docker bridge addresses (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `169.254.0.0/16`, `fc00::/7`, and `fe80::/10`). The `Host` header must still name `localhost` or a loopback IP.
+- Use the token for a LAN address or hostname, or if the request includes `X-Forwarded-*`, `Forwarded`, `X-Real-IP`, or `Via`. Set `AUDICLE_SETUP_TOKEN_REQUIRED=true` to require it even on loopback. The Mac app can still authenticate locally with its launcher secret.
+- Run `docker compose logs app` and look for "First-run setup token". Each app process logs the generated token once at startup at WARNING level. Audicle stores it in the database and deletes it when you set the password. The API never returns it.
+- To supply your own token, set `AUDICLE_SETUP_TOKEN` to at least 16 characters. It overrides the generated token. Remove it after setup.
+- Enter the token when prompted in setup or Settings > System > Admin access. API clients send `X-Audicle-Setup-Token`. A missing or incorrect token returns 403 with "Setup token is missing or incorrect." Repeated failures trigger a lockout and return 423.
 
 In the Mac app (`AUDICLE_MAC_APP=true`), open mode applies only to the app's own window. A request from another device, a reverse proxy, or a web page in a browser receives `403` until you set a password in the app window, and no setup token changes this rule.
 
-The web UI is at `http://localhost:8000/`. It is an installable PWA: add it to a phone home screen.
+You can install the web app on your phone from the browser's home screen menu.
 
 The RSS feed is served at a slug derived from the feed name, so `FEED_TITLE="Articles of Interest"` becomes `/rss/articles_of_interest.xml`. The Feed page shows the exact URL with a copy button. Renaming the feed changes the slug and mints new feed and episode GUIDs, so subscribers resubscribe to the new URL.
 
@@ -76,7 +78,7 @@ networks:
 
 The link from `render` to `render-egress` is IPv4 only by design. It uses a fixed IPv4 address on an internal network, and the renderer blocks all other IPv6 traffic.
 
-If you set `FORWARDED_ALLOW_IPS` for uvicorn, list IPv4 proxies in mapped form too (for example `::ffff:172.18.0.2`) or use a network range. Audicle's own login rate limit and lockout treat mapped addresses as plain IPv4 and count IPv6 clients per /64, since one client usually controls a whole /64.
+Enable `TRUST_PROXY_HEADERS` only behind a trusted proxy and set `TRUSTED_PROXY_HOPS` to the number of trusted proxies. Audicle handles forwarded addresses itself. Login limits and lockouts count mapped IPv4 addresses as IPv4 and group IPv6 clients by /64.
 
 ## File permissions
 
@@ -129,7 +131,6 @@ Set the public feed URL, an LLM connection and model, and a reference voice in S
 
 The admin password lives under Settings > System > Admin access (stored as a bcrypt hash in the database). Until it is set the app runs in open convenience mode and shows a banner when `BASE_URL` is not localhost.
 
-For local HTTP access, turn off Secure session cookie under System > Security before setting a password. Keep it enabled when serving the app over HTTPS.
 
 ## Extraction out of the box
 

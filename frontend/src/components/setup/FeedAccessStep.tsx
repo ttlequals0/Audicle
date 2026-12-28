@@ -18,7 +18,7 @@ const CHOICES: { id: Choice; label: string; detail: string }[] = [
     detail: "A relay gives each feed a public address with no domain or open port. Every feed then requires its key.",
   },
   { id: "own_address", label: "Your own address", detail: "You serve the feed from a domain or reverse proxy that you run." },
-  { id: "local_only", label: "Local network only", detail: "Only devices on your own network can reach the feed." },
+  { id: "local_only", label: "Local network only", detail: "This turns off Culvert. Restrict access to your local network in your firewall or reverse proxy." },
 ];
 
 export default function FeedAccessStep({ cryptoReady }: { cryptoReady: boolean }) {
@@ -61,7 +61,7 @@ export default function FeedAccessStep({ cryptoReady }: { cryptoReady: boolean }
                 name="feed-access"
                 className="mt-1 w-4 h-4 shrink-0 accent-accent"
                 checked={choice === c.id}
-                disabled={blocked}
+                disabled={blocked || saveM.isPending}
                 aria-describedby={blocked ? hintId : undefined}
                 onChange={() => {
                   setChoice(c.id);

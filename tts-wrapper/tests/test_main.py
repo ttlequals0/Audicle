@@ -353,7 +353,7 @@ def test_whisper_can_be_enabled_at_runtime_and_loads_on_first_verification(
     with _client(engine, tmp_path) as client:
         updated = client.put(
             "/runtime-config",
-            json={"values": {"WHISPER_ENABLED": True, "WHISPER_MODEL": "tiny"}},
+            json={"values": {"WHISPER_ENABLED": True, "WHISPER_MODEL": "tiny", "WHISPER_DEVICE": "cuda:1"}},
         )
         assert updated.status_code == 200
         generated = client.post(
@@ -363,6 +363,7 @@ def test_whisper_can_be_enabled_at_runtime_and_loads_on_first_verification(
     assert generated.status_code == 200
     assert generated.json()["transcript"] == "runtime transcript"
     assert created[0].load_calls == 1
+    assert created[0].device == "cuda:1"
 
 
 async def test_runtime_whisper_change_waits_for_cancelled_gpu_load(

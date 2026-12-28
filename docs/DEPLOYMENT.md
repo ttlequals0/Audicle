@@ -51,7 +51,7 @@ Version tags are immutable and stay on Docker Hub, so a rollback needs no rebuil
 ## Disk
 
 - **Before any build**: run `df -h /` and `docker system df`. Do not prune unrelated images or caches unless the output shows that space is needed.
-- `docker builder prune -af` reclaims the build cache. `docker image prune` reclaims nothing when every local image still carries a named tag; remove superseded version tags with `docker rmi` instead. Keep the deployed version and one rollback candidate.
+- `docker builder prune -af` reclaims the build cache. `docker image prune` reclaims nothing when every local image still has a named tag. Remove superseded version tags with `docker rmi` instead. Keep the deployed version and one rollback candidate.
 - The `./data` volume holds the SQLite DB, media, and the model caches (`hf_cache/`, `tts_home/`, about 2 GB). Retention (`RETENTION_DAYS`) bounds media growth.
 
 ## Data safety

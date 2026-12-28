@@ -244,10 +244,14 @@ def test_ingestion_reports_withheld_service_secret(env: Path, monkeypatch) -> No
     monkeypatch.setattr(
         health_mod.runtime_settings,
         "overlay",
-        lambda _settings: base.model_copy(update={"TTS_URL": "http://evil.test:8000"}),
+        lambda _settings: base.model_copy(update={
+            "TTS_URL": "http://evil.test:8000",
+            "FIRECRAWL_URL": "https://user:password@firecrawl.test/reader?key=secret#fragment",
+        }),
     )
     with _client(env) as client:
         body = client.get("/health/ingestion").json()
+    assert body["components"]["firecrawl"]["url"] == "https://firecrawl.test/reader"
     note = body["components"]["tts_wrapper"]["secret_note"]
     assert "evil.test:8000" in note and "environment value" in note
     assert "wrapper-s3cret" not in note

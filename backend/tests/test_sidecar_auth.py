@@ -95,12 +95,7 @@ async def test_wrapper_calls_send_no_header_when_unset(
     sent: list[httpx.Request], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     settings = _configure(monkeypatch, secrets=False)
-    await tts.reload(settings)
-    await tts.list_models(settings)
-    await tts.wrapper_health(settings)
-    await reachability.check_tts(settings)
-    await sidecar_settings.fetch_config(settings.TTS_URL, "tts_wrapper")
-    await sidecar_settings.apply_config(settings.TTS_URL, "tts_wrapper", {})
+    await _exercise_wrapper(settings)
     assert sent
     assert [r for r in sent if HEADER in r.headers] == []
 
@@ -188,6 +183,8 @@ def _reset_warnings() -> None:
         ("http://wrapper.test:8000/generate?x=1", True),
         ("http://WRAPPER.test:8000", True),
         ("http://evil.test:8000", False),
+        ("http://user@wrapper.test:8000", False),
+        ("http://wrapper.test:invalid", False),
         ("http://wrapper.test:9000", False),
         ("https://wrapper.test:8000", False),
         ("http://wrapper.test", False),

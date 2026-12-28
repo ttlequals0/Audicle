@@ -13,6 +13,8 @@ from app.services.extraction_types import (
     ExtractionTransientError,
 )
 
+from tests.conftest import _patch_async_client
+
 _PUBLIC_IP = "203.0.113.7"
 
 
@@ -31,16 +33,6 @@ def fast_backoff(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("FIRECRAWL_BACKOFF_BASE_SECONDS", "0")
     monkeypatch.setenv("FIRECRAWL_RETRY_COUNT", "2")
     get_settings.cache_clear()
-
-
-def _patch_async_client(monkeypatch: pytest.MonkeyPatch, transport: httpx.MockTransport) -> None:
-    original = httpx.AsyncClient
-
-    def factory(*args, **kwargs):
-        kwargs.setdefault("transport", transport)
-        return original(*args, **kwargs)
-
-    monkeypatch.setattr(httpx, "AsyncClient", factory)
 
 
 def _article_html(*, og_image: str | None = None, article_body: str | None = None) -> str:

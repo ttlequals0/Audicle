@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.api.deps import get_conn
 from app.config import Settings, get_settings
+from app.core import database
 from app.services import feed_revision, feeds
 
 router = APIRouter(tags=["maintenance"])
@@ -35,17 +36,12 @@ def recreate_feed(
 ) -> FeedRecreateResponse:
     """Rotate one feed's channel guid and bump its episode-GUID epoch."""
 
-    conn.execute("BEGIN IMMEDIATE")
-    try:
+    with database.write_transaction(conn):
         target = feeds.get(conn, feed_id)
         if target is None:
             raise feeds.UnknownFeedError(feed_id)
         guid, epoch = feeds.rotate_guids(conn, target, settings.BASE_URL)
         feed_revision.bump(conn, target.id)
-        conn.commit()
-    except Exception:
-        conn.rollback()
-        raise
     return FeedRecreateResponse(podcast_guid=guid, guid_epoch=epoch)
 
 

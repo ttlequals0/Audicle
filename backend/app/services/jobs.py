@@ -168,6 +168,18 @@ class FeedConflictError(Exception):
         return cls(episode_id, owner["id"], owner["slug"], owner["title"])
 
 
+class UnknownFeedError(LookupError):
+    def __init__(self, ref: str) -> None:
+        super().__init__(f"unknown feed {ref!r}")
+        self.ref = ref
+
+
+def require_feed_id(conn: sqlite3.Connection, feed_id: str | None) -> None:
+    # The feed may have been deleted since the API resolved it.
+    if feed_id is not None and not conn.execute("SELECT 1 FROM feeds WHERE id = ?", (feed_id,)).fetchone():
+        raise UnknownFeedError(feed_id)
+
+
 def existing_feed_id(conn: sqlite3.Connection, episode_id: str) -> str | None:
     """The feed an episode, or failing that an in-flight job for it, belongs to."""
 
@@ -222,6 +234,7 @@ def create_job(
 
     conn.execute("BEGIN IMMEDIATE")
     try:
+        require_feed_id(conn, feed_id)
         current_feed = existing_feed_id(conn, episode_id)
         if feed_id is None:
             feed_id = current_feed

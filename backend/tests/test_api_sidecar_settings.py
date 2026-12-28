@@ -103,6 +103,7 @@ def test_sidecar_settings_persist_desired_and_apply_tts_config(env: Path, monkey
                     "TTS_MEMORY_SOFT_LIMIT_MB": 9000,
                     "TTS_MEMORY_HARD_LIMIT_MB": 15000,
                     "WHISPER_ENABLED": True,
+                    "WHISPER_DEVICE": "cuda:1",
                 },
             },
         )
@@ -116,6 +117,7 @@ def test_sidecar_settings_persist_desired_and_apply_tts_config(env: Path, monkey
             "TTS_MEMORY_SOFT_LIMIT_MB": 9000,
             "TTS_MEMORY_HARD_LIMIT_MB": 15000,
             "WHISPER_ENABLED": True,
+            "WHISPER_DEVICE": "cuda:1",
         }
     ]
 

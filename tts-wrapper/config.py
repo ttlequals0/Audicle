@@ -17,7 +17,7 @@ from pathlib import Path
 
 _DEVICE_RE = re.compile(r"cuda(:\d+)?|cpu|mps|mlx")
 # faster-whisper (ctranslate2) has no MPS or MLX backend.
-_WHISPER_DEVICE_RE = re.compile(r"cuda(:\d+)?|cpu")
+WHISPER_DEVICE_RE = re.compile(r"cuda(:\d+)?|cpu")
 
 NUM_SLOTS = 5  # reference-voice slots; matches the backend's voices.NUM_SLOTS
 
@@ -100,7 +100,7 @@ class Config:
     def __post_init__(self) -> None:
         if not _DEVICE_RE.fullmatch(self.device):
             raise ValueError(f"TTS_DEVICE must be cuda, cuda:N, cpu, mps or mlx, got {self.device!r}")
-        if not _WHISPER_DEVICE_RE.fullmatch(self.whisper_device):
+        if not WHISPER_DEVICE_RE.fullmatch(self.whisper_device):
             raise ValueError(f"WHISPER_DEVICE must be cuda, cuda:N or cpu, got {self.whisper_device!r}")
         if self.request_timeout_seconds <= 0:
             raise ValueError("TTS_REQUEST_TIMEOUT_SECONDS must be positive")
@@ -138,7 +138,7 @@ class Config:
             whisper_model=_str_env("WHISPER_MODEL", "base"),
             whisper_device=whisper_device,
             whisper_compute_type=_str_env(
-                "WHISPER_COMPUTE_TYPE", "float16" if whisper_device == "cuda" else "int8"
+                "WHISPER_COMPUTE_TYPE", "float16" if whisper_device.startswith("cuda") else "int8"
             ),
             memory_soft_limit_mb=_int_env("TTS_MEMORY_SOFT_LIMIT_MB", 8000),
             memory_hard_limit_mb=_int_env("TTS_MEMORY_HARD_LIMIT_MB", 14000),
