@@ -195,9 +195,8 @@ def announce_generated_token(conn: sqlite3.Connection, settings: Settings) -> No
         else "First-run setup needs no token from this machine or a private network; to set the "
         "password through a reverse proxy or from a public address, enter this setup token"
     )
-    logger.warning(
-        "%s: %s (find it again in the app log, e.g. `docker compose logs app`)", opening, token
-    )
+    where = "`web.log` in the Audicle log folder" if settings.AUDICLE_MAC_APP else "`docker compose logs app`"
+    logger.warning("%s: %s (find it again in the app log, e.g. %s)", opening, token, where)
 
 
 def decision_for(

@@ -59,7 +59,7 @@ note "load commands and minimum OS"
 bad=0
 while IFS= read -r -d '' f; do
   # Lines ending in ":" are per-architecture file headers, not load commands.
-  if otool -L "$f" 2>/dev/null | grep -v ':$' | grep -E '/opt/homebrew|/usr/local|/Users/|/Library/Frameworks'; then
+  if otool -L "$f" 2>/dev/null | grep -v ':$' | grep -E '^[[:space:]]*(/opt/homebrew|/usr/local|/Users/|/Library/Frameworks)'; then
     echo "  in ${f#"$APP_PATH"/}" >&2
     bad=1
   fi
@@ -179,15 +179,14 @@ wait_healthy() {
 # Same order as the launcher: wrapper, then web, then worker, all running together. Each child runs through
 # parent_guard.py with an open stdin pipe, as in ProcessPlan; a FIFO stands in for it (the guard exits its child on
 # end of file, so /dev/null would stop it at once). Only this shell holds the write end (fd 9, read-write so the
-# open does not block); each child gets a read-only end (fd 8), so closing fd 9 gives every child end of file.
+# open does not block); each child opens its own read-only end, so closing fd 9 gives every child end of file.
 GUARD=$R/parent_guard.py
 mkfifo "$TMP/stdin.fifo"
 exec 9<>"$TMP/stdin.fifo"
-exec 8<"$TMP/stdin.fifo"
 start() { # start NAME DIR ARGS...
   local name=$1 dir=$2
   shift 2
-  (cd "$dir" && exec "$PY" "$GUARD" "$@") <&8 8<&- 9<&- > "$TMP/$name.log" 2>&1 &
+  (cd "$dir" && exec "$PY" "$GUARD" "$@") < "$TMP/stdin.fifo" 9<&- > "$TMP/$name.log" 2>&1 &
   STARTED_PID=$!
   PIDS="$PIDS $STARTED_PID"
 }
@@ -205,7 +204,6 @@ start web "$R/app" app.listen
 WEB_PID=$STARTED_PID
 start worker "$R/app" app.worker
 WORKER_PID=$STARTED_PID
-exec 8<&-
 wait_healthy "http://127.0.0.1:$APP_PORT/health/live" "$WEB_PID" "$TMP/web.log" 120
 curl -fsS "http://127.0.0.1:$APP_PORT/health/ready" >/dev/null || die "/health/ready failed"
 INDEX=$(curl -fsS "http://127.0.0.1:$APP_PORT/")
