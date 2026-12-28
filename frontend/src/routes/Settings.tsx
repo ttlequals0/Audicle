@@ -657,10 +657,15 @@ function WebhookTest() {
 export default function SettingsRoute() {
   const qc = useQueryClient();
   const [params, setParams] = useSearchParams();
-  const activeCategory = CATEGORIES.find((category) => category.name.toLowerCase() === params.get("category")) ?? CATEGORIES[0];
+  const requestedSection = params.get("section");
+  // A deep link to a section outside the chosen category switches to the section's category.
+  const activeCategory =
+    CATEGORIES.find((category) => category.entries.some((name) => sectionSlug(name) === requestedSection)) ??
+    CATEGORIES.find((category) => category.name.toLowerCase() === params.get("category")) ??
+    CATEGORIES[0];
   // Shared app-wide auth status so a password change here also updates the
   // header (a separate query would leave the header's useAuth() stale).
-  const { status: authStatus, refresh: refreshAuth } = useAuth();
+  const { status: authStatus, loading: authLoading, refresh: refreshAuth } = useAuth();
   const settingsQ = useQuery({
     queryKey: ["settings"],
     queryFn: () => api<SettingsPayload>("/api/v1/settings"),
@@ -720,18 +725,20 @@ export default function SettingsRoute() {
     });
   };
   // CollapsibleSection opens in its own effect, which runs before this one, so the param is spent once seen.
-  const requestedSection = params.get("section");
+  // Held back until the sections that depend on loaded data have had their chance to render.
+  const sectionsReady = !authLoading && !settingsQ.isLoading;
   useEffect(() => {
-    if (!requestedSection) return;
+    if (!requestedSection || !sectionsReady) return;
     setParams(
       (previous) => {
         const next = new URLSearchParams(previous);
         next.delete("section");
+        next.set("category", activeCategory.name.toLowerCase());
         return next;
       },
       { replace: true },
     );
-  }, [requestedSection, setParams]);
+  }, [requestedSection, sectionsReady, activeCategory, setParams]);
   const clearSearch = () => {
     setQInput("");
     searchInputRef.current?.focus();
@@ -1111,7 +1118,7 @@ export default function SettingsRoute() {
                     description={SECTION_SUMMARIES[name]}
                     badge={SECTION_BADGES[name]}
                     active={active}
-                    storageKey={name === "Admin access" ? "settings-section-security" : undefined}
+                    legacyStorageKey={name === "Admin access" ? "settings-section-security" : undefined}
                     searchKey={name}
                     defaultOpen={name === "System info"}
                     openRequested={params.get("section") === sectionSlug(name)}

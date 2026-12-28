@@ -58,8 +58,12 @@ function renderSettings(client = createClient(), category = "services") {
   return client;
 }
 
+const scrollIntoView = vi.fn();
+
 beforeEach(() => {
   localStorage.clear();
+  scrollIntoView.mockClear();
+  Element.prototype.scrollIntoView = scrollIntoView;
   sidecarOnline = false;
   secretNote = null;
   apiMock.mockImplementation((path: string, options?: RequestInit) => {
@@ -373,11 +377,11 @@ describe("SettingsRoute secret encryption", () => {
 
   const LocationProbe = () => <output data-testid="location">{useLocation().search}</output>;
 
-  function renderWithAuth(category: string) {
+  function renderWithAuth(category: string, extra = "") {
     render(
       <QueryClientProvider client={createClient()}>
         <AuthProvider>
-          <MemoryRouter initialEntries={[`/settings?category=${category}`]}>
+          <MemoryRouter initialEntries={[`/settings?category=${category}${extra}`]}>
             <SettingsRoute />
             <LocationProbe />
           </MemoryRouter>
@@ -497,16 +501,78 @@ describe("SettingsRoute secret encryption", () => {
       expect(toggle()).toHaveAttribute("aria-expanded", "false");
       await user.click(screen.getByRole("link", { name: "Open Admin access" }));
       await waitFor(() => expect(toggle()).toHaveAttribute("aria-expanded", "true"));
-      expect(localStorage.getItem("settings-section-security")).toBe("true");
+      expect(localStorage.getItem("settings-section-admin-access")).toBe("true");
       await user.click(toggle());
       expect(toggle()).toHaveAttribute("aria-expanded", "false");
-      expect(localStorage.getItem("settings-section-security")).toBe("false");
+      expect(localStorage.getItem("settings-section-admin-access")).toBe("false");
+    });
+
+    it("scrolls the opened section header into view and focuses it", async () => {
+      withKey({});
+      renderWithAuth("system");
+      const link = await screen.findByRole("link", { name: "Open Admin access" });
+      await userEvent.setup().click(link);
+      const toggle = screen.getByRole("button", { name: /^Admin access/ });
+      await waitFor(() => expect(toggle).toHaveFocus());
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: "start", behavior: "smooth" });
+      expect(scrollIntoView.mock.contexts).toContain(toggle);
+    });
+
+    it("scrolls without animation when the user prefers reduced motion", async () => {
+      vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("reduce"), media: query }));
+      withKey({});
+      renderWithAuth("system");
+      await userEvent.setup().click(await screen.findByRole("link", { name: "Open Admin access" }));
+      await waitFor(() => expect(scrollIntoView).toHaveBeenCalledWith({ block: "start", behavior: "auto" }));
+      vi.unstubAllGlobals();
+    });
+
+    it("selects the category of a deep-linked section outside the active one, opens it and drops the param", async () => {
+      withKey({});
+      renderWithAuth("services", "&section=admin-access");
+      const toggle = await screen.findByRole("button", { name: /^Admin access/ });
+      await waitFor(() => expect(toggle).toHaveAttribute("aria-expanded", "true"));
+      expect(toggle).toHaveFocus();
+      expect(screen.getByRole("heading", { name: "System", level: 2 }).closest("section")).not.toHaveAttribute("hidden");
+      await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent("?category=system"));
+      expect(screen.getByTestId("location")).not.toHaveTextContent("section=");
+    });
+
+    it("leaves the page as is and drops the param once for a section that does not exist", async () => {
+      withKey({});
+      renderWithAuth("system", "&section=nope");
+      await screen.findByRole("button", { name: /^Admin access/ });
+      await waitFor(() => expect(screen.getByTestId("location")).not.toHaveTextContent("section="));
+      expect(screen.getByTestId("location")).toHaveTextContent("?category=system");
+      expect(screen.getByRole("button", { name: /^Admin access/ })).toHaveAttribute("aria-expanded", "false");
+    });
+
+    it("gives every rendered section its own storage key", async () => {
+      withKey({});
+      renderWithAuth("system");
+      await screen.findByRole("button", { name: /^Admin access/ });
+      const sections = document.querySelectorAll("section.section");
+      const keys = Object.keys(localStorage).filter((k) => k.startsWith("settings-section-"));
+      expect(sections.length).toBeGreaterThan(5);
+      expect(keys).toHaveLength(sections.length);
+    });
+
+    it("starts Admin access from the key it shared with Security, until it has its own", async () => {
+      localStorage.setItem("settings-section-security", "true");
+      withKey({});
+      renderWithAuth("system");
+      const toggle = await screen.findByRole("button", { name: /^Admin access/ });
+      expect(toggle).toHaveAttribute("aria-expanded", "true");
+      await userEvent.setup().click(toggle);
+      expect(localStorage.getItem("settings-section-admin-access")).toBe("false");
+      expect(localStorage.getItem("settings-section-security")).toBe("true");
     });
 
     it("has no top-of-page reminder before a password is set", async () => {
       withKey({}, false);
       renderWithAuth("system");
       await screen.findByRole("button", { name: /^Admin access/ });
+      await waitFor(() => expect(apiMock.mock.calls.some((c) => c[0] === "/api/v1/settings")).toBe(true));
       expect(screen.queryByText("You have not confirmed that you saved the encryption key.")).not.toBeInTheDocument();
     });
 

@@ -1,4 +1,4 @@
-import { useState, useEffect, useId, type ReactNode } from "react";
+import { useState, useEffect, useId, useRef, type ReactNode } from "react";
 import { sectionSlug } from "../lib/settingsSections";
 import { SectionVisibleContext } from "./SectionVisibleContext";
 import { useSettingsSearch } from "./SettingsSearchContext";
@@ -11,6 +11,8 @@ interface CollapsibleSectionProps {
   defaultOpen?: boolean;
   children: ReactNode;
   storageKey?: string;
+  /** Read as the initial state while `storageKey` has none yet, so a renamed key keeps the saved layout. */
+  legacyStorageKey?: string;
   /**
    * Identity for the Settings search. Defaults to the title, which is what
    * every caller outside the Settings page relies on. A section whose key is
@@ -25,10 +27,11 @@ interface CollapsibleSectionProps {
 export function usePersistentOpen(
   key: string,
   defaultOpen: boolean,
+  legacyKey?: string,
 ): [boolean, (v: boolean) => void] {
   const [open, setOpen] = useState<boolean>(() => {
     try {
-      const stored = localStorage.getItem(key);
+      const stored = localStorage.getItem(key) ?? (legacyKey ? localStorage.getItem(legacyKey) : null);
       return stored === null ? defaultOpen : stored === "true";
     } catch {
       return defaultOpen;
@@ -52,13 +55,19 @@ export default function CollapsibleSection({
   defaultOpen = false,
   children,
   storageKey,
+  legacyStorageKey,
   searchKey,
   openRequested = false,
 }: CollapsibleSectionProps) {
   const key = storageKey ?? `settings-section-${sectionSlug(title)}`;
-  const [open, setOpen] = usePersistentOpen(key, defaultOpen);
+  const [open, setOpen] = usePersistentOpen(key, defaultOpen, legacyStorageKey);
+  const toggleRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    if (openRequested) setOpen(true);
+    if (!openRequested) return;
+    setOpen(true);
+    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    toggleRef.current?.scrollIntoView({ block: "start", behavior: reduced ? "auto" : "smooth" });
+    toggleRef.current?.focus({ preventScroll: true });
   }, [openRequested, setOpen]);
   const matches = useSettingsSearch();
   const resolvedKey = searchKey ?? title;
@@ -77,9 +86,10 @@ export default function CollapsibleSection({
     <section className="section" hidden={!isMatch}>
       <h3>
         <button
+          ref={toggleRef}
           type="button"
           onClick={() => setOpen(!open)}
-          className="w-full flex items-center justify-between px-5 py-4 text-left"
+          className="w-full flex items-center justify-between px-5 py-4 text-left scroll-mt-28"
           aria-expanded={expanded}
           aria-controls={`${id}-body`}
           aria-labelledby={`${id}-title`}
