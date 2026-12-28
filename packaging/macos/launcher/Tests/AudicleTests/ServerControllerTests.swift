@@ -16,11 +16,15 @@ final class ServerControllerTests: XCTestCase {
     private var layout: BundleLayout { BundleLayout(resources: root.appendingPathComponent("Resources")) }
     private var paths: AppPaths { AppPaths(root: root) }
 
-    private func makeController() throws -> ServerController {
+    private var store: SettingsStore!
+
+    private func makeController(allowNetwork: Bool = true) throws -> ServerController {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: "ServerControllerTests-\(UUID().uuidString)"))
         defaults.set(try XCTUnwrap(PortFinder.freeLoopbackPort()), forKey: "port")
+        store = SettingsStore(defaults: defaults)
+        store.allowNetwork = allowNetwork
         return ServerController(
-            settings: SettingsStore(defaults: defaults),
+            settings: store,
             paths: paths,
             layout: layout)
     }
@@ -101,7 +105,59 @@ final class ServerControllerTests: XCTestCase {
         XCTAssertEqual(controller.specs.map(\.name), ["tts-wrapper", "web", "worker"])
     }
 
-    func testAnExposureRestartKeepsRenderDropped() async throws {
+    private func webHost(_ controller: ServerController) -> String? {
+        controller.specs.first { $0.name == "web" }?.environment["APP_BIND_HOST"]
+    }
+
+    private func webBaseURL(_ controller: ServerController) -> String? {
+        controller.specs.first { $0.name == "web" }?.environment["BASE_URL"]
+    }
+
+    // The empty bundle makes the first spawn fail, which reports through onGaveUp once the specs are built.
+    private func startAndWait(_ controller: ServerController, restart: Bool = false) async {
+        let gaveUp = expectation(description: "the start reached the spawn")
+        controller.onGaveUp = { _ in gaveUp.fulfill() }
+        if restart { controller.restart() } else { controller.start() }
+        await fulfillment(of: [gaveUp], timeout: 30)
+    }
+
+    func testFirstStartWithTheSettingOnBindsAllInterfaces() async throws {
+        let controller = try makeController(allowNetwork: true)
+        await startAndWait(controller)
+        XCTAssertEqual(webHost(controller), "0.0.0.0")
+        XCTAssertNotEqual(webBaseURL(controller), Endpoints(port: store.port).localBase)
+    }
+
+    func testFirstStartWithTheSettingOffStaysOnLoopback() async throws {
+        let controller = try makeController(allowNetwork: false)
+        await startAndWait(controller)
+        XCTAssertEqual(webHost(controller), "127.0.0.1")
+        XCTAssertEqual(webBaseURL(controller), Endpoints(port: store.port).localBase)
+    }
+
+    func testARestartReadsTheSettingAgain() async throws {
+        let controller = try makeController(allowNetwork: true)
+        await startAndWait(controller)
+        XCTAssertEqual(webHost(controller), "0.0.0.0")
+        store.allowNetwork = false
+        await startAndWait(controller, restart: true)
+        XCTAssertEqual(webHost(controller), "127.0.0.1")
+        store.allowNetwork = true
+        await startAndWait(controller, restart: true)
+        XCTAssertEqual(webHost(controller), "0.0.0.0")
+    }
+
+    func testTheRelaunchWithoutRenderKeepsTheSetting() async throws {
+        let controller = try makeController(allowNetwork: true)
+        controller.specs = plan()
+        let relaunched = expectation(description: "the restart without render reached the spawn")
+        controller.onGaveUp = { _ in relaunched.fulfill() }
+        controller.specFailed(controller.specs[1], reason: "failed in the test", giveUpMessage: "unused")
+        await fulfillment(of: [relaunched], timeout: 30)
+        XCTAssertEqual(webHost(controller), "0.0.0.0")
+    }
+
+    func testARestartKeepsRenderDropped() async throws {
         let controller = try makeController()
         controller.specs = plan()
         let first = expectation(description: "first start without render")
@@ -111,7 +167,7 @@ final class ServerControllerTests: XCTestCase {
 
         let second = expectation(description: "second start, still without render")
         controller.onGaveUp = { _ in second.fulfill() }
-        controller.restart(exposed: true)
+        controller.restart()
         XCTAssertTrue(controller.renderDisabled)
         await fulfillment(of: [second], timeout: 30)
         XCTAssertEqual(controller.specs.map(\.name), ["tts-wrapper", "web", "worker"])
