@@ -46,7 +46,7 @@ build-backend = "setuptools.build_meta"
 # top-level modules, which breaks ``pip install .`` on a current Python base
 # image (older bases shipped a lenient setuptools that hid this).
 [tool.setuptools]
-py-modules = ["config", "engine", "main", "chatterbox_engine"]
+py-modules = ["config", "engine", "main", "chatterbox_engine", "memory", "memory_devices"]
 
 [dependency-groups]
 dev = [
