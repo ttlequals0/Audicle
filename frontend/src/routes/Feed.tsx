@@ -472,7 +472,7 @@ function EpisodeArtwork({ ep }: { ep: Episode }) {
       />
     );
   }
-  return <img src={ep.artwork_url} alt="" className="artwork" onError={() => setFailed(true)} />;
+  return <img src={ep.artwork_url} alt="" className="artwork" referrerPolicy="no-referrer" onError={() => setFailed(true)} />;
 }
 
 function sourceDomain(url: string): string {

@@ -17,7 +17,7 @@ beforeEach(() => {
 });
 
 function keyFor(src: string, revision: string): string {
-  return `audicle:player:${encodeURIComponent(src)}:${encodeURIComponent(revision)}`;
+  return `audicle:player:${encodeURIComponent(revision || src)}`;
 }
 
 function setMetadata(audio: HTMLAudioElement, duration: number): void {
@@ -163,5 +163,38 @@ describe("AudioPlayer", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Unable to play Morning news.");
     await user.click(screen.getByRole("button", { name: "Forward 15 seconds Morning news" }));
     await waitFor(() => expect(screen.getByRole("button", { name: /Playback speed/ })).toBeEnabled());
+  });
+
+  it("never puts the feed key in a storage key or value", async () => {
+    const user = userEvent.setup();
+    const feedKey = "a".repeat(64);
+    for (const persistenceKey of ["ep1:updated", ""]) {
+      localStorage.clear();
+      const { container, unmount } = render(
+        <AudioPlayer src={`/media/ep1.mp3?key=${feedKey}`} persistenceKey={persistenceKey} />
+      );
+      const audio = container.querySelector("audio")!;
+      setMetadata(audio, 120);
+      audio.currentTime = 30;
+      fireEvent.pause(audio);
+      await user.click(screen.getByRole("button", { name: /1x|speed/i }));
+      const dump = Object.keys(localStorage).concat(Object.values(localStorage)).join("\n");
+      expect(Object.keys(localStorage).length).toBeGreaterThan(0);
+      expect(dump).not.toContain(feedKey);
+      expect(dump).not.toMatch(/key(=|%3D)/i);
+      unmount();
+    }
+  });
+
+  it("removes stored entries from older versions that contain a feed key", () => {
+    const feedKey = "b".repeat(64);
+    const old = `audicle:player:${encodeURIComponent(`/media/ep1.mp3?key=${feedKey}`)}:ep1`;
+    localStorage.setItem(old, JSON.stringify({ rate: 1, current: 5 }));
+    localStorage.setItem("audicle:player:ep2%3Aupdated", JSON.stringify({ rate: 1, current: 9 }));
+    localStorage.setItem("unrelated", "keep");
+    render(<AudioPlayer src="/media/ep2.mp3" persistenceKey="ep2:updated" />);
+    expect(localStorage.getItem(old)).toBeNull();
+    expect(localStorage.getItem("audicle:player:ep2%3Aupdated")).not.toBeNull();
+    expect(localStorage.getItem("unrelated")).toBe("keep");
   });
 });

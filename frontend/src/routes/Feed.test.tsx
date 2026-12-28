@@ -187,6 +187,7 @@ describe("Feed page media links", () => {
     expect(await screen.findByText("First story")).toBeInTheDocument();
     expect(screen.getByTestId("player")).toHaveAttribute("data-src", "/media/e1.mp3?key=k1");
     expect(document.querySelector("img.artwork")).toHaveAttribute("src", "/media/e1-k1.jpg");
+    expect(document.querySelector("img.artwork")).toHaveAttribute("referrerpolicy", "no-referrer");
     await user.click(screen.getByRole("button", { name: /View/ }));
     const hrefs = screen.getAllByRole("menuitem").map((el) => el.getAttribute("href"));
     expect(hrefs).toEqual([
