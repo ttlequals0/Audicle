@@ -101,15 +101,47 @@ def check_session_and_csrf(request: Request, conn: sqlite3.Connection) -> None:
         raise HTTPException(status_code=403, detail="csrf token mismatch")
 
 
+MAC_OPEN_MODE_REMOTE_CODE = "mac_open_mode_remote"
+MAC_OPEN_MODE_REMOTE_MESSAGE = "Set an admin password on the Mac before connecting from another device."
+
+
+def mac_open_mode_remote(request: Request, settings: Settings, password_set: bool) -> bool:
+    """True for a Mac app with no admin password and a caller that is not on loopback.
+
+    Reads the socket peer only: the Mac app has no trusted proxy, so a forwarded header
+    is attacker-controlled and ``TRUST_PROXY_HEADERS`` is deliberately ignored here.
+    """
+
+    if not settings.AUDICLE_MAC_APP or password_set:
+        return False
+    peer = parse_ip(request.client.host) if request.client else None
+    return peer is None or not peer.is_loopback
+
+
+def reject_mac_open_mode_remote() -> HTTPException:
+    return HTTPException(
+        status_code=403,
+        detail={
+            "error": MAC_OPEN_MODE_REMOTE_MESSAGE,
+            "details": {"code": MAC_OPEN_MODE_REMOTE_CODE},
+        },
+    )
+
+
 def require_admin(
     request: Request,
     conn: Annotated[sqlite3.Connection, Depends(get_conn)],
+    settings: Annotated[Settings, Depends(get_settings)],
 ) -> None:
     """Allow the request only in convenience mode (no password set) or when the
-    session cookie + CSRF header are both valid."""
+    session cookie + CSRF header are both valid. In the Mac app, convenience mode
+    is for loopback callers only."""
 
-    if auth.is_password_set(conn):
+    password_set = auth.is_password_set(conn)
+    if password_set:
         check_session_and_csrf(request, conn)
+    elif mac_open_mode_remote(request, settings, password_set):
+        raise reject_mac_open_mode_remote()
 
 
 def get_effective_settings(

@@ -34,6 +34,8 @@ When no admin password exists, every admin route is open (convenience mode). Set
 - To choose your own token, set `AUDICLE_SETUP_TOKEN`. It takes precedence over the generated one. Remove it after setup.
 - The token authorizes only setting the first password. Send it in the `X-Audicle-Setup-Token` header; the setup page displays a token field when one is needed and sends it for you. A missing or incorrect token returns 403 with "Setup token is missing or incorrect.", and repeated failures lock the request out with 423.
 
+In the Mac app (`AUDICLE_MAC_APP=true`), open mode applies to this Mac only. A request from any other address receives `403` until you set a password in the app window, and no setup token changes that.
+
 The web UI is at `http://localhost:8000/`. It is an installable PWA: add it to a phone home screen.
 
 The RSS feed is served at a slug derived from the feed name, so `FEED_TITLE="Articles of Interest"` becomes `/rss/articles_of_interest.xml`. The Feed page shows the exact URL with a copy button. Renaming the feed changes the slug and mints new feed and episode GUIDs, so subscribers resubscribe to the new URL.

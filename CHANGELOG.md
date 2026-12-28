@@ -87,6 +87,7 @@ work lives under `[Unreleased]`.
 
 ### Security
 
+- In the Mac app (`AUDICLE_MAC_APP=true`) with no admin password, a request from a non-loopback address now receives `403` (`details.code` `mac_open_mode_remote`) on every admin route and cannot set the first password, even with a setup token. This holds if the web server is bound to all interfaces. Forwarded headers are ignored for this check. `GET /auth/status` returns `authenticated: false` to such a caller. Docker and other installs are unchanged.
 - A hostname whose AAAA record sits in an IPv6 prefix that embeds an IPv4 address (NAT64 `64:ff9b::/96` and `64:ff9b:1::/48`, 6to4 `2002::/16`, Teredo `2001::/32`, and IPv4-compatible `::/96`) now counts as non-public in the SSRF guard and the render sidecar's URL check. Python reports some of these as global, so on a network with a NAT64 gateway a fetch could have reached a private IPv4 host.
 - vite 8.4 in the frontend, which fixes CVE-2026-140097 in the development server. `npm audit` reports no known vulnerabilities.
 - transformers 5.27.1 in `tts-wrapper`, which fixes CVE-2026-145808 in `transformers serve`. Audicle does not run that command.
