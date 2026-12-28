@@ -139,7 +139,7 @@ def test_open_mode_default_cover_is_keyed_for_the_episode_feed(env: Path) -> Non
     with _client(env) as client:
         listing = {ep["id"]: ep for ep in client.get(f"{API}/episodes").json()}
         url = listing["0000000000a3"]["artwork_url"]
-        assert url == f"/media/default-{second.auth_key}.jpg"
+        assert url == f"/media/default-{second.id}-{second.auth_key}.jpg"
         assert client.get("/media/default.jpg").status_code == 401
 
 
@@ -173,7 +173,7 @@ def test_session_urls_are_keyless_and_load_through_the_session(env: Path) -> Non
             assert "key=" not in url, label
             assert client.get(url).status_code == 200, label
         cover = {ep["id"]: ep for ep in client.get(f"{API}/episodes").json()}["0000000000a3"]
-        assert cover["artwork_url"] == "/media/default.jpg"
+        assert cover["artwork_url"] == f"/media/default-{second.id}.jpg"
         public = TestClient(create_app())
         assert public.get(cover["artwork_url"]).status_code == 401
 
@@ -246,3 +246,26 @@ def test_feed_keys_stay_out_of_the_logs_in_every_url_form(
     for secret in (default.auth_key, second.auth_key, wrong):
         assert secret not in text
     assert "[REDACTED]" in text
+
+
+def test_public_feeds_default_cover_loads_next_to_a_protected_feed(env: Path) -> None:
+    default, second = _seed(env)
+    conn = database.connect(database.db_path(env))
+    try:
+        feeds.update(conn, default.id, {"auth_enabled": False, "artwork_url": ""})
+        conn.execute("UPDATE episodes SET feed_id = ? WHERE id = '0000000000a3'", (default.id,))
+        conn.commit()
+    finally:
+        conn.close()
+    with _client(env) as client:
+        cover = {ep["id"]: ep for ep in client.get(f"{API}/episodes").json()}["0000000000a3"]
+        assert cover["artwork_url"] == f"/media/default-{default.id}.jpg"
+        assert client.get(cover["artwork_url"]).status_code == 200
+        shown = {f["id"]: f["artwork_image_url"] for f in client.get(f"{API}/feeds").json()}
+        assert shown[default.id] == f"/media/default-{default.id}.jpg"
+        assert client.get(shown[default.id]).status_code == 200
+        protected = shown[second.id]
+        assert protected == f"/media/default-{second.id}-{second.auth_key}.jpg"
+        assert client.get(protected).status_code == 200
+        assert client.get(f"/media/default-{second.id}.jpg").status_code == 401
+        assert client.get(protected.replace(second.auth_key, default.auth_key)).status_code == 401

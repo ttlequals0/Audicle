@@ -92,3 +92,31 @@ def _png() -> bytes:
     out = io.BytesIO()
     Image.new("RGB", (700, 700), (10, 20, 30)).save(out, format="PNG")
     return out.getvalue()
+
+
+def _api_statements(env: Path, counted: list[str], path: str, extra_feeds: int) -> int:
+    database.run_migrations(env)
+    conn = database.connect(database.db_path(env))
+    try:
+        for index in range(extra_feeds):
+            feeds.create(conn, get_settings(), title=f"Extra {index}", auth_enabled=True)
+    finally:
+        conn.close()
+    with TestClient(create_app()) as client:
+        assert client.get(path).status_code == 200
+        counted.clear()
+        assert client.get(path).status_code == 200
+    return len(counted)
+
+
+# Measured with 3 extra feeds; the count does not grow with the number of feeds.
+# (Before: 10 for the feed list and 9 for the episode list.)
+_API_BUDGETS = {"/api/v1/feeds": 7, "/api/v1/episodes": 8}
+
+
+@pytest.mark.parametrize("path", sorted(_API_BUDGETS))
+def test_feed_and_episode_lists_do_not_query_per_feed(
+    env: Path, counted: list[str], path: str
+) -> None:
+    used = _api_statements(env, counted, path, 3)
+    assert used <= _API_BUDGETS[path], counted

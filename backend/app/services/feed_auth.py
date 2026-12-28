@@ -24,6 +24,7 @@ from app.config import Settings
 # tell a cover token's optional key suffix from the episode id (hyphen-free hex)
 # and to prefilter a supplied key before the constant-time compare.
 KEY_RE = re.compile(r"[0-9a-f]{64}")
+FEED_ID_RE = re.compile(r"[0-9a-f]{12}")
 GENERATION_RE = re.compile(r"(?:[0-9a-f]{32}|[0-9]{1,20})")
 
 
@@ -88,6 +89,21 @@ def split_cover_generation(token: str | None) -> tuple[str | None, str | None]:
     if sep and head and GENERATION_RE.fullmatch(tail):
         return head, tail
     return token, None
+
+
+def split_default_cover(stem: str | None) -> tuple[bool, str | None]:
+    """Parse a built-in cover stem: ``(is_default_cover, feed_id)``.
+
+    ``default`` is the shared cover (any feed's key opens it). ``default-<feed id>``
+    is the same file scoped to one feed, so that feed's own auth state decides.
+    Callers pass a stem with the key and generation already split off."""
+
+    if stem == "default":
+        return True, None
+    head, sep, tail = (stem or "").partition("-")
+    if head == "default" and sep and FEED_ID_RE.fullmatch(tail):
+        return True, tail
+    return False, None
 
 
 def verify(supplied: str | None, expected: str | None) -> bool:

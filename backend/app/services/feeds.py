@@ -291,20 +291,23 @@ def effective_auth(feed: Feed, default: Feed) -> tuple[bool, str | None]:
     return bool(resolved.auth_enabled), (resolved.auth_key or None)
 
 
-def ui_keys_by_id(conn: sqlite3.Connection) -> dict[str, str | None]:
-    """The key to put in each feed's media URLs handed to the web app.
+def ui_key(feed: Feed, default: Feed, *, password_set: bool) -> str | None:
+    """The key to put in ``feed``'s media URLs handed to the web app, or None.
 
     Only in open mode: a logged-in session passes the key check without one, so with a
     password set the URLs stay keyless and keys stay out of history and proxy logs."""
 
-    if auth.is_password_set(conn):
-        return {}
-    default = get_default(conn)
-    keys: dict[str, str | None] = {}
-    for feed in list_feeds(conn):
-        enabled, key = effective_auth(feed, default)
-        keys[feed.id] = key if enabled else None
-    return keys
+    if password_set:
+        return None
+    enabled, key = effective_auth(feed, default)
+    return key if enabled else None
+
+
+def ui_keys_by_id(conn: sqlite3.Connection) -> dict[str, str | None]:
+    rows = list_feeds(conn)
+    default = next(row for row in rows if row.is_default)
+    password_set = auth.is_password_set(conn)
+    return {row.id: ui_key(row, default, password_set=password_set) for row in rows}
 
 
 def cache_control(feed: Feed, default: Feed, public_max_age: int) -> str:

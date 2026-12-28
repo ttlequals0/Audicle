@@ -142,7 +142,10 @@ def _locate_feed(conn: sqlite3.Connection, request: Request) -> FeedScope:
     else:
         episode_id, _ = feed_auth.split_cover_token(request.path_params.get("episode_id"))
         episode_id, _ = feed_auth.split_cover_generation(episode_id)
-        if episode_id:
+        is_default_cover, cover_feed_id = feed_auth.split_default_cover(episode_id)
+        if cover_feed_id:
+            feed = feeds.get(conn, cover_feed_id)
+        elif episode_id and not is_default_cover:
             feed = feeds.of_episode(conn, episode_id)
     default = feed if feed is not None and feed.is_default else feeds.get_default(conn)
     return FeedScope(feed, default)

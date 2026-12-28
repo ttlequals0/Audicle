@@ -180,7 +180,7 @@ def test_precedence_matrix_through_api_and_rss(env: Path) -> None:
         client.patch(f"{API}/feeds/{default_id}", json={"artwork_url": ""})
         source, image, channel, item = state()
         assert source == "builtin"
-        assert image == "/media/default.jpg"
+        assert re.fullmatch(r"/media/default-[0-9a-f]{12}\.jpg", image)
         assert channel == item
         assert channel.endswith("default.jpg") or "branding" in channel
 

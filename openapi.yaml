@@ -3591,8 +3591,9 @@ components:
         artwork_image_url:
           type: string
           title: Artwork Image Url
-          description: The image in use, for the admin preview; uploaded files carry
-            no key.
+          description: The image in use, for the admin preview. It carries the feed's
+            key when the feed requires one and no admin password is set; with a password
+            it is keyless (a logged-in session loads it without a key).
         explicit:
           type: boolean
           title: Explicit

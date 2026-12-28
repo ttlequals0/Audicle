@@ -85,7 +85,7 @@ def _media_links(ep: episodes_service.Episode, key: str | None, has_text: bool) 
 
     return {
         "audio_url": link("mp3"),
-        "artwork_url": link("jpg") if ep.artwork_path else feed.media_url("", "default", "jpg", key=key),
+        "artwork_url": link("jpg") if ep.artwork_path else feed.default_cover_url("", ep.feed_id, key),
         "transcript_url": link("vtt"),
         "chapters_url": link("chapters.json") if ep.chapters_json else None,
         "text_url": link("txt") if has_text else None,
