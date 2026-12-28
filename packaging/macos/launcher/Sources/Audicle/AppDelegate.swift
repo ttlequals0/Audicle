@@ -134,6 +134,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         mainWindow.onPasswordChange = { [weak self] in self?.evaluateExposure() }
         addressWatcher.onChange = { [weak self] in self?.evaluateExposure() }
         server.onReady = { [weak self] in self?.serverBecameReady() }
+        server.onGateOpened = { [weak self] in
+            guard let self, self.mainWindow.hasLoadedOnce else { return }
+            self.mainWindow.reload()
+        }
         server.onPortBusy = { [weak self] port in self?.showPortBusy(port) }
         server.onGaveUp = { [weak self] message in self?.showServerFailure(message) }
         activity.onChange = { [weak self] in self?.refreshStatus() }

@@ -21,6 +21,8 @@ final class ServerController {
     private(set) var state: State = .stopped
     var onStateChange: (() -> Void)?
     var onReady: (() -> Void)?
+    // The web process became ready again while the stack was already running (an individual restart).
+    var onGateOpened: (() -> Void)?
     var onPortBusy: ((Int) -> Void)?
     var onGaveUp: ((String) -> Void)?
 
@@ -32,13 +34,16 @@ final class ServerController {
     private let settings: SettingsStore
     private let paths: AppPaths
     private let layout: BundleLayout
-    private var specs: [ProcessSpec] = []
+    // Internal so the tests can set the plan.
+    var specs: [ProcessSpec] = []
     private var children: [String: Child] = [:]
     private var groups: [String: pid_t] = [:]
     private var policies: [String: RestartPolicy] = [:]
     private var generation = 0
     private var intentionalStop = false
     private var cleaningUp = false
+    // A start requested while cleanup ran; it holds the exposure of the latest request.
+    private var pendingStart: Bool?
     private var nextToStart = 0
     private var activePort: Int?
     private var pendingExposed = false
@@ -77,7 +82,12 @@ final class ServerController {
 
     // The web process starts on loopback unless exposed is true; the caller decides that from the password state.
     func start(exposed: Bool = false) {
-        guard state == .stopped, children.isEmpty, !cleaningUp else { return }
+        if cleaningUp {
+            // A stop during cleanup leaves the state stopped; a start after it is kept for finishCleanup.
+            if state == .stopped { pendingStart = exposed }
+            return
+        }
+        guard state == .stopped, children.isEmpty else { return }
         pendingExposed = exposed
         let port = settings.port
         paths.createDirectories()
@@ -100,6 +110,10 @@ final class ServerController {
         cleaningUp = false
         guard generation == requested, !intentionalStop else {
             setState(.stopped)
+            if let exposed = pendingStart {
+                pendingStart = nil
+                start(exposed: exposed)
+            }
             return
         }
         guard PortFinder.isFree(port) else {
@@ -222,11 +236,17 @@ final class ServerController {
         }
     }
 
-    private func finishReady(_ index: Int, gen: Int) {
+    // Internal so the tests can drive it.
+    func finishReady(_ index: Int, gen: Int) {
         guard gen == generation else { return }
-        if specs[index].name == Self.uiProcess, state != .running {
-            setState(.running)
-            onReady?()
+        if specs[index].name == Self.uiProcess {
+            if state != .running {
+                setState(.running)
+                onReady?()
+            } else {
+                // The gate closed when this web process died; the window was blanked and must load again.
+                onGateOpened?()
+            }
         }
         // A restarted process that was already ready must not restart the sequence.
         guard index == nextToStart else { return }
@@ -269,6 +289,7 @@ final class ServerController {
     // SIGTERM to every child, then SIGKILL to the groups that are still there after the timeout.
     func stop(completion: @escaping () -> Void) {
         closeGate()
+        pendingStart = nil
         intentionalStop = true
         generation += 1
         guard isActive else {
