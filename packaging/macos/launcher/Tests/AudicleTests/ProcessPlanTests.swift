@@ -6,8 +6,8 @@ final class ProcessPlanTests: XCTestCase {
     private let paths = AppPaths(root: URL(fileURLWithPath: "/Users/test/Library/Application Support/Audicle"))
     private let secrets = LaunchSecrets(launcher: "LAUNCHER-SECRET-VALUE", tts: "TTS-SECRET-VALUE",
                                                        render: "RENDER-SECRET-VALUE")
-    private let config = LaunchConfig(webPort: 8000, ttsPort: 51234, renderPort: 51235, exposed: false,
-                                                     baseURL: "http://127.0.0.1:8000")
+    private let config = LaunchConfig(webPort: 8000, ttsPort: 51234, renderPort: 51235, renderEnabled: true,
+                                                     exposed: false, baseURL: "http://127.0.0.1:8000")
 
     private let guardPath = "/App/Contents/Resources/parent_guard.py"
 
@@ -18,6 +18,33 @@ final class ProcessPlanTests: XCTestCase {
 
     func testStartOrderIsWrapperThenRenderThenWebThenWorker() {
         XCTAssertEqual(plan().map(\.name), ["tts-wrapper", "render", "web", "worker"])
+    }
+
+    func testPlanWithoutRenderIsTheThreeProcessPlan() {
+        let off = LaunchConfig(webPort: 8000, ttsPort: 51234, renderPort: 0, renderEnabled: false,
+                               exposed: false, baseURL: "http://127.0.0.1:8000")
+        let specs = ProcessPlan.make(layout: layout, paths: paths, config: off, secrets: secrets,
+                                     defaults: [:], parent: [:])
+        XCTAssertEqual(specs.map(\.name), ["tts-wrapper", "web", "worker"])
+        XCTAssertEqual(specs.map(\.optional), [false, false, false])
+        for spec in specs {
+            XCTAssertNil(spec.environment["RENDER_URL"])
+            XCTAssertNil(spec.environment["RENDER_SERVICE_SECRET"])
+        }
+    }
+
+    func testOnlyRenderIsOptionalAndItRestartsTheStack() {
+        let specs = plan()
+        XCTAssertEqual(specs.map(\.optional), [false, true, false, false])
+        let render = specs[1]
+        XCTAssertEqual(render.name, "render")
+        XCTAssertTrue(render.restartsStack)
+        XCTAssertTrue(render.repickablePort)
+        XCTAssertEqual(render.readiness, .httpOK(URL(string: "http://127.0.0.1:51235/health/live")!))
+    }
+
+    func testOptionalSpecsGetAShortReadinessDeadline() {
+        XCTAssertEqual(plan().map(\.readyTimeout), [180, 30, 180, 180])
     }
 
     func testReadinessGates() {
@@ -58,8 +85,8 @@ final class ProcessPlanTests: XCTestCase {
         XCTAssertEqual(plan()[2].environment["APP_BIND_HOST"], "127.0.0.1")
         XCTAssertEqual(plan()[2].environment["APP_PORT"], "8000")
         XCTAssertNil(plan()[3].environment["APP_PORT"])
-        let open = LaunchConfig(webPort: 8000, ttsPort: 51234, renderPort: 51235, exposed: true,
-                                baseURL: "http://mac.local:8000")
+        let open = LaunchConfig(webPort: 8000, ttsPort: 51234, renderPort: 51235, renderEnabled: true,
+                                exposed: true, baseURL: "http://mac.local:8000")
         let specs = ProcessPlan.make(layout: layout, paths: paths, config: open, secrets: secrets,
                                      defaults: [:], parent: [:])
         XCTAssertEqual(specs[2].environment["APP_BIND_HOST"], "0.0.0.0")

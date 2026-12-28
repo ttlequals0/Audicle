@@ -9,8 +9,8 @@ final class LaunchEnvironmentTests: XCTestCase {
     private let parent = ["HOME": "/Users/test", "USER": "test", "TMPDIR": "/tmp/x/", "LANG": "en_US.UTF-8",
                           "SOME_OTHER": "must-not-leak"]
 
-    private func config(allowNetwork: Bool = false) -> LaunchConfig {
-        LaunchConfig(webPort: 8000, ttsPort: 51234, renderPort: 51235, exposed: allowNetwork,
+    private func config(allowNetwork: Bool = false, renderEnabled: Bool = true) -> LaunchConfig {
+        LaunchConfig(webPort: 8000, ttsPort: 51234, renderPort: 51235, renderEnabled: renderEnabled, exposed: allowNetwork,
                      baseURL: allowNetwork ? "http://mac.local:8000" : "http://127.0.0.1:8000")
     }
 
@@ -101,6 +101,16 @@ final class LaunchEnvironmentTests: XCTestCase {
         XCTAssertEqual(env["WEB_WORKERS"], "1")
         XCTAssertEqual(env["RENDER_URL"], "http://127.0.0.1:51235")
         XCTAssertEqual(env["RENDER_SERVICE_SECRET"], "render-secret-value")
+    }
+
+    func testAppEnvironmentWithoutRenderHasNoRenderAddressOrSecret() {
+        for isWeb in [true, false] {
+            let env = LaunchEnvironment.app(
+                base: base(), paths: paths, config: config(renderEnabled: false), secrets: secrets, isWeb: isWeb)
+            XCTAssertNil(env["RENDER_URL"])
+            XCTAssertNil(env["RENDER_SERVICE_SECRET"])
+            XCTAssertEqual(env["TTS_URL"], "http://127.0.0.1:51234")
+        }
     }
 
     func testNetworkSettingChangesBindHostAndBaseURL() {

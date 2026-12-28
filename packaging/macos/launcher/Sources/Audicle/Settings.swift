@@ -36,9 +36,16 @@ struct SettingsStore {
         nonmutating set { defaults.set(newValue, forKey: "didPrefetchModel") }
     }
 
-    var didPrefetchBrowser: Bool {
-        get { defaults.bool(forKey: "didPrefetchBrowser") }
-        nonmutating set { defaults.set(newValue, forKey: "didPrefetchBrowser") }
+    // "<build> <sha256>" of the browser that was fetched, from the pin in server.env.
+    var prefetchedBrowser: String? {
+        get { defaults.string(forKey: "prefetchedBrowser") }
+        nonmutating set { defaults.set(newValue, forKey: "prefetchedBrowser") }
+    }
+
+    // The same form, set when a fetch of that pin failed permanently.
+    var failedBrowser: String? {
+        get { defaults.string(forKey: "failedBrowser") }
+        nonmutating set { defaults.set(newValue, forKey: "failedBrowser") }
     }
 
     var lastNotifiedUpdateVersion: String? {
@@ -69,10 +76,12 @@ struct AppPaths: Equatable {
     var matplotlibCache: URL { cache.appendingPathComponent("matplotlib", isDirectory: true) }
     // XDG_CACHE_HOME for the render service and the browser download; Camoufox uses <this>/camoufox.
     var browserCache: URL { cache.appendingPathComponent("browser", isDirectory: true) }
+    // XDG_CACHE_HOME for the browser download only: it is fetched and verified here, then moved into browserCache.
+    var browserStaging: URL { cache.appendingPathComponent("browser-staging", isDirectory: true) }
 
     func logFile(for name: String) -> URL { logs.appendingPathComponent("\(name).log") }
 
-    var all: [URL] { [data, reference, prompts, corrections, logs, cache, numbaCache, matplotlibCache, browserCache] }
+    var all: [URL] { [data, reference, prompts, corrections, logs, cache, numbaCache, matplotlibCache, browserCache, browserStaging] }
 
     func createDirectories() {
         for dir in all {

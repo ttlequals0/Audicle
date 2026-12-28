@@ -1,8 +1,8 @@
 # Audicle macOS launcher
 
-A Swift package that builds the `Audicle` executable, the menu bar and Dock app that runs Audicle on an Apple Silicon Mac. It starts four bundled Python processes, displays the web UI in a window, and stops everything when you quit.
+A Swift package that builds the `Audicle` executable, the menu bar and Dock app that runs Audicle on an Apple Silicon Mac. It starts up to four bundled Python processes, displays the web UI in a window, and stops everything when you quit.
 
-This is the first version. On December 28, 2026, on an Apple M4 Mac with macOS 26.7.1, Xcode 27.3, and Swift 6.4.4, `swift build -c release` finished with 0 errors and 0 warnings, and `swift test` ran 96 tests with 0 failures. The app window has not yet been launched by hand. The render service, its tests, and the first-run browser download were added after that run and have not been built or tested. The bundle and signing scripts are in `packaging/macos`.
+This is the first version. On December 28, 2026, on an Apple M4 Mac with macOS 26.7.1, Xcode 27.3, and Swift 6.4.4, at commit 89d4f81, `swift build -c release` finished with 0 errors and 0 warnings, and `swift test` passed 101 tests. The smoke test passed 20 of 20 runs under the system bash 3.2.57 with the render process included. The app window has not yet been launched by hand. The optional render process, the verified browser fetch, and the `prefetchedBrowser` and `failedBrowser` settings were added after that run and have not been built or tested. The bundle and signing scripts are in `packaging/macos`.
 
 The launcher sets `APP_PORT`, `TTS_PORT`, and `RENDER_PORT`, which the `listen` modules read. A module that ignored them would bind port 8000. The launcher would then stop with a message because its listener check finds no listener of its own on the chosen port.
 
@@ -40,6 +40,7 @@ The file is `packaging/macos/server.env`, and `build_app.sh` copies it. The pars
 | `AUDICLE_SETUP_TOKEN_REQUIRED` | `true` | Before a password exists, only the app's own window may set one without the setup token |
 | `SESSION_COOKIE_SECURE` | `false` | The window loads plain HTTP on loopback, where a Secure cookie is not stored |
 | `CAMOUFOX_BROWSER` | `official/159.0-beta.43` | The browser build that the first-run download fetches. It is not a secret, so it stays in every child's environment |
+| `CAMOUFOX_BROWSER_SHA256` | 64 hex characters | The SHA-256 of that build's macOS arm64 release asset. The download is checked against it and removed on a mismatch |
 
 The file may also set `PYTHONDONTWRITEBYTECODE` and `PYTHONUNBUFFERED`. Per-launch values take precedence over the file.
 
@@ -50,18 +51,35 @@ Below, `python` means `python/bin/python3.14`, and `guard` means `parent_guard.p
 | Order | Process | Command | Starts when |
 |---|---|---|---|
 | 1 | `tts-wrapper` | `python guard listen.py`, in `tts-wrapper` | Immediately |
-| 2 | `render` | `python guard listen.py`, in `render` | The wrapper responds on `/health/live` and holds its port |
-| 3 | `web` | `python guard app.listen`, in `app` | The render service responds on `/health/live` and holds its port |
+| 2 | `render` (optional) | `python guard listen.py`, in `render` | The wrapper responds on `/health/live` and holds its port |
+| 3 | `web` | `python guard app.listen`, in `app` | The render process responds on `/health/live` and holds its port, or is dropped (see below) |
 | 4 | `worker` | `python guard app.worker`, in `app` | The web process responds on `/health/live` and holds its port |
 
 - The `listen` modules read `APP_PORT`, `APP_BIND_HOST`, `TTS_PORT`, `TTS_BIND_HOST`, `RENDER_PORT`, and `RENDER_BIND_HOST` from the environment, and the launcher sets all six. The wrapper's and the render service's ports are free loopback ports that the kernel selects at each launch. The web port is 8000 unless the `port` default is set.
 - Each child has its own process group and its own log file. The window opens when the web process is ready.
 - If the web process or the worker exits unexpectedly, the launcher restarts it after 1 s, then 3 s. A third failure of the same child within 60 s stops everything and displays an alert with an Open log folder button.
-- If the wrapper or the render service exits unexpectedly, the launcher stops every other process, then starts all four with new service secrets and new ports. The web process and worker hold the old secrets and addresses, so an old secret is never sent to an unverified listener. Three such exits within 60 s stop everything.
+- If the wrapper exits unexpectedly, the launcher stops every other process, then starts them all again with new service secrets and new ports. The web process and worker hold the old secret and address, so an old secret is never sent to an unverified listener. Three such exits within 60 s stop everything.
 - On quit, the launcher sends SIGTERM to every child, waits up to 10 s, then sends SIGKILL to the process groups that remain.
 - The launcher records child process IDs in `children.pids` in the root folder. After a force-kill of the launcher, the next launch stops any leftover process, but only if its executable is this bundle's Python.
 - The render service runs headless with the egress filter on, and it starts no browser until a render is requested. It starts and responds on `/health/live` whether or not the browser has been downloaded. Without the browser, a render request fails, and the app falls back to its extraction cascade.
 - A new service is one more entry in `ProcessPlan.make`. A process spec with a `port` receives the port checks described below, so a new service inherits them.
+
+### The render process is optional
+
+The app works without the render process: it falls back to its extraction cascade, as it does when `RENDER_URL` is unset. The render spec is therefore `optional`. Its readiness deadline is 30 s, where the other processes receive 3 minutes.
+
+- An unexpected exit of the render process restarts the whole stack with new secrets and ports, as for the wrapper. It never respawns alone: while it is down, web and worker still hold its address and secret, and another local program could bind that port and receive render requests.
+- Each of the following failures logs one line that names the reason, sets a per-run flag, and restarts the stack once on loopback:
+  - The process cannot be started.
+  - It does not respond on `/health/live` within 30 s.
+  - The listener on its port is not the child.
+  - Its port is busy and no other free port exists.
+  - No free port exists for it at a start.
+  - Its exit is the third stack restart within 60 s. The count then starts again for the other processes.
+- The new start has no render process: the plan has three processes, and the environment of web and worker has no `RENDER_URL` and no `RENDER_SERVICE_SECRET`. The exposure check re-exposes the server after it confirms the setting and the password. A newer stop or restart cancels the relaunch.
+- The flag lasts until the user starts or restarts the server. The Restart menu item and a restart for a change of network exposure both reset it, so the next start tries the render process again.
+- A fallback after the web process is already running restarts the web process and the worker, which interrupts a running job.
+- The other processes are unchanged: the same readiness gates, the same give-up rules, and the same alerts.
 
 ### Parent-death guard
 
@@ -80,7 +98,8 @@ Root: `~/Library/Application Support/Audicle`.
 | `logs` | `tts-wrapper.log`, `render.log`, `web.log`, `worker.log` |
 | `cache/numba` | `NUMBA_CACHE_DIR` |
 | `cache/matplotlib` | `MPLCONFIGDIR` |
-| `cache/browser` | `XDG_CACHE_HOME` for the render service and the browser download. Camoufox keeps the browser in `camoufox` inside it |
+| `cache/browser` | `XDG_CACHE_HOME` for the render service. Camoufox keeps the browser in `camoufox` inside it. It receives only a verified build |
+| `cache/browser-staging` | `XDG_CACHE_HOME` for the browser download only. The render service never reads it |
 
 Folders are created with mode 0700 and log files with mode 0600. A log file over 10 MB moves to `<name>.log.1` the next time its process starts. Model files go to the Hugging Face cache in the home folder (`~/.cache/huggingface`) because the launcher does not set `HF_HOME`.
 
@@ -98,13 +117,13 @@ Children do not inherit the launcher's environment. Each receives `HOME`, `USER`
 | `TTS_SERVICE_SECRET` | wrapper, web, worker | Random at every start. The app sends it on every wrapper call |
 | `TTS_REFERENCE_PATH` | wrapper | `<root>/reference/voice.wav`, so the wrapper and the app share voice slots |
 | `RENDER_BIND_HOST=127.0.0.1`, `RENDER_PORT` | render | Keep the render service off the network, on the free port |
-| `RENDER_SERVICE_SECRET` | render, web, worker | Random at every start. The app sends it on every render call |
+| `RENDER_SERVICE_SECRET` | render, web, worker | Random at every start. The app sends it on every render call. Web and worker receive it only while the render process is enabled |
 | `RENDER_HEADLESS=true`, `RENDER_EGRESS_FILTER=true` | render | Render with no window, and block page requests to loopback and the local network |
 | `XDG_CACHE_HOME` | render | `<root>/cache/browser`, where Camoufox finds the downloaded browser |
 | `REFERENCE_DIR`, `PROMPTS_DIR`, `CORRECTIONS_DIR` | web, worker | Writable folders outside the signed bundle |
 | `WEB_WORKERS=1` | web, worker | One server process, so the worker and the web process agree on state |
 | `TTS_URL=http://127.0.0.1:<port>` | web, worker | The wrapper's address |
-| `RENDER_URL=http://127.0.0.1:<port>` | web, worker | The render service's address |
+| `RENDER_URL=http://127.0.0.1:<port>` | web, worker | The render service's address. Not set while the render process is disabled |
 | `AUDICLE_MAC_APP=true` | web, worker | The setup state indicates that the server runs in the Mac app |
 | `BASE_URL` | web, worker | Feed and artwork address: `http://127.0.0.1:<port>` when the web process is bound to loopback, or the Mac's `.local` name or IPv4 address when it is exposed to the network |
 | `APP_BIND_HOST`, `APP_PORT` | web | Bind address and port |
@@ -145,7 +164,7 @@ The rule has three parts. The web process always starts on loopback. The only tr
 Every action that sends credentials goes through a single gate, `ServerGate`. These actions are API calls, page loads and reloads, cookie reads, the menu actions that use them, and the first-run bridge. The gate is open only when the supervisor confirms three conditions for the current web child. It has answered its health check, it is the only listener on the configured port, and it runs on the current port.
 
 - The readiness flag belongs to a single web child. It clears when that child starts, exits, or stops, and when the server stops.
-- The same two checks apply to every child with a port. Before it starts, the port must pass the full IPv4 and IPv6 check. For the wrapper and the render service, the launcher picks another port when the check fails. For the web process, the launcher stops. After the child's health response, the child must be the only listener on its port.
+- The same two checks apply to every child with a port. Before it starts, the port must pass the full IPv4 and IPv6 check. For the wrapper, the launcher picks another port when the check fails. For the web process, the launcher stops. For the render process, the launcher restarts the stack without it. After the child's health response, the child must be the only listener on its port.
 - The listener check runs `lsof` as the current user, so it cannot see a listener owned by another user. The launcher does not use `proc_pidfdinfo`, which would avoid the subprocess.
 - When the gate closes, the window stops loading and removes its user scripts and the message handler. It then loads `about:blank`, closes any popup, and cancels in-app navigation to the app's origin. When the gate reopens, the window loads the app.
 
@@ -172,7 +191,7 @@ The allow-list, the request building, and the cookie rules are pure functions in
 | `GET /api/v1/feeds` | The feed address for Add to my phone |
 | `GET https://api.github.com/repos/ttlequals0/Audicle/releases/latest` | Update notice every 6 hours |
 | Hugging Face download of `mlx-community/chatterbox-turbo-8bit` | First-run model download |
-| `camoufox fetch` of the build in `CAMOUFOX_BROWSER` | First-run browser download |
+| `render/fetch_browser.py` for the build in `CAMOUFOX_BROWSER` and the digest in `CAMOUFOX_BROWSER_SHA256` (runs `camoufox fetch`) | First-run browser download |
 
 Audicle has no launcher-only endpoints. The admin calls reuse the session cookie from the app window's web view, so they respond only after you sign in there or when no password is set. Until then, the job count reads as 0. The launcher sends no analytics and makes no other network calls.
 
@@ -190,14 +209,20 @@ Audicle has no launcher-only endpoints. The admin calls reuse the session cookie
 After the server is ready, the launcher downloads what is missing, in this order, with the bundled Python.
 
 1. The speech model, recorded in the `didPrefetchModel` setting.
-2. The Camoufox browser, recorded in the `didPrefetchBrowser` setting. The step runs `camoufox fetch` for the build in `CAMOUFOX_BROWSER`, with `XDG_CACHE_HOME` set to `cache/browser`. The download is 1304 MB and requires 2429 MB on disk. The step reports no byte progress.
+2. The Camoufox browser, recorded in the `prefetchedBrowser` setting as `<build> <sha256>`. The step runs `python render/fetch_browser.py <build> <sha256> --install-to <root>/cache/browser` with the values of `CAMOUFOX_BROWSER` and `CAMOUFOX_BROWSER_SHA256`, and with `XDG_CACHE_HOME` set to `cache/browser-staging`. The step does not start when either value is missing from `server.env`. The download is 1304 MB and requires 2429 MB on disk. The step reports no byte progress.
 
-The two settings are separate. A failed browser download is retried at the next launch and by the menu item, and the model is not downloaded a second time. Quit cancels the running step.
+The two steps are recorded separately, and the model is not downloaded a second time after a browser failure. Quit cancels the running step.
 
-The browser is not part of the app bundle. The app's signature and notarization do not cover it, and it runs with the ad-hoc signature it has when downloaded. Until the download completes, render requests fail and the app uses its extraction cascade.
+The browser counts as done only when `prefetchedBrowser` equals the current pin, so an app version with a new pin fetches the new build. The script fetches into the staging folder, checks the installed executable, version, build, and SHA-256 against the pin, and only then replaces `cache/browser/camoufox` with the staging folder by an atomic rename. The render service never sees an unverified build, a new build replaces the old one, and a failure removes the staging folder and leaves the live cache unchanged. If the install has a different version or build, a different digest, or no digest, the script removes it and exits with code 2 after it prints an error event with `"permanent": true`. If the fetch installed nothing, the exit code is 1 and the failure can be retried. The launcher also treats exit code 2 as permanent, because the event can arrive after the exit. The Docker image runs the same script and check in place, without staging.
+
+- A permanent failure stores the pin in `failedBrowser`. The automatic download, which runs when the server is ready, skips the browser while `failedBrowser` equals the current pin.
+- The menu item clears `failedBrowser` and tries once more. A successful fetch sets `prefetchedBrowser` and clears `failedBrowser`.
+- Any other failure, such as a network error, is retried at the next launch and by the menu item.
+
+The browser is not part of the app bundle. The app's signature and notarization do not cover it, and it runs with the ad-hoc signature it has when downloaded. Until the download completes, render requests fail and the app uses its extraction cascade. macOS shows a small system panel for about 1 s on the first render after each browser download, and Camoufox downloads the uBlock Origin add-on (16 MB) into the cache on the first render attempt.
 
 ## Not implemented yet
 
 - Reconnecting Culvert after wake or a network change. The backend has no route for it.
 - Rotation of log files during a process run.
-- Restarting only the web process. A change of exposure restarts all four.
+- Restarting only the web process. A change of exposure restarts every process.

@@ -22,6 +22,12 @@ struct ProcessSpec: Equatable {
     // An unexpected exit stops every process and restarts them all with new secrets and ports, because the
     // other processes hold this one's secret and address.
     let restartsStack: Bool
+    // The app works without this process. A failure to bring it up, or repeated exits, restarts the stack once without it
+    // and never stops the app.
+    let optional: Bool
+
+    // An optional process that is not up quickly is dropped; the render process answered in under a second in testing.
+    var readyTimeout: TimeInterval { self.optional ? 30 : 180 }
 
     // Safe to log: the command line and the redacted environment, never a secret value.
     var logDescription: String {
@@ -67,7 +73,8 @@ enum ProcessPlan {
             logFile: paths.logFile(for: "tts-wrapper").path,
             port: config.ttsPort,
             repickablePort: true,
-            restartsStack: true
+            restartsStack: true,
+            optional: false
         )
         let render = ProcessSpec(
             name: "render",
@@ -80,7 +87,9 @@ enum ProcessPlan {
             logFile: paths.logFile(for: "render").path,
             port: config.renderPort,
             repickablePort: true,
-            restartsStack: true
+            // Web and worker hold its address and secret, so an exit restarts the stack with new ones.
+            restartsStack: true,
+            optional: true
         )
         let web = ProcessSpec(
             name: "web",
@@ -93,7 +102,8 @@ enum ProcessPlan {
             logFile: paths.logFile(for: "web").path,
             port: config.webPort,
             repickablePort: false,
-            restartsStack: false
+            restartsStack: false,
+            optional: false
         )
         let worker = ProcessSpec(
             name: "worker",
@@ -105,8 +115,9 @@ enum ProcessPlan {
             logFile: paths.logFile(for: "worker").path,
             port: nil,
             repickablePort: false,
-            restartsStack: false
+            restartsStack: false,
+            optional: false
         )
-        return [tts, render, web, worker]
+        return config.renderEnabled ? [tts, render, web, worker] : [tts, web, worker]
     }
 }

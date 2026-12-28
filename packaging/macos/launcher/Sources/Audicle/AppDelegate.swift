@@ -146,8 +146,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         prefetch.onStepFinish = { [weak self] step in
             switch step {
             case .model: self?.settings.didPrefetchModel = true
-            case .browser: self?.settings.didPrefetchBrowser = true
+            case .browser:
+                self?.settings.prefetchedBrowser = self?.browserPin
+                self?.settings.failedBrowser = nil
             }
+        }
+        prefetch.onStepFailed = { [weak self] step, permanent in
+            if step == .browser, permanent { self?.settings.failedBrowser = self?.browserPin }
         }
         prefetch.onFinish = { [weak self] _ in self?.refreshStatus() }
     }
@@ -412,12 +417,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if mainWindow.hasLoadedOnce { mainWindow.reload() }
     }
 
-    private var prefetchDone: Bool { settings.didPrefetchModel && settings.didPrefetchBrowser }
+    // The browser pin from server.env, read each time so it always matches the bundle.
+    private var browserPin: String? {
+        PrefetchModels.browserPin(LaunchEnvironment.loadDefaults(from: layout.serverEnv))
+    }
+
+    private var prefetchDone: Bool {
+        settings.didPrefetchModel
+            && PrefetchModels.browserDone(prefetched: settings.prefetchedBrowser, pin: browserPin)
+    }
 
     // Downloads only what has not completed: the model and the browser are recorded separately.
-    private func startPrefetch() {
+    // The automatic run skips a browser pin that failed permanently; the menu item clears that and tries again.
+    private func startPrefetch(manual: Bool = false) {
         guard !prefetchDone, !prefetch.isRunning else { return }
-        prefetch.start(model: !settings.didPrefetchModel, browser: !settings.didPrefetchBrowser)
+        if manual { settings.failedBrowser = nil }
+        let pin = browserPin
+        let browser = manual
+            ? !PrefetchModels.browserDone(prefetched: settings.prefetchedBrowser, pin: pin)
+            : PrefetchModels.includeBrowserAutomatically(
+                prefetched: settings.prefetchedBrowser, failed: settings.failedBrowser, pin: pin)
+        let model = !settings.didPrefetchModel
+        guard model || browser else { return }
+        prefetch.start(model: model, browser: browser)
     }
 
     private func serverBecameReady() {
@@ -535,7 +557,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func downloadModel() {
-        startPrefetch()
+        startPrefetch(manual: true)
     }
 
     @objc private func showLogs() {

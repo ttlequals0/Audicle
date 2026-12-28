@@ -20,7 +20,8 @@ final class SettingsTests: XCTestCase {
         XCTAssertTrue(store.keepAwakeForCulvert)
         XCTAssertTrue(store.keepAwakeForJobs)
         XCTAssertFalse(store.didPrefetchModel)
-        XCTAssertFalse(store.didPrefetchBrowser)
+        XCTAssertNil(store.prefetchedBrowser)
+        XCTAssertNil(store.failedBrowser)
         XCTAssertNil(store.lastNotifiedUpdateVersion)
         XCTAssertNil(store.lastNetworkAddress)
     }
@@ -30,7 +31,8 @@ final class SettingsTests: XCTestCase {
         store.keepAwakeForJobs = false
         store.keepAwakeForCulvert = false
         store.didPrefetchModel = true
-        store.didPrefetchBrowser = true
+        store.prefetchedBrowser = "official/1.0-beta.1 ab"
+        store.failedBrowser = "official/2.0-beta.1 cd"
         store.lastNotifiedUpdateVersion = "1.2.3"
         store.lastNetworkAddress = "http://10.0.0.5:8000"
         let again = SettingsStore(defaults: UserDefaults(suiteName: suite)!)
@@ -38,7 +40,8 @@ final class SettingsTests: XCTestCase {
         XCTAssertFalse(again.keepAwakeForJobs)
         XCTAssertFalse(again.keepAwakeForCulvert)
         XCTAssertTrue(again.didPrefetchModel)
-        XCTAssertTrue(again.didPrefetchBrowser)
+        XCTAssertEqual(again.prefetchedBrowser, "official/1.0-beta.1 ab")
+        XCTAssertEqual(again.failedBrowser, "official/2.0-beta.1 cd")
         XCTAssertEqual(again.lastNotifiedUpdateVersion, "1.2.3")
         XCTAssertEqual(again.lastNetworkAddress, "http://10.0.0.5:8000")
     }
@@ -69,6 +72,7 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(paths.numbaCache.path, "/r/cache/numba")
         XCTAssertEqual(paths.matplotlibCache.path, "/r/cache/matplotlib")
         XCTAssertEqual(paths.browserCache.path, "/r/cache/browser")
+        XCTAssertEqual(paths.browserStaging.path, "/r/cache/browser-staging")
         XCTAssertEqual(paths.logFile(for: "web").path, "/r/logs/web.log")
     }
 

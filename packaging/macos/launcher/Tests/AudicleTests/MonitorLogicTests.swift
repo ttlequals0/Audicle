@@ -48,9 +48,36 @@ final class MonitorLogicTests: XCTestCase {
         XCTAssertEqual(PrefetchEvent.parse(line: Data(#"{"event":"progress","done":500,"total":200}"#.utf8)),
                        .progress(percent: 100))
         XCTAssertNil(PrefetchEvent.parse(line: Data(#"{"event":"progress","done":1,"total":0}"#.utf8)))
-        XCTAssertEqual(PrefetchEvent.parse(line: Data(#"{"event":"error","message":"boom"}"#.utf8)), .error("boom"))
+        XCTAssertEqual(PrefetchEvent.parse(line: Data(#"{"event":"error","message":"boom"}"#.utf8)),
+                       .error("boom", permanent: false))
+        XCTAssertEqual(PrefetchEvent.parse(line: Data(#"{"event":"error","message":"bad","permanent":true}"#.utf8)),
+                       .error("bad", permanent: true))
         XCTAssertNil(PrefetchEvent.parse(line: Data("not json".utf8)))
         XCTAssertEqual(PrefetchModels.repos, ["mlx-community/chatterbox-turbo-8bit"])
+    }
+
+    func testBrowserPinNeedsBothValues() {
+        XCTAssertEqual(PrefetchModels.browserPin(["CAMOUFOX_BROWSER": "official/1.0-beta.1", "CAMOUFOX_BROWSER_SHA256": "ab"]),
+                       "official/1.0-beta.1 ab")
+        XCTAssertNil(PrefetchModels.browserPin(["CAMOUFOX_BROWSER": "official/1.0-beta.1"]))
+        XCTAssertNil(PrefetchModels.browserPin(["CAMOUFOX_BROWSER": "", "CAMOUFOX_BROWSER_SHA256": "ab"]))
+        XCTAssertNil(PrefetchModels.browserPin(["CAMOUFOX_BROWSER": "official/1.0-beta.1", "CAMOUFOX_BROWSER_SHA256": ""]))
+    }
+
+    func testBrowserDoneOnlyForTheCurrentPin() {
+        XCTAssertTrue(PrefetchModels.browserDone(prefetched: "a b", pin: "a b"))
+        XCTAssertFalse(PrefetchModels.browserDone(prefetched: "a b", pin: "a c"))
+        XCTAssertFalse(PrefetchModels.browserDone(prefetched: nil, pin: "a b"))
+        XCTAssertFalse(PrefetchModels.browserDone(prefetched: nil, pin: nil))
+    }
+
+    func testAutomaticPrefetchSkipsABrowserThatFailedPermanently() {
+        XCTAssertTrue(PrefetchModels.includeBrowserAutomatically(prefetched: nil, failed: nil, pin: "a b"))
+        XCTAssertTrue(PrefetchModels.includeBrowserAutomatically(prefetched: "old", failed: nil, pin: "a b"))
+        XCTAssertFalse(PrefetchModels.includeBrowserAutomatically(prefetched: nil, failed: "a b", pin: "a b"))
+        XCTAssertTrue(PrefetchModels.includeBrowserAutomatically(prefetched: nil, failed: "a old", pin: "a b"))
+        XCTAssertFalse(PrefetchModels.includeBrowserAutomatically(prefetched: "a b", failed: nil, pin: "a b"))
+        XCTAssertFalse(PrefetchModels.includeBrowserAutomatically(prefetched: nil, failed: nil, pin: nil))
     }
 
     func testPrefetchStepQueue() {

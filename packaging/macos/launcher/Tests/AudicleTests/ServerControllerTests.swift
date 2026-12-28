@@ -29,7 +29,7 @@ final class ServerControllerTests: XCTestCase {
         ProcessPlan.make(
             layout: layout,
             paths: paths,
-            config: LaunchConfig(webPort: 8000, ttsPort: 51234, renderPort: 51235, exposed: false,
+            config: LaunchConfig(webPort: 8000, ttsPort: 51234, renderPort: 51235, renderEnabled: true, exposed: false,
                                 baseURL: "http://127.0.0.1:8000"),
             secrets: LaunchSecrets(launcher: "L", tts: "T", render: "R"),
             defaults: [:], parent: [:])
@@ -81,6 +81,56 @@ final class ServerControllerTests: XCTestCase {
         // The bundle is empty, so the spawn fails; that failure proves the second start ran.
         await fulfillment(of: [gaveUp], timeout: 30)
         XCTAssertEqual(message, "tts-wrapper could not be started.")
+    }
+
+    func testAnOptionalFailureRestartsTheStackWithoutRender() async throws {
+        let controller = try makeController()
+        controller.specs = plan()
+        XCTAssertFalse(controller.renderDisabled)
+        let gaveUp = expectation(description: "the restart without render reached the spawn")
+        var message: String?
+        controller.onGaveUp = {
+            message = $0
+            gaveUp.fulfill()
+        }
+        controller.specFailed(controller.specs[1], reason: "failed in the test", giveUpMessage: "must not be used")
+        XCTAssertTrue(controller.renderDisabled)
+        // The bundle is empty, so the first spawn fails; that failure proves the new start ran.
+        await fulfillment(of: [gaveUp], timeout: 30)
+        XCTAssertEqual(message, "tts-wrapper could not be started.")
+        XCTAssertEqual(controller.specs.map(\.name), ["tts-wrapper", "web", "worker"])
+    }
+
+    func testAUserRestartTriesRenderAgain() async throws {
+        let controller = try makeController()
+        controller.specs = plan()
+        let first = expectation(description: "first start without render")
+        controller.onGaveUp = { _ in first.fulfill() }
+        controller.specFailed(controller.specs[1], reason: "failed in the test", giveUpMessage: "unused")
+        await fulfillment(of: [first], timeout: 30)
+        XCTAssertTrue(controller.renderDisabled)
+
+        let second = expectation(description: "second start with render")
+        controller.onGaveUp = { _ in second.fulfill() }
+        controller.restart()
+        XCTAssertFalse(controller.renderDisabled)
+        await fulfillment(of: [second], timeout: 30)
+        XCTAssertEqual(controller.specs.map(\.name), ["tts-wrapper", "render", "web", "worker"])
+    }
+
+    func testARequiredFailureStillStopsTheApp() async throws {
+        let controller = try makeController()
+        controller.specs = plan()
+        let gaveUp = expectation(description: "the failure stopped the app")
+        var message: String?
+        controller.onGaveUp = {
+            message = $0
+            gaveUp.fulfill()
+        }
+        controller.specFailed(controller.specs[0], reason: "failed in the test", giveUpMessage: "tts-wrapper stopped.")
+        await fulfillment(of: [gaveUp], timeout: 30)
+        XCTAssertEqual(message, "tts-wrapper stopped.")
+        XCTAssertFalse(controller.renderDisabled)
     }
 
     func testStopDuringStartupCleanupLeavesNoPendingStart() async throws {

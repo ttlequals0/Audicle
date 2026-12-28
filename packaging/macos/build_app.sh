@@ -111,7 +111,7 @@ done
 # Mirrors the COPY line in render/Dockerfile; VERSION is where render/main.py looks for its version outside an install.
 cp "$ROOT"/render/*.py "$RES/render/"
 cp "$ROOT/VERSION" "$RES/render/VERSION"
-for f in main.py listen.py renderer.py camoufox_renderer.py egress_filter.py log_config.py; do
+for f in main.py listen.py renderer.py camoufox_renderer.py egress_filter.py log_config.py fetch_browser.py; do
   [ -f "$RES/render/$f" ] || die "render/$f was not copied"
 done
 cp "$MAC_DIR/server.env" "$RES/server.env"
