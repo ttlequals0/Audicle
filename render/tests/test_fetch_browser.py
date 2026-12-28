@@ -182,6 +182,15 @@ def test_staging_success_moves_the_install_into_the_live_cache(
     assert not cache.install_dir.exists()
 
 
+def test_staging_skips_the_download_when_the_live_cache_has_the_verified_pin(
+    cache: Cache, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    live = _live(tmp_path)
+    assert run(capsys, live=live) == (0, [])
+    assert run(capsys, live=live) == (0, [])
+    assert len(cache.fetch_calls) == 1
+
+
 def test_staging_success_replaces_an_older_live_install(
     cache: Cache, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

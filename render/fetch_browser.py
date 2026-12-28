@@ -158,6 +158,10 @@ def run(build: str, sha256: str, install_to: Path | None) -> None:
         check_install(install_dir, build, sha256, remove_on_mismatch=True)
         return
     live = install_to / "camoufox"
+    # The verified pin is already live: nothing to download.
+    with contextlib.suppress(FetchError):
+        check_install(live, build, sha256, remove_on_mismatch=False)
+        return
     clear_staging(install_dir, live)
     try:
         run_fetch(build)

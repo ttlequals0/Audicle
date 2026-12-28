@@ -113,6 +113,10 @@ mkdir -p "$SUPPORT/reference"
 if [ -n "${SMOKE_REFERENCE_WAV:-}" ]; then
   [ -f "$SMOKE_REFERENCE_WAV" ] || die "SMOKE_REFERENCE_WAV=$SMOKE_REFERENCE_WAV does not exist"
   cp "$SMOKE_REFERENCE_WAV" "$TTS_REFERENCE_PATH"
+  # The wrapper reads only voice slots at boot. The web process migrates voice.wav into slot 1 at startup, and a
+  # wrapper that finished loading first answered /generate with 503.
+  mkdir -p "$SUPPORT/reference/voices"
+  cp "$SMOKE_REFERENCE_WAV" "$SUPPORT/reference/voices/slot1.wav"
 fi
 
 note "ffmpeg: license and Audicle's own commands"
