@@ -241,6 +241,13 @@ for _ in 1 2 3 4 5 6 7 8 9 10; do
   sleep 1
 done
 if [ -n "$STILL" ]; then
+  # Evidence first: what survived, what its stdin is, and who still holds the FIFO.
+  for pid in $STILL; do
+    ps -o pid=,stat=,etime=,command= -p "$pid" >&2 || true
+    lsof -a -p "$pid" -d 0 >&2 || true
+  done
+  lsof "$TMP/stdin.fifo" >&2 || true
+  tail -n 20 "$TMP"/*.log >&2 || true
   # shellcheck disable=SC2086  # STILL is a space-separated list
   kill $STILL 2>/dev/null || true
   die "the guard did not stop the children within 10 s of the stdin pipe closing (still running:$STILL)"
