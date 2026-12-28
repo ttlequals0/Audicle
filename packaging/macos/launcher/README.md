@@ -1,6 +1,6 @@
 # Audicle macOS launcher
 
-A Swift package that builds the `Audicle` executable, the menu bar and Dock app that runs Audicle on an Apple silicon Mac. It starts three bundled Python processes, shows the web UI in a window, and stops everything when you quit.
+A Swift package that builds the `Audicle` executable, the menu bar and Dock app that runs Audicle on an Apple silicon Mac. It starts three bundled Python processes, displays the web UI in a window, and stops everything when you quit.
 
 This is the first version. It has not been compiled or tested on a Mac yet. The bundle and signing scripts live in `packaging/macos` on another branch.
 
@@ -57,7 +57,7 @@ Below, `python` means `python/bin/python3.14`, and `guard` means `parent_guard.p
 - If the wrapper exits unexpectedly, the launcher stops the web process and the worker, then starts all three with a new speech service secret and a new port. The web process and worker hold the old secret and address, so the old secret is never sent to an unverified listener. Three such exits within 60 s stop everything.
 - On quit, the launcher sends SIGTERM to every child, waits up to 10 s, then sends SIGKILL to the process groups that remain.
 - The launcher records child process IDs in `children.pids` in the data root. After a force-kill of the launcher, the next launch stops any leftover process, but only if its executable is this bundle's Python.
-- Render service and local LLM service are not started. `RENDER_URL` stays unset, so the app falls back to its extraction cascade. Each service is one more entry in `ProcessPlan.make`. A process spec with a `port` gets the port checks described below, so a new service inherits them.
+- Render service and local LLM service are not started. `RENDER_URL` remains unset, so the app falls back to its extraction cascade. Each service is one more entry in `ProcessPlan.make`. A process spec with a `port` gets the port checks described below, so a new service inherits them.
 
 ### Parent-death guard
 
@@ -130,7 +130,7 @@ An install with no admin password is in open mode, where every admin route accep
 Every action that sends credentials goes through one gate, `ServerGate`: API calls, page loads and reloads, cookie reads, the menu actions that use them, and the first-run bridge. The gate is open only while the supervisor reports that the current web child answered its health check, is the only listener on the configured port, and is running on the current port.
 
 - The readiness flag belongs to one web child. It clears when that child starts, exits, or stops, and when the server stops.
-- The same two checks apply to every child with a port. Before it starts, the port must pass the full IPv4 and IPv6 check. For the wrapper the launcher picks another port when the check fails, and for the web process it stops. After the child's health answer, the child must be the only listener on its port.
+- The same two checks apply to every child with a port. Before it starts, the port must pass the full IPv4 and IPv6 check. For the wrapper the launcher picks another port when the check fails, and for the web process it stops. After the child's health response, the child must be the only listener on its port.
 - The listener check runs `lsof` as the current user, so it cannot see a listener owned by another user. A check with `proc_pidfdinfo` would require no subprocess, but it could not be tested without a Mac, so it is not used.
 - When the gate closes, the window stops loading, removes its user scripts and the message handler, loads `about:blank`, closes any popup, and cancels in-app navigation to the app's origin. When the gate reopens, the window loads the app again.
 
