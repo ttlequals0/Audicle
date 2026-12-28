@@ -19,7 +19,7 @@ Send `null` for an individual setting to reset it. The app stores desired values
 | Area | Endpoints |
 |---|---|
 | Auth | `GET /auth/status`, `POST /auth/login` (rate limited; 423 while locked out), `POST /auth/logout`, `PUT /auth/password`, `POST /auth/revoke-sessions` |
-| Setup | `GET /setup/state`, `PUT /setup/feed-access`, `POST /setup/complete` |
+| Setup | `GET /setup/state`, `PUT /setup/feed-access`, `POST /setup/complete`, `GET /setup/encryption-key`, `POST /setup/encryption-key/acknowledge` |
 | Submit | `POST /submit` (URL), `POST /upload` (one file per request; the UI loops for batches), `POST /upload/{episode_id}/reprocess`, `GET /status/{job_id}` |
 | Books | `GET /books`, `GET /books/{book_id}`, `POST /books/{book_id}/chapters`, `POST /books/{book_id}/m4b`, `GET /books/{book_id}/m4b`, `GET /books/{book_id}/m4b/download`, `DELETE /books/{book_id}` |
 | Jobs | `GET /jobs?status=&page=&per_page=` (`X-Total-Count` header), `POST /jobs/{id}/requeue`, `POST /jobs/{id}/cancel`, `DELETE /jobs/{id}`, `DELETE /jobs?scope=all` or `failed` (finished runs only; queued and processing jobs are kept) |
@@ -37,9 +37,11 @@ Send `null` for an individual setting to reset it. The app stores desired values
 
 ## First-run setup
 
-`GET /setup/state` returns `complete`, `password_set` and `token_required` (whether this caller must send the setup token to set the first password). It also returns `steps` (`password`, `ai_provider`, `voice`, `feed`, `feed_access`, each from live state), `is_mac_app`, `crypto_ready` and `key_source` (`env`, `generated` or `none`; never the key). It needs no session only while no admin password exists; afterwards it needs a session like every other route. It never returns the token.
+`GET /setup/state` returns `complete`, `password_set` and `token_required` (whether this caller must send the setup token to set the first password). It also returns `steps` (`password`, `ai_provider`, `voice`, `feed`, `feed_access`, each from live state), `is_mac_app`, `crypto_ready`, `key_source` (`env`, `generated` or `none`) and `key_acknowledged` (whether you confirmed saving the generated key). It needs no session only while no admin password exists; afterwards it needs a session like every other route. It never returns the key or the token.
 
 `PUT /setup/feed-access` takes `{"choice": "culvert" | "own_address" | "local_only"}` and stores it; it changes no feed setting. The same request turns Culvert on for `culvert` and off for the other two. It returns the errors `PUT /culvert` gives when it cannot turn on, for example 400 for an invalid relay server URL. Without an encryption key, `culvert` returns `409` with `details.code` `crypto_unavailable`, and the setup page greys the choice out from `crypto_ready`. The choice is stored only if that succeeds. `POST /setup/complete` marks setup finished, with or without a password, and can be repeated. `GET /auth/status` carries `setup_complete`, so the app reads one small value and skips `GET /setup/state` once setup is done. `PUT /setup/feed-access` and `POST /setup/complete` need a session and CSRF once a password exists.
+
+`GET /setup/encryption-key` returns `{"key": "..."}` for the generated key, with `Cache-Control: no-store`, at most 30 times per hour per client. `POST /setup/encryption-key/acknowledge` records that you saved it and returns `{"key_acknowledged": true}`; it can be repeated. Both routes verify the session themselves. They answer `404` unless the key is the generated file and `409` while no admin password exists. Without a signed-in session they answer `401`, and `403` for a `POST` without a valid CSRF token. The key stays readable after you acknowledge it. The server never logs it.
 
 Setting the first password with `PUT /auth/password` while no password exists may need the setup token in the `X-Audicle-Setup-Token` header. Without it the route returns 403; repeated failures from one address return 423. Changing an existing password is unchanged. An install that already had a password before this flow existed reports `complete: true`.
 

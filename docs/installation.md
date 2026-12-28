@@ -11,13 +11,14 @@ To control upgrades, copy `.env.example` to `.env` and set `BUILD_VERSION` to th
 
 ## First start
 
-Open the web UI. On a fresh install you land on the setup page (`/setup`) with five steps:
+Open the web UI. On a fresh install you land on the setup page (`/setup`) with five steps, plus a sixth that appears when Audicle generated the encryption key:
 
 1. Admin password. You are signed in when it is saved. "Continue without a password" keeps open mode, where anyone who can reach the app can change its settings. It is not offered when a setup token is required.
 2. AI provider. Pick a provider, enter the key or base URL, choose a model and test the connection.
 3. Voice. Upload a reference clip into slot 1, or skip if your speech backend needs none.
 4. Feed. Set the title, author and optional artwork URL of the default feed.
 5. Feed access. Choose the Culvert relay, your own address or local network only. The Culvert choice shows the privacy notice first and turns Culvert on only when you select Turn on Culvert and continue. It needs secret encryption, whose key a fresh install generates at first start; see [Culvert](culvert.md) and [Secret encryption](secret-encryption.md).
+6. Save your encryption key. Copy the key shown, store it outside the data folder, and tick I saved this key to continue. Audicle uses it to encrypt the API keys, cookie jars and Culvert address it saves. A copy is kept in the data folder as `.encryption_key`. If you lose the key, you must enter the saved secrets again. Setting `AUDICLE_MASTER_PASSPHRASE` instead skips this step; see [Secret encryption](secret-encryption.md).
 
 Every other step can be skipped and finished later in Settings. Progress comes from the server, so a reload resumes at the first step still open. The last screen shows the feed URL with Copy and QR, and Open Audicle ends setup.
 

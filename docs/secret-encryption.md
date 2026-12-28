@@ -45,9 +45,23 @@ The encryption key is derived from a passphrase with PBKDF2-HMAC-SHA256 (600,000
 
 The web and worker processes start together. A lock on the data directory makes them agree on one generated key, and an existing key file is never replaced.
 
+## Viewing the generated key
+
+When Audicle generated the key, two places show it. Both need an admin password and a signed-in session.
+
+- The setup page shows it once in the Save your encryption key step, with a Copy key button and an I saved this key tick. The step is skipped when `AUDICLE_MASTER_PASSPHRASE` is set or when you have already ticked it.
+- Settings > System > Admin access has Show encryption key and Hide encryption key buttons. This stays available after you confirm the key, and a reminder sits above it while you have not.
+
+Who can read the key:
+
+- Anyone signed in as admin can show the key, including anyone who holds an admin session cookie. The key opens every stored secret in a copy of the database, so protect the admin password and sessions like the key itself.
+- The key routes answer `409` while no admin password exists, and `404` when the passphrase comes from the environment or no key exists. Audicle never returns an environment passphrase.
+- The response is sent with `Cache-Control: no-store`, is limited to 30 requests per hour per client, and is never written to the log. The browser keeps it in page memory only while it is shown.
+- The setup state reports the source and whether you confirmed saving the key, never the key.
+
 ## Fresh install and existing install
 
-On a fresh install the first start creates the key file, before the setup page loads. Nothing else is needed, and every secret saved afterward is encrypted. The setup page's Culvert choice relies on that key and is unavailable without one. `GET /api/v1/setup/state` reports `crypto_ready` and `key_source`, never the key.
+On a fresh install the first start creates the key file, before the setup page loads. Nothing else is needed, and every secret saved afterward is encrypted. The setup page's Culvert choice relies on that key and is unavailable without one. `GET /api/v1/setup/state` reports `crypto_ready`, `key_source` and `key_acknowledged`, never the key.
 
 An existing install that already runs without a passphrase is not changed. No key is generated, and its API keys, cookie jars and Culvert address stay as they are until `AUDICLE_MASTER_PASSPHRASE` is set. Audicle logs a warning at each start while no key is set.
 

@@ -50,13 +50,15 @@ Your episodes, with inline players, transcripts, and per-episode actions.
 
 ## Setup
 
-The setup page (`/setup`) walks a fresh install through the admin password, AI provider, voice, feed and feed access, then shows the feed URL with Copy and QR. Open Audicle ends setup.
+The setup page (`/setup`) walks a fresh install through the admin password, AI provider, voice, feed and feed access. When Audicle generated the encryption key and you have not confirmed saving it, a Save your encryption key step follows. The last screen shows the feed URL with Copy and QR. Open Audicle ends setup.
 
 - The setup token field appears on the password step only when the server requires one. The token is in the server log at first start, or in `AUDICLE_SETUP_TOKEN`.
 - Continue without a password keeps open mode and unlocks the other steps. It is hidden when a setup token is required.
 - The feed access step offers the Culvert relay (marked Beta), your own address or local network only. Picking the Culvert relay shows the same notice as Settings, with the privacy and acceptable use links. Nothing changes until you select Turn on Culvert and continue, which turns Culvert on and turns feed keys on for every feed. The server does both in one save request.
 - The Culvert choice is greyed out, with the `AUDICLE_MASTER_PASSPHRASE` hint, when no encryption key is loaded.
 - Your own address and local network only need no confirmation. Saving either turns Culvert off if it was on. Feed keys stay on after that; turn them off in Settings if you want keyless feeds. When the default feed has a remote address, the last screen shows Local and Remote rows, each with Copy and QR.
+- The Save your encryption key step shows the generated key in a read-only box with a Copy key button. Continue stays disabled until you tick I saved this key. It never appears when `AUDICLE_MASTER_PASSPHRASE` is set, and it is skipped once you have confirmed the key. The key stays in the page only while the step is open. It is not put in the address, local storage or the page title.
+- If the key cannot be loaded, the step shows the error with Try again and Skip for now. Skipping does not confirm the key, so the reminder stays in Settings. The step does not ask for the key until an admin password exists, and says to set one first.
 - Every other step has a Do this later in Settings button. Finished steps are marked, and any step can be revisited.
 - Progress is read from the server, so a reload resumes at the first open step.
 - Only a fresh install is sent here. Otherwise Settings shows a Finish setup link until setup is complete. Skip setup next to it marks setup complete.
@@ -99,7 +101,7 @@ A warning box at the top of the Settings page, above the sections, appears only 
 
 The counts come from `GET /settings`. Settings > Services > Culvert shows its own notice when there is no key and keeps the Use Culvert switch off until one is set. Turning Culvert off stays possible. A refused save shows the server's message next to the control you saved, and a site rule whose saved cookies the loaded key cannot read says so under its cookie jar field. Entering new cookies replaces them, and saving the field empty deletes them. A stored rule that fails validation is marked invalid with the reason, extraction skips it, and a save is refused until you fix or remove it. Editing the host of a rule that still has saved cookies is refused by the server, and the page shows its message. See [Secret encryption](secret-encryption.md#without-a-key).
 
-When an admin password is set, Sign in gates the interface. Manage it under System > Admin access; login and session policies are under System > Security.
+When an admin password is set, Sign in gates the interface. Manage it under System > Admin access; login and session policies are under System > Security. When Audicle generated the encryption key, Admin access also has a Show encryption key button, with a Hide encryption key button and Copy key once shown. While you have not confirmed saving the key, a reminder sits above it. Anyone signed in as admin can show the key; [Secret encryption](secret-encryption.md#viewing-the-generated-key) explains what that means.
 
 What each group holds is covered in [Configuration](configuration.md).
 
