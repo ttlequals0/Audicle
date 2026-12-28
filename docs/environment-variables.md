@@ -170,6 +170,8 @@ The quality gates. WHISPER_BACKEND selects where ASR runs.
 | `WHISPER_SHORT_CHUNK_DIVERGENCE` | `0.8` | yes |
 | `AUDIO_ANALYSIS_ENABLED` | `True` | yes |
 | `AUDIO_ANALYSIS_MAX_REGEN` | `2` | yes |
+| `TTS_ABORT_MIN_CHUNKS` | `30` | yes |
+| `TTS_ABORT_UNRESOLVED_RATIO` | `0.3` | yes |
 | `AUDIO_ANALYSIS_FRAME_MS` | `25` | yes |
 | `AUDIO_ANALYSIS_HOP_MS` | `10` | yes |
 | `AUDIO_ANALYSIS_WINDOW_SECS` | `3.0` | yes |
