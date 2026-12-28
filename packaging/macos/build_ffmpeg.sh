@@ -112,7 +112,7 @@ echo "all required encoders, decoders, muxers, demuxers, filters and protocols a
 note "linkage"
 for bin in ffmpeg ffprobe; do
   assert_system_libs_only "$DEPS_PREFIX/bin/$bin"
-  if otool -L "$DEPS_PREFIX/bin/$bin" | grep -E '/opt/homebrew|/usr/local|/Users/'; then
+  if otool -L "$DEPS_PREFIX/bin/$bin" | tail -n +2 | grep -E '/opt/homebrew|/usr/local|/Users/'; then
     die "$bin has a load command into Homebrew or a user directory"
   fi
 done
