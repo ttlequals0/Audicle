@@ -6,6 +6,11 @@ struct LaunchSecrets: Equatable {
     let launcher: String
     let tts: String
 
+    // A new launcher secret for each web process start; the speech service secret stays.
+    func rotatingLauncher(_ generate: () -> String = { LaunchSecrets.randomHex() }) -> LaunchSecrets {
+        LaunchSecrets(launcher: generate(), tts: tts)
+    }
+
     static func generate() -> LaunchSecrets {
         LaunchSecrets(launcher: randomHex(), tts: randomHex())
     }

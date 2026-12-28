@@ -24,8 +24,10 @@ final class ServerController {
     var onPortBusy: ((Int) -> Void)?
     var onGaveUp: ((String) -> Void)?
 
-    // Per app run, shared by every restart: the web view and the children must keep agreeing on them.
-    let secrets = LaunchSecrets.generate()
+    // The launcher secret changes at every web process start; read it here, never keep a copy.
+    private(set) var secrets = LaunchSecrets.generate()
+    // Called when the gate closes, so the window can drop anything that sends credentials.
+    var onGateClosed: (() -> Void)?
 
     private let settings: SettingsStore
     private let paths: AppPaths
@@ -40,6 +42,9 @@ final class ServerController {
     private var nextToStart = 0
     private var activePort: Int?
     private var pendingExposed = false
+    private var webReadyPID: pid_t?
+    private var launchConfig: LaunchConfig?
+    private var launchDefaults: [String: String] = [:]
     // True while the web process is bound to all interfaces.
     private(set) var isExposed = false
 
@@ -58,7 +63,7 @@ final class ServerController {
     var isActive: Bool { !children.isEmpty || !groups.isEmpty }
 
     var gateStatus: ServerStatus {
-        ServerStatus(running: state == .running, webChildAlive: children[Self.uiProcess] != nil, port: activePort)
+        ServerStatus(running: state == .running, webReady: webReadyPID != nil && children[Self.uiProcess]?.pid == webReadyPID, port: activePort)
     }
 
     // True only while this launcher's own web child is up on the port the launcher is configured for.
@@ -115,10 +120,9 @@ final class ServerController {
                 exposed: exposed, port: port,
                 networkAddress: { LaunchEnvironment.networkAddress(port: port) })
         )
-        specs = ProcessPlan.make(
-            layout: layout, paths: paths, config: config, secrets: secrets,
-            defaults: LaunchEnvironment.loadDefaults(from: layout.serverEnv),
-            parent: ProcessInfo.processInfo.environment)
+        launchConfig = config
+        launchDefaults = LaunchEnvironment.loadDefaults(from: layout.serverEnv)
+        specs = makeSpecs(config)
         policies = Dictionary(uniqueKeysWithValues: specs.map { ($0.name, RestartPolicy()) })
         nextToStart = 0
         activePort = port
@@ -126,9 +130,30 @@ final class ServerController {
         bringUp(0, gen: generation)
     }
 
+    private func makeSpecs(_ config: LaunchConfig) -> [ProcessSpec] {
+        ProcessPlan.make(
+            layout: layout, paths: paths, config: config, secrets: secrets,
+            defaults: launchDefaults, parent: ProcessInfo.processInfo.environment)
+    }
+
+    private func closeGate() {
+        guard webReadyPID != nil else { return }
+        webReadyPID = nil
+        onGateClosed?()
+    }
+
     // Spawns one process, waits for its readiness check, then moves on to the next in the plan.
     private func bringUp(_ index: Int, gen: Int) {
         guard gen == generation, !intentionalStop, index < specs.count else { return }
+        if specs[index].name == Self.uiProcess, let config = launchConfig {
+            // Refuse a port someone else took, and give each web process its own launcher secret.
+            guard PortFinder.isFree(config.webPort) else {
+                giveUp("Another program is using port \(config.webPort), so Audicle stopped.")
+                return
+            }
+            secrets = secrets.rotatingLauncher()
+            specs = makeSpecs(config)
+        }
         let spec = specs[index]
         guard spawn(spec) else {
             giveUp("\(spec.name) could not be started.")
@@ -144,6 +169,30 @@ final class ServerController {
     }
 
     private func processReady(_ index: Int, gen: Int) {
+        guard gen == generation else { return }
+        guard specs[index].name == Self.uiProcess else {
+            finishReady(index, gen: gen)
+            return
+        }
+        // The health answer may come from another program on the port, so confirm the listener is this child.
+        guard let pid = children[Self.uiProcess]?.pid, let port = activePort else { return }
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let listeners = Self.listenerPIDs(port)
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard let self, gen == self.generation, self.children[Self.uiProcess]?.pid == pid else { return }
+                    guard ListenerCheck.ownsPort(listeners: listeners, child: pid) else {
+                        self.giveUp("Audicle could not confirm that its own server holds port \(port), so it stopped.")
+                        return
+                    }
+                    self.webReadyPID = pid
+                    self.finishReady(index, gen: gen)
+                }
+            }
+        }
+    }
+
+    private func finishReady(_ index: Int, gen: Int) {
         guard gen == generation else { return }
         if specs[index].name == Self.uiProcess, state != .running {
             setState(.running)
@@ -189,6 +238,7 @@ final class ServerController {
 
     // SIGTERM to every child, then SIGKILL to the groups that are still there after the timeout.
     func stop(completion: @escaping () -> Void) {
+        closeGate()
         intentionalStop = true
         generation += 1
         guard isActive else {
@@ -246,6 +296,7 @@ final class ServerController {
 
     private func setState(_ new: State) {
         guard new != state else { return }
+        if new != .running { closeGate() }
         state = new
         onStateChange?()
     }
@@ -255,6 +306,7 @@ final class ServerController {
     private var pidFileURL: URL { paths.root.appendingPathComponent("children.pids") }
 
     private func spawn(_ spec: ProcessSpec) -> Bool {
+        if spec.name == Self.uiProcess { closeGate() }
         var attr: posix_spawnattr_t? = nil
         posix_spawnattr_init(&attr)
         defer { posix_spawnattr_destroy(&attr) }
@@ -347,6 +399,7 @@ final class ServerController {
 
     private func handleExit(_ pid: pid_t, name: String, status: Int32) {
         guard children[name]?.pid == pid else { return }
+        if name == Self.uiProcess { closeGate() }
         children[name] = nil
         if intentionalStop { return }
         // Stragglers from the dead leader would keep its port busy.
