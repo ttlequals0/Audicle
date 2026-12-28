@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, Feed } from "../../lib/api";
 import { useFeeds, useInvalidateFeedData } from "../../lib/feeds";
@@ -35,8 +35,14 @@ export default function FeedStep() {
     onError: status.fail("Save failed"),
   });
 
+  const canSave = !saveM.isPending && !!feed && Object.keys(edits).length > 0 && !!value("title").trim();
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (canSave) saveM.mutate();
+  };
+
   return (
-    <div className="space-y-3">
+    <form className="space-y-3" onSubmit={submit}>
       <p className="text-sm text-mute">Name your podcast. Everything else keeps its default and can change later.</p>
       <div>
         <label className="label" htmlFor="setup-feed-title">
@@ -63,16 +69,11 @@ export default function FeedStep() {
         />
       </div>
       <div className="flex items-center gap-3 flex-wrap">
-        <button
-          type="button"
-          className="btn-primary"
-          disabled={saveM.isPending || !feed || Object.keys(edits).length === 0 || !value("title").trim()}
-          onClick={() => saveM.mutate()}
-        >
+        <button type="submit" className="btn-primary" disabled={!canSave}>
           {saveM.isPending ? "Saving..." : "Save feed"}
         </button>
         <StatusMessage msg={status.msg} />
       </div>
-    </div>
+    </form>
   );
 }

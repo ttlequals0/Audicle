@@ -117,6 +117,29 @@ describe("Setup", () => {
     expect(callsTo("/api/v1/auth/password")[0][1].headers).toEqual({ "X-Audicle-Setup-Token": "tok123" });
   });
 
+  it("submits the password with Enter", async () => {
+    const user = userEvent.setup();
+    renderSetup();
+    await user.type(await screen.findByLabelText(/Password \(minimum/), "longpassword{Enter}");
+    await waitFor(() => expect(callsTo("/api/v1/auth/password")).toHaveLength(1));
+  });
+
+  it("saves the AI provider with Enter in a text field", async () => {
+    setState({ password_set: true, steps: { ...allUndone, password: true } });
+    const user = userEvent.setup();
+    renderSetup();
+    await user.type(await screen.findByLabelText("API key"), "sk-test{Enter}");
+    await waitFor(() => expect(callsTo("/api/v1/settings").filter((c) => c[1]?.method === "PUT")).toHaveLength(1));
+  });
+
+  it("saves the feed with Enter in a text field", async () => {
+    setState({ password_set: true, steps: { ...allUndone, password: true, ai_provider: true, voice: true } });
+    const user = userEvent.setup();
+    renderSetup();
+    await user.type(await screen.findByLabelText("Title"), " 2{Enter}");
+    await waitFor(() => expect(callsTo("/api/v1/feeds/default").filter((c) => c[1]?.method === "PATCH")).toHaveLength(1));
+  });
+
   it.each([
     [403, "setup token required"],
     [423, "account locked until later"],

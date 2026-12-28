@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, SettingsPayload } from "../../lib/api";
 import { PASSWORD_MANAGER_IGNORE, PROVIDER_FIELDS, PROVIDER_OPTIONS, SECRET_INPUT_TYPE } from "../../lib/llmProviders";
@@ -53,8 +53,13 @@ export default function AiProviderStep() {
     onError: status.fail("Save failed"),
   });
 
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!saveM.isPending) saveM.mutate();
+  };
+
   return (
-    <div className="space-y-3">
+    <form className="space-y-3" onSubmit={submit}>
       <p className="text-sm text-mute">
         Audicle uses a language model to clean article text. Processing fails until a provider is set.
       </p>
@@ -112,11 +117,11 @@ export default function AiProviderStep() {
         <ModelField value={value("LLM_MODEL")} provider={provider} draft={draft} onChange={(v) => set("LLM_MODEL", v)} />
       </div>
       <div className="flex items-center gap-3 flex-wrap">
-        <button type="button" className="btn-primary" disabled={saveM.isPending} onClick={() => saveM.mutate()}>
+        <button type="submit" className="btn-primary" disabled={saveM.isPending}>
           {saveM.isPending ? "Saving..." : "Save provider"}
         </button>
         <StatusMessage msg={status.msg} />
       </div>
-    </div>
+    </form>
   );
 }

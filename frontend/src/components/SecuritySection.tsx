@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { api, ApiError } from "../lib/api";
 import StatusMessage, { type Msg } from "./StatusMessage";
@@ -50,8 +50,13 @@ export default function SecuritySection({
     },
   });
 
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!m.isPending && next.length >= 8) m.mutate(false);
+  };
+
   return (
-    <section className="space-y-3">
+    <form className="space-y-3" onSubmit={submit}>
       {!passwordSet && (
         <p className="text-danger text-sm">
           No password is set. Set one below to restrict admin access.
@@ -86,15 +91,12 @@ export default function SecuritySection({
         />
       </div>
       <div className="flex items-center gap-3 flex-wrap">
-        <button
-          className="btn-primary"
-          disabled={m.isPending || next.length < 8}
-          onClick={() => m.mutate(false)}
-        >
+        <button type="submit" className="btn-primary" disabled={m.isPending || next.length < 8}>
           {passwordSet ? "Change password" : "Set password"}
         </button>
         {passwordSet && (
           <button
+            type="button"
             className="btn-ghost btn-danger"
             disabled={m.isPending}
             onClick={() => {
@@ -107,6 +109,6 @@ export default function SecuritySection({
         )}
       <StatusMessage msg={msg} />
       </div>
-    </section>
+    </form>
   );
 }
