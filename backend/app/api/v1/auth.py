@@ -16,7 +16,14 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 from slowapi import Limiter
 
-from app.api.deps import SESSION_KEY_USER, get_conn, limiter_key, require_admin
+from app.api.deps import (
+    SESSION_KEY_USER,
+    get_conn,
+    limiter_key,
+    mac_open_mode_remote,
+    reject_mac_open_mode_remote,
+    require_admin,
+)
 from app.config import Settings, get_settings
 from app.services import auth, csrf, runtime_settings, setup, setup_token
 
@@ -126,10 +133,10 @@ async def get_status(
     conn: Annotated[sqlite3.Connection, Depends(get_conn)],
 ) -> StatusResponse:
     password_set = auth.is_password_set(conn)
-    # Convenience mode (no password) reports authenticated=true.
-    authenticated = (not password_set) or auth.session_is_current(
-        conn, request.session.get(SESSION_KEY_USER)
-    )
+    # Convenience mode (no password) reports authenticated=true, except to a remote Mac caller.
+    authenticated = (
+        not password_set and not mac_open_mode_remote(request, get_settings(), password_set)
+    ) or auth.session_is_current(conn, request.session.get(SESSION_KEY_USER))
     csrf_token = request.cookies.get(csrf.CSRF_COOKIE_NAME) if authenticated else None
     return StatusResponse(
         password_set=password_set,
@@ -195,6 +202,9 @@ async def put_password(
     already_set = auth.is_password_set(conn)
     verified_generation: int | None = None
     if not already_set:
+        # On the Mac the owner sets the first password in the app window; no token opens it remotely.
+        if mac_open_mode_remote(request, get_settings(), already_set):
+            raise reject_mac_open_mode_remote()
         _enforce_setup_token(request, conn)
     # Changing an existing password requires the current one; first-time set
     # in convenience mode does not.
