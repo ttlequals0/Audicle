@@ -58,8 +58,8 @@ fi
 note "load commands and minimum OS"
 bad=0
 while IFS= read -r -d '' f; do
-  # Lines ending in ":" are per-architecture file headers, not load commands.
-  if otool -L "$f" 2>/dev/null | grep -v ':$' | grep -E '^[[:space:]]*(/opt/homebrew|/usr/local|/Users/|/Library/Frameworks)'; then
+  # Load commands are indented; the per-architecture file headers are not.
+  if otool -L "$f" 2>/dev/null | grep -E '^[[:space:]]+(/opt/homebrew|/usr/local|/Users/|/Library/Frameworks)'; then
     echo "  in ${f#"$APP_PATH"/}" >&2
     bad=1
   fi
@@ -248,13 +248,9 @@ if [ -n "$STILL" ]; then
   done
   lsof "$TMP/stdin.fifo" >&2 || true
   tail -n 20 "$TMP"/*.log >&2 || true
-  # shellcheck disable=SC2086  # STILL is a space-separated list
-  kill $STILL 2>/dev/null || true
   die "the guard did not stop the children within 10 s of the stdin pipe closing (still running:$STILL)"
 fi
 # shellcheck disable=SC2086  # PIDS is a space-separated list
-kill $PIDS 2>/dev/null || true
-# shellcheck disable=SC2086
 wait $PIDS 2>/dev/null || true
 PIDS=
 

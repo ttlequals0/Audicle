@@ -9,11 +9,10 @@ def _exit_when_launcher_is_gone() -> None:
     # Raw reads: a buffered read would hold the stdin lock and abort a normal interpreter exit.
     while True:
         try:
-            select.select([0], [], [])  # an event loop may have made stdin non-blocking
             if not os.read(0, 4096):
                 break
-        except (BlockingIOError, InterruptedError):
-            continue
+        except BlockingIOError:
+            select.select([0], [], [])  # an event loop may have made stdin non-blocking
         except OSError:
             break
     os._exit(0)

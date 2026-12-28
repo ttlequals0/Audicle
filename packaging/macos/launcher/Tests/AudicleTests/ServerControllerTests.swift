@@ -13,19 +13,22 @@ final class ServerControllerTests: XCTestCase {
         try? FileManager.default.removeItem(at: root)
     }
 
+    private var layout: BundleLayout { BundleLayout(resources: root.appendingPathComponent("Resources")) }
+    private var paths: AppPaths { AppPaths(root: root) }
+
     private func makeController() throws -> ServerController {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: "ServerControllerTests-\(UUID().uuidString)"))
         defaults.set(try XCTUnwrap(PortFinder.freeLoopbackPort()), forKey: "port")
         return ServerController(
             settings: SettingsStore(defaults: defaults),
-            paths: AppPaths(root: root),
-            layout: BundleLayout(resources: root.appendingPathComponent("Resources")))
+            paths: paths,
+            layout: layout)
     }
 
     private func plan() -> [ProcessSpec] {
         ProcessPlan.make(
-            layout: BundleLayout(resources: root.appendingPathComponent("Resources")),
-            paths: AppPaths(root: root),
+            layout: layout,
+            paths: paths,
             config: LaunchConfig(webPort: 8000, ttsPort: 51234, exposed: false, baseURL: "http://127.0.0.1:8000"),
             secrets: LaunchSecrets(launcher: "L", tts: "T"),
             defaults: [:], parent: [:])

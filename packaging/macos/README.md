@@ -38,9 +38,9 @@ No Apple credentials are needed for any step here. Signing is ad-hoc, and the re
 
 | Need | Why |
 |---|---|
-| Apple silicon Mac, macOS 15 or later | The build checks `uname`. A Mac on macOS 26 works: the scripts pin every compile and download to macOS 15.0. |
+| Apple Silicon Mac, macOS 15 or later | The build checks `uname`. A Mac on macOS 26 works: the scripts pin every compile and download to macOS 15.0. |
 | Xcode command line tools (`xcode-select --install`) | clang, make, git, Swift, `codesign`, `otool`. If `swift build` requires a full Xcode, install it. |
-| uv 0.13.10 or newer | `uv export --locked` reads the repo lockfiles. Older uv rewrites the lockfile revision, and `lib.sh` stops if the system uv is older. `brew install uv`. |
+| uv 0.13.10 or newer | `uv export --locked` reads the repo lockfiles. Older uv rewrites the lockfile revision, and `lib.sh` stops if the system uv is older. Install it with `brew install uv`. |
 | Node 26 and npm | The frontend build, same major as the Dockerfile. |
 | Network | PyPI, GitHub, ffmpeg.org, SourceForge, npm. |
 | Free disk | The app is about 2.1 GB and the DMG about 734 MB. The cache size was not measured (torch and MLX are the bulk). |
@@ -156,7 +156,7 @@ Commands the launcher runs, with `Resources` as `R` and `python3.14` meaning `R/
 | Worker | `R/app` | `python3.14 R/parent_guard.py app.worker` |
 | TTS wrapper | `R/tts-wrapper` | `python3.14 R/parent_guard.py listen.py` (`TTS_DEVICE=mlx` from `server.env` selects the MLX engine) |
 
-Run the wrapper as a script, not with `-I`: `uvicorn` imports `main` via the script directory. Set `PYTHONDONTWRITEBYTECODE=1` (it is in `server.env`); the bytecode is precompiled, so the signed bundle never changes. The launcher sets the per-launch values that `server.env` leaves out. `DATA_DIR`, `REFERENCE_DIR`, `PROMPTS_DIR`, and `CORRECTIONS_DIR` are located under `~/Library/Application Support/Audicle`. The launcher also sets `APP_PORT` and `TTS_PORT` (free loopback ports), the bind hosts, `TTS_URL`, `BASE_URL`, the two secrets, and `PATH` starting with `R/bin`. `smoke_test.sh` sets the same values, so it is a working example. The launcher does not set `HF_HOME`, `XDG_CACHE_HOME`, `NUMBA_CACHE_DIR`, or `MPLCONFIGDIR`; the smoke test points the last three to its temporary folder.
+Run the wrapper as a script, not with `-I`: `uvicorn` imports `main` via the script directory. Set `PYTHONDONTWRITEBYTECODE=1` (it is in `server.env`); the bytecode is precompiled, so the signed bundle never changes. The launcher sets the per-launch values that `server.env` omits. `DATA_DIR`, `REFERENCE_DIR`, `PROMPTS_DIR`, and `CORRECTIONS_DIR` are located under `~/Library/Application Support/Audicle`. The launcher also sets `APP_PORT` and `TTS_PORT` (free loopback ports), the bind hosts, `TTS_URL`, `BASE_URL`, the two secrets, and `PATH` starting with `R/bin`. `smoke_test.sh` sets the same values, so it is a working example. The launcher does not set `HF_HOME`, `XDG_CACHE_HOME`, `NUMBA_CACHE_DIR`, or `MPLCONFIGDIR`; the smoke test points the last three to its temporary folder.
 
 ## How the dependencies are installed
 
@@ -168,7 +168,7 @@ Install order, all with `uv pip install --no-deps --no-config` into the bundled 
 2. `uv export --locked --extra chatterbox --extra whisper` of the wrapper lock, hash-checked. The wrapper goes second, so its pins take precedence where the two locks differ, as in the spike's combined run. `resemble-perth` is a git pin and installs without hashes, as in `tts-wrapper/install_engine.sh`.
 3. `requirements-macos.txt`, hash-checked, installed from wheels downloaded for `macosx_15_0_arm64`.
 
-`--no-config` is required: the repo's unpinned `constraint-dependencies` entry conflicts with `--require-hashes`. This is the fix spike 1 found.
+`--no-config` is required: the repo's unpinned `constraint-dependencies` entry conflicts with `--require-hashes`. This is the fix that spike 1 found.
 
 ### torch
 
@@ -180,7 +180,7 @@ Install order, all with `uv pip install --no-deps --no-config` into the bundled 
 
 ### Hashes
 
-`requirements-macos.txt` is generated, not hand-edited. `refresh_requirements.sh` exports both locks and resolves `requirements-macos.in` against them for macOS 15 on Python 3.14 using `uv pip compile --generate-hashes`. It retains only the packages the locks do not already install: `miniaudio`, `mlx`, `mlx-audio`, `mlx-metal`, `sentencepiece`, `sounddevice`, `torch`, and `torchaudio`. Each pin lists every PyPI file hash for that release, so the platform tag, not the hash list, selects the wheel. The platform tag is enforced by the download flags and by the filename check above.
+`requirements-macos.txt` is generated, not hand-edited. `refresh_requirements.sh` exports both locks and resolves `requirements-macos.in` against them for macOS 15 on Python 3.14 using `uv pip compile --generate-hashes`. It retains only the packages that the locks do not already install: `miniaudio`, `mlx`, `mlx-audio`, `mlx-metal`, `sentencepiece`, `sounddevice`, `torch`, and `torchaudio`. Each pin lists every PyPI file hash for that release, so the platform tag, not the hash list, selects the wheel. The platform tag is enforced by the download flags and by the filename check above.
 
 The committed file was generated on a Linux machine because the script requires only uv and network access. On the Mac, `build_app.sh` runs the `--check` form first. If the check reports a diff, run `packaging/macos/refresh_requirements.sh`, read the diff, and commit it. To bump the MLX stack, edit `requirements-macos.in`, then run the script.
 
@@ -227,7 +227,8 @@ Still missing or unproven:
 |---|---|
 | Render sidecar | Not bundled. `INCLUDE_RENDER=1` calls a hook that does not exist. The sandbox profile, the egress proxy, and the Camoufox packaging are designed separately. The app runs with `RENDER_URL` unset, which the backend supports. |
 | MLX Whisper | Not installed. Verification uses faster-whisper on CPU, and only when enabled. |
-| Local LLM | None. Cleanup requires a remote or user-run provider. |
+| Local LLM | None. Cleanup requires a remote or user-run provider. Five 4-bit models of 3B to 7B parameters were measured through `mlx-lm` 0.32.2, and none preserved the article text reliably. The closest, Qwen3-4B, ran at about 20 tokens per second and omitted 3 of 55 sentences from a 1,500-word article and 34 of 417 from a 12,000-word article. With `--prompt-cache-size 1`, the memory footprint of the server peaked between 6,244 and 7,755 MB. |
+| Multilingual on MLX | `chatterbox-multilingual` generates slower than real time. A 60-chunk run on the M4 produced 0.684 s of audio per second, with 60 of 60 chunks succeeding and a peak of 4,886.6 MB of MLX memory. Turbo, the default, measured 2.81 s of audio per second. |
 | CI app build | `.github/workflows/macos-tests.yml` builds and tests only the launcher. No workflow runs these scripts or builds the bundle. |
 | Dependency licenses | The bundle includes Audicle, ffmpeg, LAME, Python, and `THIRD_PARTY_NOTICES.md`. It has no inventory of every Python dependency license. |
 | 8 GB Macs | Nothing was tested on an 8 GB machine. |

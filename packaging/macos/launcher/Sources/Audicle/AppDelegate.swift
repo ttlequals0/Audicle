@@ -134,10 +134,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         mainWindow.onPasswordChange = { [weak self] in self?.evaluateExposure() }
         addressWatcher.onChange = { [weak self] in self?.evaluateExposure() }
         server.onReady = { [weak self] in self?.serverBecameReady() }
-        server.onGateOpened = { [weak self] in
-            guard let self, self.mainWindow.hasLoadedOnce else { return }
-            self.mainWindow.reload()
-        }
+        server.onGateOpened = { [weak self] in self?.reloadIfLoaded() }
         server.onPortBusy = { [weak self] port in self?.showPortBusy(port) }
         server.onGaveUp = { [weak self] message in self?.showServerFailure(message) }
         activity.onChange = { [weak self] in self?.refreshStatus() }
@@ -408,12 +405,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusItem?.button?.image?.accessibilityDescription = accessibleStatus
     }
 
+    private func reloadIfLoaded() {
+        if mainWindow.hasLoadedOnce { mainWindow.reload() }
+    }
+
     private func serverBecameReady() {
         if openWhenReady {
             mainWindow.show()
             openWhenReady = false
         }
-        if mainWindow.hasLoadedOnce { mainWindow.reload() }
+        reloadIfLoaded()
         if let reason = pendingLoopbackNotice {
             pendingLoopbackNotice = nil
             Task { [self] in await showReturnedToLoopback(reason) }

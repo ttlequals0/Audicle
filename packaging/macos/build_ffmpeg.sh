@@ -112,9 +112,6 @@ echo "all required encoders, decoders, muxers, demuxers, filters and protocols a
 note "linkage"
 for bin in ffmpeg ffprobe; do
   assert_system_libs_only "$DEPS_PREFIX/bin/$bin"
-  if otool -L "$DEPS_PREFIX/bin/$bin" | tail -n +2 | grep -E '/opt/homebrew|/usr/local|/Users/'; then
-    die "$bin has a load command into Homebrew or a user directory"
-  fi
 done
 if [ -n "$(macho_minos "$FF")" ] && version_gt "$(macho_minos "$FF")" "$MACOS_MIN_VERSION"; then
   die "ffmpeg needs macOS $(macho_minos "$FF"), above $MACOS_MIN_VERSION"
