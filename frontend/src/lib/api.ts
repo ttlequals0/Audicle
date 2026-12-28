@@ -173,6 +173,7 @@ export interface AuthStatus {
   csrf_token: string | null;
   // The setup marker, so the app skips /setup/state once setup is done.
   setup_complete?: boolean;
+  is_mac_app?: boolean;
 }
 
 export interface LlmModel {
@@ -314,6 +315,7 @@ export interface SecretEncryption {
   key_source: "env" | "generated" | "none";
   plaintext_secrets: number;
   unreadable_secrets: number;
+  key_acknowledged: boolean;
 }
 
 export interface SidecarSettingsState {

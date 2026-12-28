@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "./api";
-import { errorMessage } from "./feeds";
+import { errorMessage, SETTINGS_KEY } from "./feeds";
 import { SETUP_STATE_KEY } from "./setup";
 
 export const NO_PASSWORD_KEY_MESSAGE = "Set the admin password before viewing the encryption key.";
@@ -34,13 +34,14 @@ export function useEncryptionKey() {
   return { key, error, loading, load, hide };
 }
 
-// Records that the operator saved the key, then refreshes the setup state that drives the reminders.
+// Records that the operator saved the key, then refreshes the setup state and settings that drive the reminders.
 export function useAcknowledgeKey(onSuccess?: () => void) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: () => api("/api/v1/setup/encryption-key/acknowledge", { method: "POST" }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: SETUP_STATE_KEY });
+      qc.invalidateQueries({ queryKey: SETTINGS_KEY });
       onSuccess?.();
     },
   });

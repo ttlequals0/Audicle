@@ -9,7 +9,6 @@ import {
   SidecarSettingsPayload,
 } from "../lib/api";
 import { useAuth } from "../lib/auth";
-import { useSetupState } from "../lib/setup";
 import { useHealthLive } from "../lib/useHealthLive";
 import { useUnsavedChanges } from "../lib/useUnsavedChanges";
 import CollapsibleSection from "../components/CollapsibleSection";
@@ -696,9 +695,9 @@ export default function SettingsRoute() {
     queryFn: () => api<unknown[]>("/api/v1/jobs?status=processing&per_page=1"),
     refetchInterval: 15000,
   });
-  // The server refuses the setup state without a session, as EncryptionKeyReveal also assumes.
-  const setupQ = useSetupState(authStatus?.password_set ?? false);
-  const keyUnconfirmed = setupQ.data?.key_source === "generated" && !setupQ.data.key_acknowledged;
+  // The key is only shown behind a password, so no reminder before one is set.
+  const encryption = settingsQ.data?.encryption;
+  const keyUnconfirmed = !!authStatus?.password_set && encryption?.key_source === "generated" && !encryption.key_acknowledged;
   const jobRunning = (activeJobsQ.data?.length ?? 0) > 0;
   const healthQ = useHealthLive();
   const [draft, setDraft] = useState<Record<string, string>>({});
@@ -932,7 +931,7 @@ export default function SettingsRoute() {
     "Admin access": authStatus ? (
       <>
         <SecuritySection passwordSet={authStatus.password_set} onChanged={refreshAuth} />
-        <EncryptionKeyReveal passwordSet={authStatus.password_set} />
+        <EncryptionKeyReveal encryption={encryption} passwordSet={authStatus.password_set} isMacApp={!!authStatus.is_mac_app} />
       </>
     ) : null,
     "Sidecar settings": <SidecarSettingsWidget />,
@@ -1025,7 +1024,7 @@ export default function SettingsRoute() {
         <h1 className="text-2xl font-black tracking-tight">Settings</h1>
         <p className="text-sm text-dim mt-1">Choose a category or search all settings.</p>
       </div>
-      <EncryptionNotice encryption={settingsQ.data?.encryption} keyUnconfirmed={keyUnconfirmed} />
+      <EncryptionNotice encryption={encryption} keyUnconfirmed={keyUnconfirmed} />
       <div className="search-wrap">
         <span className="search-icon" aria-hidden="true" />
         <input

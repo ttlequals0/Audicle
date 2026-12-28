@@ -11,6 +11,7 @@ const state = (over: Partial<SecretEncryption> = {}): SecretEncryption => ({
   key_source: "env",
   plaintext_secrets: 0,
   unreadable_secrets: 0,
+  key_acknowledged: false,
   ...over,
 });
 

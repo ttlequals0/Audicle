@@ -369,7 +369,7 @@ describe("SettingsRoute secret encryption", () => {
     };
   }
 
-  const healthy = { crypto_ready: true, key_source: "env", plaintext_secrets: 0, unreadable_secrets: 0 };
+  const healthy = { crypto_ready: true, key_source: "env", plaintext_secrets: 0, unreadable_secrets: 0, key_acknowledged: false };
 
   function renderWithAuth(category: string) {
     render(
@@ -403,12 +403,11 @@ describe("SettingsRoute secret encryption", () => {
     const SECRET = "k3y-c2V0dGluZ3MtdGVzdC1rZXktdmFsdWUtMDEyMzQ1Njc4OWFi";
     const crypto = { ...healthy, key_source: "generated" };
 
-    function withKey(setup: Record<string, unknown>, passwordSet = true) {
-      renderSystem()(crypto);
+    function withKey(over: Record<string, unknown>, passwordSet = true, isMacApp = false) {
+      renderSystem()({ ...crypto, ...over });
       const base = apiMock.getMockImplementation()!;
       apiMock.mockImplementation((path: string, options?: RequestInit) => {
-        if (path === "/api/v1/auth/status") return Promise.resolve({ password_set: passwordSet, authenticated: true });
-        if (path === "/api/v1/setup/state") return Promise.resolve({ key_source: "generated", key_acknowledged: false, is_mac_app: false, ...setup });
+        if (path === "/api/v1/auth/status") return Promise.resolve({ password_set: passwordSet, authenticated: true, is_mac_app: isMacApp });
         if (path === "/api/v1/setup/encryption-key") return Promise.resolve({ key: SECRET });
         return base(path, options);
       });
@@ -481,11 +480,18 @@ describe("SettingsRoute secret encryption", () => {
       await waitFor(() => expect(screen.getByRole("button", { name: /^Admin access/ })).toHaveAttribute("aria-expanded", "true"));
     });
 
+    it("has no top-of-page reminder before a password is set", async () => {
+      withKey({}, false);
+      renderWithAuth("system");
+      await screen.findByRole("button", { name: /^Admin access/ });
+      expect(screen.queryByText("You have not confirmed that you saved the encryption key.")).not.toBeInTheDocument();
+    });
+
     it("has no top-of-page reminder once the key is confirmed or when it comes from the environment", async () => {
       withKey({ key_acknowledged: true });
       renderWithAuth("system");
       await screen.findByRole("button", { name: /^Admin access/ });
-      await waitFor(() => expect(apiMock.mock.calls.some((c) => c[0] === "/api/v1/setup/state")).toBe(true));
+      await waitFor(() => expect(apiMock.mock.calls.some((c) => c[0] === "/api/v1/settings")).toBe(true));
       expect(screen.queryByText("You have not confirmed that you saved the encryption key.")).not.toBeInTheDocument();
       cleanup();
       withKey({ key_source: "env" });
@@ -503,8 +509,8 @@ describe("SettingsRoute secret encryption", () => {
             acknowledged = true;
             return Promise.resolve({ key_acknowledged: true });
           }
-          if (path === "/api/v1/setup/state") {
-            return Promise.resolve({ key_source: "generated", key_acknowledged: acknowledged, is_mac_app: false });
+          if (path === "/api/v1/settings" && !options?.method) {
+            return Promise.resolve({ ...settings, encryption: { ...crypto, key_acknowledged: acknowledged } });
           }
           return base(path, options);
         });
@@ -559,7 +565,7 @@ describe("SettingsRoute secret encryption", () => {
     });
 
     it("uses the Mac wording in the Mac app", async () => {
-      withKey({ is_mac_app: true });
+      withKey({}, true, true);
       await openAdminAccess();
       await screen.findByRole("button", { name: "Show encryption key" });
       expect(screen.queryByText(".encryption_key")).not.toBeInTheDocument();
@@ -577,6 +583,12 @@ describe("SettingsRoute secret encryption", () => {
       await openAdminAccess();
       await screen.findByLabelText(/^Password \(minimum/);
       expect(screen.queryByRole("button", { name: "Show encryption key" })).not.toBeInTheDocument();
+    });
+
+    it("reads the key facts from the settings and never fetches the setup state", async () => {
+      withKey({});
+      await openAdminAccess();
+      await screen.findByRole("button", { name: "Show encryption key" });
       expect(apiMock.mock.calls.some((c) => c[0] === "/api/v1/setup/state")).toBe(false);
     });
 
