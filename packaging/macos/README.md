@@ -13,7 +13,7 @@ No Apple credentials are needed for any step here. Signing is ad hoc, and the re
    - `xcode-select -p` prints a path. If not, run `xcode-select --install`.
    - `swift --version` prints 6.0 or later. If not, install a full Xcode.
    - `uv --version` prints 0.13.10 or later, and `node --version` prints 26.x.
-   - `df -h /` shows at least 30 GB free. This figure is an estimate: torch, MLX, the ffmpeg sources, and the bundle are large, and the DMG adds a second copy of the bundle.
+   - `df -h /` displays at least 30 GB free. This figure is an estimate: torch, MLX, the ffmpeg sources, and the bundle are large, and the DMG adds a second copy of the bundle.
 2. Compile and test the launcher first:
    ```
    cd packaging/macos/launcher
@@ -27,10 +27,10 @@ No Apple credentials are needed for any step here. Signing is ad hoc, and the re
 5. Sign and package with `SIGN_IDENTITY=- packaging/macos/sign_and_package.sh`. The smoke test requires a valid signature, and ad hoc is sufficient.
 6. Run the smoke test with `SMOKE_REFERENCE_WAV=/path/to/voice.wav packaging/macos/smoke_test.sh`. The WAV is a few seconds of clean speech that you own. Without the WAV, the `/generate` call is skipped. The first run downloads the MLX model, which may take a long time. Add `SMOKE_SKIP_TTS=1` to skip the wrapper. The smoke test starts the render service but never downloads its browser.
 7. Launch the app by hand with `open dist/Audicle.app`. If macOS blocks it, use right-click, then Open. Look for:
-   - a Dock icon and a menu bar item, then a window that shows the Audicle setup page within about a minute;
+   - a Dock icon and a menu bar item, then a window that displays the Audicle setup page within about a minute;
    - the status line moving from starting to running, and Download speech model and browser offering the first-run downloads;
    - four processes in `ps aux | grep -E 'listen.py|app.listen|app.worker'`, and none left after Quit;
-   - after the speech model, the status line showing Downloading browser until the 1268-MB browser download finishes;
+   - after the speech model, the status line displaying Downloading browser until the 1268-MB browser download finishes;
    - an admin password set in the window without a setup token prompt;
    - a 403 with code `mac_open_mode_remote` for a request to the app from another device when no admin password is set;
    - the web process bound to `0.0.0.0` when Allow other devices on my network is enabled, which is the default.
@@ -45,7 +45,7 @@ No Apple credentials are needed for any step here. Signing is ad hoc, and the re
 | uv 0.13.10 or newer | `uv export --locked` reads the repo lockfiles. Older uv rewrites the lockfile revision, and `lib.sh` stops if the system uv is older. Install it with `brew install uv`. |
 | Node 26 and npm | The frontend build uses the same major version as the Dockerfile. |
 | Network | PyPI, GitHub, ffmpeg.org, SourceForge, npm. |
-| Free disk | The bundle is 2,378,352 KB on disk and the DMG is 837,939,666 bytes, measured at commit 004ffcf. The cache size was not measured (torch and MLX are the bulk). |
+| Free disk | The bundle is 2,378,352 KB on disk, and the DMG is 837,939,666 bytes, measured at commit 004ffcf. The cache size was not measured (torch and MLX are the bulk). |
 
 The scripts are written for the bash 3.2 that macOS includes. `checksums.sh`, `build_app.sh`, `sign_and_package.sh`, and `smoke_test.sh` ran under bash 3.2.57. A full `build_ffmpeg.sh` build ran only under bash 5.2.15. `shellcheck` was run only on a Linux machine.
 
@@ -116,8 +116,8 @@ packaging/macos/sign_and_package.sh
 | `lib.sh` | Shared helpers. Reads `VERSION`, sets `MACOSX_DEPLOYMENT_TARGET=15.0` for every compile and install, and holds the Mach-O minimum-OS check. |
 | `versions.env` | Pins: minimum macOS, python-build-standalone tag `20261215` and Python 3.14.11, ffmpeg 9.1, LAME 3.100, and their checksums. |
 | `checksums.sh` | Prints checksum lines. `pbs` reads the release `SHA256SUMS`. `ffmpeg` hashes the ffmpeg and LAME downloads. It never edits a file. |
-| `build_ffmpeg.sh` | Builds static ffmpeg and ffprobe. Fails if the banner shows `--enable-gpl`, `--enable-nonfree`, or `--enable-version3`. It also fails if `ffmpeg -L` does not indicate LGPL or if any encoder, decoder, muxer, demuxer, filter, or protocol in the list below is missing. It fails as well if any load command is outside `/usr/lib` and `/System/Library` or if the binary requires a newer macOS. |
-| `refresh_requirements.sh` | Regenerates `requirements-macos.txt` from `requirements-macos.in`. With `--check` it fails if the pins are stale. Requires uv and network access, not a Mac. |
+| `build_ffmpeg.sh` | Builds static ffmpeg and ffprobe. Fails if the banner displays `--enable-gpl`, `--enable-nonfree`, or `--enable-version3`. It also fails if `ffmpeg -L` does not indicate LGPL or if any encoder, decoder, muxer, demuxer, filter, or protocol in the list below is missing. It fails as well if any load command is outside `/usr/lib` and `/System/Library` or if the binary requires a newer macOS. |
+| `refresh_requirements.sh` | Regenerates `requirements-macos.txt` from `requirements-macos.in`. With `--check`, it fails if the pins are stale. Requires uv and network access, not a Mac. |
 | `build_app.sh` | Builds the frontend, lays out the bundle, installs everything, then runs the checks listed below. The render service's modules and dependencies are part of the bundle; its browser is not. It also installs the render service's fingerprint model into the bundle before signing. |
 | `sign_and_package.sh` | Signs every Mach-O inside-out with the hardened runtime, then the bundle. `python3.14` and the Playwright `driver/node` executable receive the JIT entitlements. Builds the DMG. Notarizes and staples when credentials are set. |
 | `smoke_test.sh` | Checks the bundle shape, `Info.plist`, the signature, load commands, and the minimum-OS rule. Runs Audicle's real ffmpeg commands, imports the stacks, and runs an MPS and an MLX matrix multiply. It then starts the wrapper (`TTS_DEVICE=mlx`), the render service (headless, egress filter on), the web process, and the worker the way the launcher does. It checks `/health/live` on all three servers, that `POST /render` without the secret returns 401, and that the wrapper's `/health` returns `device: "mlx"`. When a reference voice is supplied, it also makes one short `/generate` call. Finally, it verifies that nothing in the bundle changed while the processes ran. |
@@ -181,7 +181,7 @@ The render lock pins 9 packages differently from the backend or wrapper lock: `a
 
 ### MLX
 
-`mlx==0.33.0`, `mlx-metal==0.33.0`, and `mlx-audio==0.6.13` are pinned in `requirements-macos.in`. PyPI publishes `macosx_15_0`, `macosx_26_0`, and `macosx_27_0` wheels for the first two. A build Mac on macOS 26 would select the newer wheels automatically, and those require macOS 26.2. The build therefore runs `pip download --platform macosx_15_0_arm64 --only-binary=:all:` into `dist/macos-cache/wheels-macos15`. It fails unless both files have that tag. Then it installs from that folder using `--no-index --find-links`.
+`mlx==0.33.0`, `mlx-metal==0.33.0`, and `mlx-audio==0.6.13` are pinned in `requirements-macos.in`. PyPI publishes `macosx_15_0`, `macosx_26_0`, and `macosx_27_0` wheels for the first two. A build Mac on macOS 26 would select the newer wheels automatically, and those require macOS 26.2. The build therefore runs `pip download --platform macosx_15_0_arm64 --only-binary=:all:` into `dist/macos-cache/wheels-macos15`. It fails unless both files have that tag. Then, it installs from that folder using `--no-index --find-links`.
 
 ### Hashes
 
@@ -242,7 +242,7 @@ A pull request build does not use the signing secrets, so it signs ad hoc (`SIGN
 
 To rehearse Developer ID signing and notarization before a release exists, open Actions, select macOS app, choose Run workflow, select the branch, and enable `sign`. The run builds that branch with `tag` empty, signs and notarizes it with the repository secrets, verifies the result, and uploads the DMG as the workflow artifact `Audicle-macos-arm64-dmg`. It attaches nothing to a release. Only people with write access to the repository can start a manual run. A release is a backfill candidate only if its tag contains the Mac packaging scripts.
 
-A release build fails rather than producing an unsigned DMG. If the certificate secret or any of the three notary secrets is not set for a tag build or a rehearsal, the job fails within seconds, before it signs anything, and the error names the missing kind (certificate or notary credentials). Only those two use the signing secrets, and a pull request run never does. The certificate is imported into a temporary keychain that only `codesign` and Apple tools can use. The keychain is deleted immediately after signing, before the smoke test, and again at the end of the job.
+A release build fails rather than producing an unsigned DMG. If the certificate secret or any of the three notary secrets is not set for a tag build or a rehearsal, the job fails within seconds, before it signs anything. The error names the missing type (certificate or notary credentials). Only those two use the signing secrets, and a pull request run never does. The certificate is imported into a temporary keychain that only `codesign` and Apple tools can use. The keychain is deleted immediately after signing, before the smoke test, and at the end of the job.
 
 | Repository secret | Meaning |
 |---|---|
@@ -252,7 +252,7 @@ A release build fails rather than producing an unsigned DMG. If the certificate 
 | `MACOS_NOTARY_ISSUER_ID` | App Store Connect issuer ID, passed as `NOTARY_ISSUER_ID`. |
 | `MACOS_NOTARY_KEY_P8_BASE64` | Base64 of the API key `.p8` file, passed as `NOTARY_KEY_P8_BASE64`. |
 
-If any of the three notary secrets is missing, the workflow fails up front. Run alone, `sign_and_package.sh` signs the release but prints a warning and skips notarization.
+If any of the three notary secrets is missing, the workflow fails immediately. Run alone, `sign_and_package.sh` signs the release but prints a warning and skips notarization.
 
 Hosted runners are virtual machines without a usable Apple GPU, and the TTS wrapper would download a multi-gigabyte model. The workflow therefore runs the smoke test with `SMOKE_NO_GPU=1` and `SMOKE_SKIP_TTS=1`. It still checks the bundle, ffmpeg, the web process, the worker, and the render service, but not the MPS and MLX checks, the wrapper, or `/generate`. Run the full smoke test on a Mac before a release.
 
@@ -276,7 +276,7 @@ The launcher, `build_ffmpeg.sh`, `build_app.sh`, `sign_and_package.sh`, and `smo
 | Launcher | `swift build -c release` finished with 0 errors and 0 warnings, and `swift test` passed 125 tests, at commit 004ffcf. |
 | `build_ffmpeg.sh` | Built ffmpeg 9.1 and LAME 3.100 with clang in about 75 s. Neither nasm nor yasm was required. The license and feature checks passed. |
 | `build_app.sh` | Built `dist/Audicle.app` in about 67 s with downloads cached. The minimum-OS check reported 637 Mach-O files, none above macOS 15.0. |
-| `sign_and_package.sh` | With `SIGN_IDENTITY=-`, produced a valid ad-hoc signature. The bundle is 2,378,352 KB on disk and the DMG is 837,939,666 bytes. |
+| `sign_and_package.sh` | With `SIGN_IDENTITY=-`, produced a valid ad-hoc signature. The bundle is 2,378,352 KB on disk, and the DMG is 837,939,666 bytes. |
 | `smoke_test.sh` | Passed with a reference WAV in about 30 to 45 s once the model was cached. The wrapper reported device `mlx`, and one `/generate` call returned 2.24 s of audio at 24000 Hz. The PerTh watermark detector scored 1.0 on that audio. The ffmpeg commands (MP3 encode, loudnorm, M4B with chapters and cover, upload decode) worked. |
 | Smoke test, bash | Passed 20 of 20 runs under the system bash 3.2.57, with the render process included. |
 | Render | With an empty browser cache, a render returned status `error` in 1.48 s. With the browser downloaded, 4 of 4 renders returned `ok` in 7.22 to 13.62 s from the bundle. These were measured at commits 7055b46 and bc031b0. |
@@ -294,7 +294,7 @@ Still missing or unproven:
 | Dependency licenses | The bundle includes Audicle, ffmpeg, LAME, Python, and `THIRD_PARTY_NOTICES.md`. It has no inventory of every Python dependency license. |
 | 8 GB Macs | Nothing was tested on an 8 GB machine. |
 | App window | The app window has not been launched by hand, so the look-for list in step 7 is untested. |
-| macOS 15 | Nothing was tested on macOS 15 itself. The minimum-OS check covers the Mach-O files only. |
+| macOS 15 | Nothing was tested on macOS 15. The minimum-OS check covers only the Mach-O files. |
 | Signing | There is no Developer ID signing or notarization. Only the ad-hoc path ran. |
 | First-run downloads | Neither the model nor the browser is bundled. The launcher's Download speech model and browser action, or the first wrapper start, downloads the MLX weights to the Hugging Face cache in the home folder. The same action downloads the browser to `cache/browser` and verifies it against the pinned SHA-256. |
 | Source builds | `antlr4-python3-runtime`, `feedgen`, `spacy-pkuseg`, and the Perth git pin build from source. Their build backends are fetched without hashes. |
