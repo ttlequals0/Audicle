@@ -27,12 +27,6 @@ CVE-2025-69720
 # archives. The process runs as a nonroot UID with no capabilities.
 CVE-2026-9538
 
-# Owner: Audicle maintainers. Recheck: 2026-12-17. Added 0.64.0.
-# Debian 13 has no fixed openssl package. CVE-2026-107494 is a denial of
-# service through unbounded QUIC frame queueing; tinyproxy forwards TCP and
-# has no QUIC support.
-CVE-2026-107494
-
 # Owner: Audicle maintainers. Recheck: 2026-12-17. Added 0.62.1.
 # libsqlite3-0 (HIGH x3): the image installs 3.54.1-2 from Debian sid, which the
 # Debian security tracker lists as the fixed version, and the Dockerfile build
@@ -41,13 +35,6 @@ CVE-2026-107494
 CVE-2026-119373
 CVE-2026-119374
 CVE-2026-119379
-
-# Owner: Audicle maintainers. Recheck: 2026-12-22. Added 0.63.0.
-# openssl, libssl3t64, openssl-provider-legacy (HIGH): memory-leak denial of
-# service in QUIC. Debian trixie has no fixed package (trivy status "affected").
-# Accepted by the operator on 2026-11-22; the 0.62.1 images contain the same
-# finding. Remove when trixie ships the fix.
-CVE-2026-124709
 
 # Owner: Audicle maintainers. Recheck: 2027-01-05. Added 1.0.0. Accepted 2026-12-29.
 # No fixed package available as of 2026-12-29. Remove each entry when a fixed

@@ -18,11 +18,6 @@ CVE-2026-9538
 # terminal handling in base; Audicle runs headless in a container.
 CVE-2025-69720
 
-# openssl (libssl3t64, openssl, openssl-provider-legacy) (HIGH x1):
-# CVE-2026-107494 is a denial of service through unbounded QUIC frame queueing.
-# No service uses OpenSSL's QUIC stack: uvicorn and httpx speak TLS over TCP only.
-CVE-2026-107494
-
 # libacl1 (HIGH x1): POSIX ACL library in base; no ACL operations in Audicle.
 CVE-2026-54369
 
@@ -56,13 +51,6 @@ CVE-2026-78410
 CVE-2026-119373
 CVE-2026-119374
 CVE-2026-119379
-
-# Owner: Audicle maintainers. Recheck: 2026-12-22. Added 0.63.0.
-# openssl, libssl3t64, openssl-provider-legacy (HIGH): memory-leak denial of
-# service in QUIC. Debian trixie has no fixed package (trivy status "affected").
-# Accepted by the operator on 2026-11-22; the 0.62.1 images carry the same
-# finding. Remove when trixie ships the fix.
-CVE-2026-124709
 
 # Owner: Audicle maintainers. Recheck: 2027-01-05. Added 1.0.0. Accepted 2026-12-29.
 # No fixed package available as of 2026-12-29. Remove each entry when a fixed
