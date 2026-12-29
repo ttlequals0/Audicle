@@ -51,7 +51,7 @@ export default function SecuritySection({
     },
   });
 
-  const mismatch = confirmPw !== "" && confirmPw !== next;
+  const mismatch = next !== "" && confirmPw !== "" && confirmPw !== next;
   const canSave = !m.isPending && next.length >= 8 && next === confirmPw && (!tokenRequired || passwordSet || !!setupToken);
   const submit = (e: FormEvent) => {
     e.preventDefault();
