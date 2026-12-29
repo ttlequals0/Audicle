@@ -1,6 +1,6 @@
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, ArtworkSource, Feed, postForm } from "../lib/api";
-import { useInvalidateFeedData } from "../lib/feeds";
+import { EPISODES_KEY, FEEDS_KEY } from "../lib/feeds";
 import ArtworkPreview from "./ArtworkPreview";
 import StatusMessage, { useStatusMessage } from "./StatusMessage";
 
@@ -14,7 +14,12 @@ const ARTWORK_SOURCE_LABEL: Record<ArtworkSource, string> = {
 
 // Preview of the image the feed uses, plus upload and remove for the feed's own file.
 export default function FeedArtwork({ feed }: { feed: Feed }) {
-  const invalidate = useInvalidateFeedData();
+  const qc = useQueryClient();
+  // Artwork URLs appear only in the feed and episode responses.
+  const invalidate = () => {
+    qc.invalidateQueries({ queryKey: FEEDS_KEY });
+    qc.invalidateQueries({ queryKey: EPISODES_KEY });
+  };
   const status = useStatusMessage();
   const uploadM = useMutation({
     mutationFn: (file: File) => {
