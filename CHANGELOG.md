@@ -108,33 +108,33 @@ work lives under `[Unreleased]`.
 
 ### Changed
 
-- The static ffmpeg in the app image moves from n9.0.2 to n9.1 (#258). The weekly upstream check used to stop with an error on a pinned tag that has no patch number, such as `n9.1-34-g0cad0744d7`. It now reads those too.
-- Dependencies: httpx 0.29.0 and pydantic 2.14.4 in the backend, `tts-wrapper` and `render`; numpy 2.5.5 in the backend and `tts-wrapper`; pypdf 7.3.1 and opencv-python-headless 5.1.0.95 in the backend. No behaviour change for operators.
-- The uv build image and CI uv move to 0.13.13 in the app, `tts-wrapper` (GPU and CPU) and `render` images.
+- The static ffmpeg in the app image moves from n9.0.2 to n9.1 (#258). The weekly upstream check used to stop with an error on a pinned tag that has no patch number, such as `n9.1-34-g0cad0744d7`. It now reads those as well.
+- Dependencies: httpx 0.29.0 and pydantic 2.14.4 in the backend, `tts-wrapper`, and `render`; numpy 2.5.5 in the backend and `tts-wrapper`; pypdf 7.3.1 and opencv-python-headless 5.1.0.95 in the backend. No behavior change for operators.
+- The uv build image and CI uv move to 0.13.13 in the app, `tts-wrapper` (GPU and CPU), and `render` images.
 
 ### Fixed
 
-- `EXTRACTION_ENGINE=firecrawl` failed on every URL with HTTP 410, because Firecrawl removed `/v1/scrape` (#264). Audicle now calls `/v2/scrape`. A self-hosted Firecrawl must serve the v2 API.
-- The wallhop fallback failed with "Upstream host returned 403" since wallhop.io started answering with a Cloudflare challenge. When that happens and `FLARESOLVERR_URL` is set, the fetch is retried through FlareSolverr. Without FlareSolverr the wallhop attempt is still skipped.
+- `EXTRACTION_ENGINE=firecrawl` failed on every URL with HTTP 410 because Firecrawl removed `/v1/scrape` (#264). Audicle now calls `/v2/scrape`. A self-hosted Firecrawl must serve the v2 API.
+- The wallhop fallback failed with "Upstream host returned 403" because wallhop.io started responding with a Cloudflare challenge. When that happens and `FLARESOLVERR_URL` is set, the fetch is retried via FlareSolverr. Without FlareSolverr, the wallhop attempt is still skipped.
 - A pasted `wallhop.io/https://...` link was processed as an article on wallhop.io, so rules for the real site did not apply. The link is now replaced by the inner article URL when it is submitted.
 - The render sidecar wrote a Camoufox warning about `geoip` to the log on each render behind the egress proxy. It is now silenced. The proxy runs on the same host, so the exit address does not change.
 
 ### Security
 
 - filelock 4.5.2 in the backend and `tts-wrapper`, which fixes 30 advisories reported against 4.2.4.
-- react-router 7.18.7, terser 5.51.4 and minimatch 11.0.12 in the frontend. `npm audit` reports no known vulnerabilities.
-- av 18.1.1 in `tts-wrapper`. Version 18.1.0 was withdrawn upstream for a memory corruption bug.
-- CVE-2026-137992 in `libexpat1` is accepted in the `render` image. No Debian release has a fixed package yet, and in that image expat reads local font, graphics and D-Bus configuration.
+- react-router 7.18.7, terser 5.51.4, and minimatch 11.0.12 in the frontend. `npm audit` reports no known vulnerabilities.
+- av 18.1.1 in `tts-wrapper`. Version 18.1.0 was withdrawn upstream for a memory-corruption bug.
+- CVE-2026-137992 in `libexpat1` is accepted in the `render` image. No Debian release has a fixed package yet. In that image, expat reads local font, graphics, and D-Bus configuration.
 
 ## [0.64.5] - 2026-11-28
 
 ### Changed
 
-- Short chapters (under `MIN_EXTRACTION_CHARS`) can now be ticked and narrated, such as a dedication or a one-line chapter (#243). They stay unticked by default, and the picker marks them "short". Only a chapter with no text cannot be selected. Select all and `chapters=all` now include short chapters. A chapter shorter than `MIN_CLEANUP_CHARS` skips LLM cleanup and the summary, and its extracted text is narrated.
+- Short chapters (below `MIN_EXTRACTION_CHARS`), such as a dedication or a one-line chapter, can now be selected and narrated (#243). They remain unselected by default, and the picker marks them "short". Only a chapter without text cannot be selected. Select all and `chapters=all` now include short chapters. A chapter shorter than `MIN_CLEANUP_CHARS` skips LLM cleanup and the summary, and its extracted text is narrated.
 
 ### Fixed
 
-- An upload with too little text failed with a message that also blamed OCR and blank pages, even when OCR was on and the file had readable text (#243). The message now stops after the character count and the minimum. A cause is added only when no text was found at all.
+- An upload with too little text failed with a message that also blamed OCR and blank pages, even when OCR was enabled and the file had readable text (#243). The message now stops after the character count and the minimum. A cause is added only when no text was found at all.
 
 ## [0.64.4] - 2026-11-28
 
@@ -146,178 +146,178 @@ work lives under `[Unreleased]`.
 
 ### Changed
 
-- Dependencies: pytest-asyncio 1.5.0 in the backend, `tts-wrapper` and `render`; pypdf 7.1.1, trafilatura 2.4.0, tenacity 9.2.1 and pypdfium2 5.15.2 in the backend. trafilatura 2.4.0 no longer pulls in babel, justext, lxml-html-clean or tld, and courlan moves to 1.5.0 and charset-normalizer to 3.5.3 with it. No behaviour change for operators; the only code change is in the test helpers that build PDF outlines, which now pass keyword arguments to pypdf.
-- The uv build image and CI uv move to 0.13.10 in the app, `tts-wrapper` (GPU and CPU) and `render` images.
+- Dependencies: pytest-asyncio 1.5.0 in the backend, `tts-wrapper`, and `render`; pypdf 7.1.1, trafilatura 2.4.0, tenacity 9.2.1, and pypdfium2 5.15.2 in the backend. trafilatura 2.4.0 no longer pulls in babel, justext, lxml-html-clean, or tld. With it, courlan moves to 1.5.0 and charset-normalizer to 3.5.3. No behavior change for operators; the only code change is in the test helpers that build PDF outlines, which now pass keyword arguments to pypdf.
+- The uv build image and CI uv move to 0.13.10 in the app, `tts-wrapper` (GPU and CPU), and `render` images.
 
 ## [0.64.2] - 2026-11-28
 
 ### Fixed
 
-- Switching tabs could draw a green focus outline down both sides of the page content on a wide screen. The content area and the chapter picker's heading, which receive focus without being controls, no longer show a focus ring.
+- Switching tabs could draw a green focus outline down both sides of the page content on a wide screen. The content area and the chapter picker's heading, which receive focus without being controls, no longer display a focus ring.
 
 ## [0.64.1] - 2026-11-27
 
 ### Fixed
 
-- Page content sat under a cutout on the left or right edge of the screen, such as the camera bump on a foldable phone's cover screen. The header, banners, page content and row action menus now stay clear of it.
-- When the listening port was already in use, the services tried again on IPv4 and reported that failure. They now stop at the first error, which names the busy port.
-- A `WEB_WORKERS` value below 1 starts one worker.
+- Page content sat under a cutout on the left or right edge of the screen, such as the camera bump on a foldable phone's cover screen. The header, banners, page content, and row action menus now remain clear of it.
+- When the listening port was already in use, the services retried on IPv4 and reported that failure. They now stop at the first error, which names the busy port.
+- A `WEB_WORKERS` value below 1 starts a single worker.
 
 ## [0.64.0] - 2026-11-27
 
 ### Added
 
-- The app, `tts-wrapper` and `render` containers listen on IPv6 and IPv4 when the container can bind `::`, and on IPv4 only when it cannot. Each one logs the address it chose at start. Reaching them over IPv6 still needs IPv6 turned on for the Docker network; see the IPv6 section of the installation guide. The link from `render` to `render-egress` stays IPv4 only.
-- `TTS_API_ALLOW_PRIVATE` lets the remote TTS and ASR endpoints point at a server on your LAN or in another container. With it on, addresses in `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10` and `fc00::/7` are accepted. Loopback, link-local and cloud metadata addresses are still refused. It is off by default and can only be set in the environment, not in Settings.
-- `TTS_API_EXTRA_BODY` sends extra JSON fields with each speech request to a remote TTS server, for example `{"speed": 1.1}`. It is editable in Settings under the TTS backend group. It must be a JSON object of at most 4096 characters and cannot set `model`, `input`, `voice` or `response_format`. Changing it changes the chunk cache key, so audio cached under other values is not reused.
-- The render image build takes an optional BuildKit secret, `github_token`, which authenticates the browser download from GitHub. A build without it works as before.
+- The app, `tts-wrapper`, and `render` containers listen on IPv6 and IPv4 when the container can bind `::`, and only on IPv4 when it cannot. Each one logs the address it chose at startup. Reaching them over IPv6 still requires IPv6 to be enabled for the Docker network; see the IPv6 section of the installation guide. The link from `render` to `render-egress` remains IPv4 only.
+- `TTS_API_ALLOW_PRIVATE` lets the remote TTS and ASR endpoints point to a server on your LAN or in another container. With it enabled, addresses in `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10`, and `fc00::/7` are accepted. Loopback, link-local, and cloud metadata addresses are still rejected. It is disabled by default and can be set only in the environment, not in Settings.
+- `TTS_API_EXTRA_BODY` sends extra JSON fields with each speech request to a remote TTS server, for example `{"speed": 1.1}`. It is editable in Settings under the TTS backend group. It must be a JSON object of at most 4096 characters and cannot set `model`, `input`, `voice`, or `response_format`. Changing it changes the chunk cache key, so audio cached under other values is not reused.
+- The render image build uses an optional BuildKit secret, `github_token`, which authenticates the browser download from GitHub. A build without it works as before.
 
 ### Changed
 
-- The Books section on Home is collapsed by default and remembers whether you opened it. It opens by itself when a chapter picker is open.
+- The Books section on Home is collapsed by default and retains whether you opened it. It opens automatically when a chapter picker is open.
 - The "Recent" section on Home is now called "Articles", and its row action is "Remove from articles".
-- Login rate limiting and lockout count an IPv6 client by its /64 network, so one client cannot get a fresh allowance by changing address inside its own prefix. IPv4 clients are counted as before.
-- An IPv4 client reaches a dual-stack listener as `::ffff:a.b.c.d`. It is logged and rate limited under its plain IPv4 address.
-- `/health/ingestion` applies the same address rule to the remote TTS and ASR endpoints as synthesis does. An endpoint the rule refuses reports `blocked_non_public_address` and no request is sent to it. It used to report `ok` for an endpoint that every synthesis call would refuse.
-- Dependencies: fastapi 0.165.0, ruff 0.17.6 and pytest 9.2.0 in the backend, `tts-wrapper` and `render`; torch 2.15.0 and huggingface-hub 2.4.0 in the backend.
-- The documentation was checked against the code and corrected. The API page now lists the endpoints it was missing, and the paywall page includes the render sidecar step. The pipeline page describes the spoken intro, the pronunciation pass and the chunk cache as they work. The remote TTS section states the exact request Audicle sends and that the server must return WAV.
+- Login rate limiting and lockout count an IPv6 client by its /64 network, so one client cannot receive a fresh allowance by changing address within its prefix. IPv4 clients are counted as before.
+- An IPv4 client reaches a dual-stack listener as `::ffff:a.b.c.d`. It is logged and rate-limited under its plain IPv4 address.
+- `/health/ingestion` applies the same address rule to the remote TTS and ASR endpoints as synthesis does. An endpoint the rule rejects reports `blocked_non_public_address` and no request is sent to it. It used to report `ok` for an endpoint that every synthesis call would reject.
+- Dependencies: fastapi 0.165.0, ruff 0.17.6, and pytest 9.2.0 in the backend, `tts-wrapper`, and `render`; torch 2.15.0 and huggingface-hub 2.4.0 in the backend.
+- The documentation now matches the code. The API page now lists the endpoints it was missing, and the paywall page includes the render sidecar step. The pipeline page describes the spoken intro, the pronunciation pass, and the chunk cache as they work. The remote TTS section states the exact request Audicle sends and that the server must return WAV.
 - Older changelog entries were reworded for plainer phrasing. No entry was added or removed.
 
 ### Security
 
-- CVE-2026-107494 (OpenSSL, denial of service through QUIC frame queueing) is accepted in all images. Debian has no fixed package yet, and no Audicle service uses QUIC. It is due for recheck on 2026-12-17.
-- The render egress image was rebuilt without cache to pick up the fixed `libzstd1` (CVE-2026-124851).
+- CVE-2026-107494 (OpenSSL, denial of service via QUIC frame queueing) is accepted in all images. Debian has no fixed package yet, and no Audicle service uses QUIC. It is due for recheck on 2026-12-17.
+- The render egress image was rebuilt without cache to include the fixed `libzstd1` (CVE-2026-124851).
 
 ### Fixed
 
-- The iOS shortcut showed "Submit failed: " with no reason, because it read a `detail` field and the API returns `error`. The build script now reads `error`. `Audicle.shortcut` in the repository has to be rebuilt on macOS (run the build script there) to get the optional feed field.
+- The iOS shortcut showed "Submit failed: " without a reason because it read a `detail` field and the API returns `error`. The build script now reads `error`. `Audicle.shortcut` in the repository must be rebuilt on macOS (run the build script there) to receive the optional feed field.
 - Dependabot pull requests for `tts-wrapper` failed with a lockfile mismatch. The `resemble-perth` metadata override now declares the Python range the lockfile records.
 - Dependabot no longer proposes the Python 3.15 base image. onnxruntime and lxml have no 3.15 wheels yet.
-- Dependency review failed on torch 2.15.0. Its license expression has `Apache-2.0 WITH LLVM-exception` and `Zlib` terms that the check cannot match against the allowed list. torch is now exempted by package.
+- Dependency review failed on torch 2.15.0. Its license expression contains `Apache-2.0 WITH LLVM-exception` and `Zlib` terms that the check cannot match against the allowed list. torch is now exempted by package.
 
 ## [0.63.4] - 2026-11-22
 
 ### Security
 
-- Reject a DOCX upload that is too large once uncompressed. The limits are 5,000 entries, 200 MB in total and 50 MB of XML parts, checked before the file is parsed. XML parts are identified from the package content types, and a file that repeats an entry name is refused. A 435 KB file that expanded to 343 MB used to stop the worker.
-- Refuse to rasterize a PDF page or decode an image for OCR above 50,000,000 pixels. A page that declared a very large size used to request a bitmap of several gigabytes and stop the worker.
+- Reject a DOCX upload that is too large once uncompressed. The limits are 5,000 entries, 200 MB in total, and 50 MB of XML parts, checked before the file is parsed. XML parts are identified from the package content types, and a file that repeats an entry name is rejected. A 435 KB file that expanded to 343 MB used to stop the worker.
+- Reject rasterizing a PDF page or decoding an image for OCR above 50,000,000 pixels. A page that declared a very large size used to request a bitmap of several gigabytes and stop the worker.
 - Make registration-gate detection linear in the length of the page. A page of many short paragraphs used to hold the worker for tens of seconds.
 
 ### Fixed
 
-- Stop retrying a job that keeps stopping the worker. A job is put back in the queue at most 3 times after the worker dies without being asked to stop, then marked failed with its last error kept. A restart that follows a stop signal, such as a deploy, does not count. Migration `032_job_recovery_count` adds a `recovery_count` column to `jobs` and changes no existing data.
+- Stop retrying a job that keeps stopping the worker. A job is returned to the queue at most 3 times after the worker dies without being asked to stop, then marked failed with its last error retained. A restart that follows a stop signal, such as a deploy, does not count. Migration `032_job_recovery_count` adds a `recovery_count` column to `jobs` and changes no existing data.
 
 ## [0.63.3] - 2026-11-22
 
 ### Fixed
 
-- A title could still be announced twice when the repeated heading carried a markdown marker, such as "# Sunny", "## Sunny" or "**Sunny**". The check runs before leftover markers are removed, and it compared the heading with its marker attached, so short titles and bold titles did not match. The comparison now ignores heading and emphasis markers. Episodes narrated before this release keep the repeat until they are reprocessed.
+- A title could still be announced twice when the repeated heading included a markdown marker, such as "# Sunny", "## Sunny" or "**Sunny**". The check ran before leftover markers were removed and compared the heading with its marker attached, so short titles and bold titles did not match. The comparison now ignores heading and emphasis markers. Episodes narrated before this release retain the repeat until they are reprocessed.
 
 ## [0.63.2] - 2026-11-22
 
 ### Fixed
 
-- A book chapter still announced its title twice on 0.63.1. Cleanup can put the chapter number and the title on one line, such as "Chapter Six. A Quiet Start.", and 0.63.1 only compared whole lines. A heading line is now also checked part by part: the part that repeats the title is removed and the rest is kept, so that line becomes "Chapter Six." The same applies to a label and a headline on one line, such as "Technology - Headline". Episodes narrated before this release keep the repeat until they are reprocessed.
+- A book chapter still announced its title twice on 0.63.1. Cleanup can put the chapter number and the title on one line, such as "Chapter Six. A Quiet Start.", and 0.63.1 compared only whole lines. A heading line is now also checked part by part: the part that repeats the title is removed and the rest is retained, so that line becomes "Chapter Six." The same applies to a label and a headline on one line, such as "Technology - Headline". Episodes narrated before this release retain the repeat until they are reprocessed.
 - Three tests that upload the same book twice failed at random. The test EPUB builder stamped its zip entries with the current time, so two builds a few seconds apart were different files. It now uses a fixed timestamp. Uploads were not affected.
 
 ## [0.63.1] - 2026-11-22
 
 ### Fixed
 
-- Episodes could still announce their title twice. The intro reads the title, and the check that drops a repeated heading from the body only looked at the first block and only matched the whole title. It now checks the first five heading-like lines and stops at the first paragraph. It also matches one part of a title, such as the chapter in "Book: Chapter" or the headline in "Headline | Site", with or without a leading chapter number. A headline that shares a block with its subtitle is removed and the subtitle is kept. Episodes narrated before this release keep the repeat until they are reprocessed.
+- Episodes could still announce their title twice. The intro reads the title, and the check that drops a repeated heading from the body looked only at the first block and matched only the whole title. It now checks the first five heading-like lines and stops at the first paragraph. It also matches a single part of a title, such as the chapter in "Book: Chapter" or the headline in "Headline | Site", with or without a leading chapter number. A headline that shares a block with its subtitle is removed and the subtitle is retained. Episodes narrated before this release retain the repeat until they are reprocessed.
 
 ## [0.63.0] - 2026-11-21
 
 ### Added
 
-- Accept `.epub` uploads. Without the split option, the whole book is narrated in reading order as one episode.
-- Split an EPUB or PDF into one episode per chapter. `POST /api/v1/upload` takes two new form fields: `split_chapters` and `chapters` (`all`, `default`, or a list such as `1,3,5-9`). Chapters come from the EPUB table of contents (EPUB 3 nav document, then EPUB 2 `toc.ncx`, then one chapter per spine document) or the PDF bookmark outline, top-level entries only. A chapter with a front or back matter title (copyright, contents, notes, index and similar) is unticked by default. A chapter shorter than `MIN_EXTRACTION_CHARS` cannot be selected.
-- Add the books API. `GET /api/v1/books` and `GET /api/v1/books/{book_id}` return a `BookResponse` with a status for each chapter (`not_queued`, `queued`, `processing`, `done`, `failed`, `cancelled`, `removed`). `POST /api/v1/books/{book_id}/chapters` queues chapters from `all`, `default`, `remaining` or a list of numbers, and reports skipped chapters that are already done or in flight. `DELETE /api/v1/books/{book_id}` returns 409 while any chapter is queued or processing.
-- Return `chapters_detected: false` from `POST /api/v1/upload` when `split_chapters` is set and the file has no chapters. The file is queued as one episode.
-- Add a "Split into chapters" checkbox to the Home upload area for EPUB and PDF files. Add a Books section with Choose chapters, Resume and Delete, and a chapter picker with Select all, Defaults and None.
-- Tag chapter episodes with `itunes:season`, `itunes:episode`, `podcast:season` (named after the book) and `podcast:episode`. The season is allocated per book and the episode number is the chapter's position in the full table of contents. The feed stays `episodic`.
-- Store each book's original and cover under `{DATA_DIR}/books/{book_id}/`, outside the media directory, so the orphan sweep leaves them alone. They stay until the book is deleted. Reprocess and requeue of a chapter episode read the source from there.
-- Reject EPUBs whose spine documents are encrypted (DRM) with a 400. Font-only `encryption.xml` entries are ignored. Archives are capped at `MAX_UNCOMPRESSED_BYTES` (200 MiB), `MAX_ARCHIVE_ENTRIES` (5000 entries) and `MAX_EXTRACTED_CHARS` (50 MiB of text).
-- Add `chapter` (the chapter number, or null) to `GET /api/v1/jobs` items and to upload webhook payloads. The Queue and Recents rows show "filename, chapter N" for a chapter job.
-- Add `voice_id` to the book response. The chapter picker shows "Voice: slot N (book's voice)" when Random is chosen and the book already has a voice.
+- Accept `.epub` uploads. Without the split option, the entire book is narrated in reading order as a single episode.
+- Split an EPUB or PDF into one episode per chapter. `POST /api/v1/upload` uses two new form fields: `split_chapters` and `chapters` (`all`, `default`, or a list such as `1,3,5-9`). Chapters come from the EPUB table of contents (EPUB 3 nav document, then EPUB 2 `toc.ncx`, then one chapter per spine document) or the PDF bookmark outline, top-level entries only. A chapter with a front or back matter title (copyright, contents, notes, index, and similar) is unselected by default. A chapter shorter than `MIN_EXTRACTION_CHARS` cannot be selected.
+- Add the books API. `GET /api/v1/books` and `GET /api/v1/books/{book_id}` return a `BookResponse` with a status for each chapter (`not_queued`, `queued`, `processing`, `done`, `failed`, `cancelled`, `removed`). `POST /api/v1/books/{book_id}/chapters` queues chapters from `all`, `default`, `remaining`, or a list of numbers, and returns skipped chapters that are already done or in flight. `DELETE /api/v1/books/{book_id}` returns 409 if any chapter is queued or processing.
+- Return `chapters_detected: false` from `POST /api/v1/upload` when `split_chapters` is set and the file has no chapters. The file is queued as a single episode.
+- Add a "Split into chapters" checkbox to the Home upload area for EPUB and PDF files. Add a Books section with Choose chapters, Resume, and Delete, and a chapter picker with Select all, Defaults, and None.
+- Tag chapter episodes with `itunes:season`, `itunes:episode`, `podcast:season` (named after the book), and `podcast:episode`. The season is allocated per book, and the episode number is the chapter's position in the full table of contents. The feed remains `episodic`.
+- Store each book's original and cover under `{DATA_DIR}/books/{book_id}/`, outside the media directory, so the orphan sweep leaves them unchanged. They remain until the book is deleted. Reprocessing or requeueing a chapter episode reads the source from there.
+- Reject EPUBs whose spine documents are encrypted (DRM) with a 400. Font-only `encryption.xml` entries are ignored. Archives are capped at `MAX_UNCOMPRESSED_BYTES` (200 MiB), `MAX_ARCHIVE_ENTRIES` (5000 entries), and `MAX_EXTRACTED_CHARS` (50 MiB of text).
+- Add `chapter` (the chapter number, or null) to `GET /api/v1/jobs` items and to upload webhook payloads. The Queue and Recents rows display "filename, chapter N" for a chapter job.
+- Add `voice_id` to the book response. The chapter picker displays "Voice: slot N (book's voice)" when Random is chosen and the book already has a voice.
 - Name a book after its filename, without the extension, when the EPUB or PDF has no title.
-- Pad a book cover to a square on the cover's average colour instead of cropping it. A small cover is used rather than falling back to the show image.
-- Pick up a deleted book's chapter episodes still in the feed when it is uploaded again. They show as done and move to the new season.
+- Pad a book cover to a square on the cover's average color rather than cropping it. A small cover is used rather than falling back to the show image.
+- Pick up a deleted book's chapter episodes still in the feed when it is re-uploaded. They display as done and move to the new season.
 - Add migration `031_books` with the `books` and `book_chapters` tables and nullable `season_number` and `episode_number` columns on `episodes`. It is additive and changes no existing rows.
 
 ### Changed
 
 - The queue claims jobs created in the same second in insertion order, so chapters queued together are narrated in chapter order.
-- A book narrates in one voice. The voice is stored the first time chapters are queued and reused on later calls unless `voice` is given, so a `random` default does not change voice between chapters.
+- A book narrates in a single voice. The voice is stored the first time chapters are queued and reused on subsequent calls unless `voice` is given, so a `random` default does not change voice between chapters.
 - Bump pydantic to 2.14.3 and ruff to 0.17.5 in all three packages, huggingface-hub to 2.2.0, and the uv build image and CI uv to 0.13.9.
 
 ### Security
 
-- Accept three HIGH CVEs that Debian trixie has no fixed package for: CVE-2026-124709 (OpenSSL, all images), CVE-2026-109094 (X.Org server, render) and CVE-2026-109908 (libfontenc, render). The 0.62.1 app and render images carry the same findings. Each has a dated entry in the image's trivy ignorefile with a recheck date of 2026-12-22.
+- Accept three HIGH CVEs that Debian trixie has no fixed package for: CVE-2026-124709 (OpenSSL, all images), CVE-2026-109094 (X.Org server, render) and CVE-2026-109908 (libfontenc, render). The 0.62.1 app and render images contain the same findings. Each has a dated entry in the image's trivy ignorefile with a recheck date of 2026-12-22.
 
 ## [0.62.1] - 2026-11-18
 
 ### Changed
 
-- Update ruff to 0.17.2 in all three Python lockfiles. tts-wrapper and render now inherit the root lint rule set and target Python 3.14 instead of floating on ruff's defaults. The `<0.16` cap on ruff in tts-wrapper is gone. Fix the resulting findings: FastAPI `Depends` defaults in the TTS wrapper become `Annotated` parameters, unused `noqa` directives are removed, and `try`/`except`/`pass` blocks use `contextlib.suppress`.
-- Update pydantic to 2.14.1, pydantic-core to 2.50.1 and numpy to 2.5.4 in all three Python lockfiles, trafilatura to 2.3.1 and huggingface-hub to 2.2.0 in the root lockfile.
+- Update ruff to 0.17.2 in all three Python lockfiles. tts-wrapper and render now inherit the root lint rule set and target Python 3.14 rather than floating on ruff's defaults. The `<0.16` cap on ruff in tts-wrapper is gone. Fix the resulting findings: FastAPI `Depends` defaults in the TTS wrapper become `Annotated` parameters, unused `noqa` directives are removed, and `try`/`except`/`pass` blocks use `contextlib.suppress`.
+- Update pydantic to 2.14.1, pydantic-core to 2.50.1, and numpy to 2.5.4 in all three Python lockfiles, and trafilatura to 2.3.1 and huggingface-hub to 2.2.0 in the root lockfile.
 - Move the uv build image and the CI uv version to 0.13.5, and docker/setup-qemu-action to v4.
-- Advance the Chatterbox source baseline to upstream ab55923. The one commit since 5de7a54 changes only the README.
-- Log one `feed_rendered` record each time the RSS feed is rendered on a cache miss, with `snapshot_ms`, `list_ms`, `render_ms`, `episodes` and `bytes`. It shows where the slow first fetch after a publish spends its time. Cache hits and HEAD requests log nothing.
-- Log which words diverged when a chunk fails the ASR check. `chunk_quality_bad` and `chunk_quality_unresolved` now carry `asr_run_expected` and `asr_run_heard` (up to 25 words each) for the worst divergent run. A systematic text-vs-transcript mismatch can now be told apart from bad audio. No threshold or regeneration decision changed.
+- Advance the Chatterbox source baseline to upstream ab55923. The single commit since 5de7a54 changes only the README.
+- Log one `feed_rendered` record each time the RSS feed is rendered on a cache miss, with `snapshot_ms`, `list_ms`, `render_ms`, `episodes`, and `bytes`. It shows where the slow first fetch after a publish spends its time. Cache hits and HEAD requests log nothing.
+- Log which words diverged when a chunk fails the ASR check. `chunk_quality_bad` and `chunk_quality_unresolved` now include `asr_run_expected` and `asr_run_heard` (up to 25 words each) for the worst divergent run. A systematic mismatch between text and transcript can now be distinguished from bad audio. No threshold or regeneration decision changed.
 
 ### Fixed
 
 - Serve the default podcast artwork at `/media/default.jpg` (and the keyed `/media/default-<key>.jpg`). It returned 404, which broke the channel fallback image and the Feed and Settings previews. Feed-key gating is unchanged.
-- Keep the TTS wrapper log as structured JSON. Python warnings (the diffusers `LoRACompatibleLinear` deprecation) now arrive as one `py.warnings` record, and tqdm progress bars are off. Library `print()` output during model load and inference is logged at DEBUG as `tts.engine.lib` instead of reaching stdout raw.
+- Keep the TTS wrapper log as structured JSON. Python warnings (the diffusers `LoRACompatibleLinear` deprecation) now appear as a single `py.warnings` record, and tqdm progress bars are disabled. Library `print()` output during model load and inference is logged at DEBUG as `tts.engine.lib` rather than reaching stdout raw.
 - Stop the render sidecar writing uvicorn access lines, matching the TTS wrapper. The `/health/live` and `/runtime-config` polls were its only output; the `render_*` events still log.
 
 ### Security
 
-- The TTS images no longer ship git, and the CPU image no longer ships the build toolchain, which removes their unpatched findings. Both are installed and purged in the engine install layer.
-- The app, TTS and render images no longer ship curl, and their health checks use Python. This removes the Kerberos client libraries from the images where nothing else needs them.
-- Install libsqlite3-0 from Debian sid in the app, TTS, render and egress images until trixie ships the fix. The render image also takes libexpat1, xvfb, xserver-common and libxi6 from sid. The build checks the fixed versions and fails if the install changes any other package. Scanner ignore entries cover the 15 findings Trivy still reports, because it has no trixie fixed version for them.
-- Replace libcups2t64 in the render image with an empty stand-in package that keeps the package database consistent. This frees the Kerberos, Avahi and GnuTLS client libraries, and the build fails if any survive.
-- Add a Trivy secret-scan allow rule, used for the render image only, for the third-party blocklists bundled with Camoufox's uBlock Origin. A malicious URL in one list matched the Azure SAS token rule, so the rule matches only that text.
-- Drop the ignore entries for CVE-2026-12064, CVE-2026-8458, CVE-2026-34980 and CVE-2026-55453, which no longer match any image, and move the remaining recheck dates to 2026-12-17.
+- The TTS images no longer include git, and the CPU image no longer includes the build toolchain, which removes their unpatched findings. Both are installed and purged in the engine install layer.
+- The app, TTS, and render images no longer include curl, and their health checks use Python. This removes the Kerberos client libraries from the images where nothing else requires them.
+- Install libsqlite3-0 from Debian sid in the app, TTS, render, and egress images until trixie includes the fix. The render image also uses libexpat1, xvfb, xserver-common, and libxi6 from sid. The build verifies the fixed versions and fails if the install changes any other package. Scanner ignore entries cover the 15 findings Trivy still reports because it has no trixie fixed version for them.
+- Replace libcups2t64 in the render image with an empty stand-in package that keeps the package database consistent. This frees the Kerberos, Avahi, and GnuTLS client libraries, and the build fails if any survive.
+- Add a Trivy secret-scan allow rule, used only for the render image, for the third-party blocklists bundled with Camoufox's uBlock Origin. A malicious URL in a single list matched the Azure SAS token rule, so the rule matches only that text.
+- Drop the ignore entries for CVE-2026-12064, CVE-2026-8458, CVE-2026-34980, and CVE-2026-55453, which no longer match any image, and move the remaining recheck dates to 2026-12-17.
 - Raise pypdf to 6.21.4 (minimum raised to `>=6.21.4`), and update msgpack to 1.2.4 in the TTS wrapper and opentelemetry-api to 1.45.2 in all three Python lockfiles.
-- Override glob to 14.0.6 for workbox-build in the frontend so it resolves minimatch 11.0.9, outside the vulnerable range. A minimatch-only override on glob 11.1.0 left the service worker with 4 precache entries instead of 8.
+- Override glob to 14.0.6 for workbox-build in the frontend so it resolves minimatch 11.0.9, outside the vulnerable range. A minimatch-only override on glob 11.1.0 left the service worker with 4 precache entries rather than 8.
 
 ## [0.62.0] - 2026-10-24
 
 ### Added
 
-- Add wallhop.io as a paywall-bypass strategy: a `wallhop` site-override strategy, an automatic rung between the reader proxy and the archive (`WALLHOP_AUTO_ENABLED`, on by default), a live-tunable `WALLHOP_PROXY_TEMPLATE`, and a built-in rule for 404media.co.
-- Publish native linux/arm64 images for the app, render, render-egress and TTS `-cpu` images, so Docker Desktop on Apple Silicon runs them without emulation. The GPU TTS image stays amd64-only. The static ffmpeg is now mirrored per architecture and selected by build platform.
-- Add `docker-compose.cpu.yml`, an override that switches the TTS wrapper to the `-cpu` image, sets `TTS_DEVICE=cpu` and drops the NVIDIA reservation for CPU-only and Apple Silicon hosts.
+- Add wallhop.io as a paywall-bypass strategy: a `wallhop` site-override strategy, an automatic rung between the reader proxy and the archive (`WALLHOP_AUTO_ENABLED`, enabled by default), a live-tunable `WALLHOP_PROXY_TEMPLATE`, and a built-in rule for 404media.co.
+- Publish native linux/arm64 images for the app, render, render-egress, and TTS `-cpu` images, so Docker Desktop on Apple Silicon runs them without emulation. The GPU TTS image remains amd64-only. The static ffmpeg is now mirrored per architecture and selected by build platform.
+- Add `docker-compose.cpu.yml`, an override that switches the TTS wrapper to the `-cpu` image, sets `TTS_DEVICE=cpu`, and drops the NVIDIA reservation for CPU-only and Apple Silicon hosts.
 - Build all four non-GPU images for linux/arm64 in CI.
 
 ### Changed
 
-- Advance the Chatterbox source baseline to upstream 5de7a54. The three commits since 59bc590 add an opt-in v3 multilingual checkpoint, the Nano model, and remove the multilingual alignment analyzer; none of them is in the 0.1.7 wheel Audicle installs, and none changes a Turbo code path, so no wrapper change is needed.
+- Advance the Chatterbox source baseline to upstream 5de7a54. The three commits since 59bc590 add an opt-in v3 multilingual checkpoint and the Nano model, and remove the multilingual alignment analyzer. None of them is in the 0.1.7 wheel that Audicle installs, and none changes a Turbo code path, so no wrapper change is required.
 - Move the static ffmpeg from n9.0.1-11 to n9.0.2-35 (BtbN autobuild-2026-10-24-13-02) for both amd64 and arm64.
 
 ### Security
 
 - Clear the open Dependabot alerts. Python lockfiles: pillow 13.0.0 (root and TTS wrapper), pypdf 6.21.2, filelock 4.2.4, setuptools 84.2.1, certifi 2026.10.23 (all three), virtualenv 21.14.13 (TTS wrapper). Frontend: vite 8.3.5 (direct range raised to ^8.3.5), fast-uri 3.1.9, @vitest/mocker 5.0.5, undici 8.12.3, serialize-javascript 7.1.4.
-- Allow the MIT-CMU license in dependency review. Pillow 13 relabelled its permissive PIL license with that SPDX id, which failed the gate.
+- Allow the MIT-CMU license in dependency review. Pillow 13 relabeled its permissive PIL license with that SPDX ID, which failed the gate.
 
 ## [0.61.1] - 2026-10-19
 
 ### Changed
 
-- Show one Settings category at a time, with side navigation on desktop, a category selector on mobile, bookmarkable category URLs and browser Back support. Each section carries a one-line summary.
-- Search Settings across all categories by readable label, technical key or section description. Drafts survive category changes and search, and Escape clears the query.
+- Display a single Settings category at a time, with side navigation on desktop, a category selector on mobile, bookmarkable category URLs, and browser Back support. Each section has a one-line summary.
+- Search Settings across all categories by readable label, technical key, or section description. Drafts survive category changes and search, and Escape clears the query.
 - Use Satoshi for all interface text, drop the monospace UI styling on Home and Feed, and define colors once in branding/tokens.json with a build-time drift check. Add the UI design guide.
-- Run the render and TTS wrapper images on Python 3.14. The TTS image compiles spacy-pkuseg from its locked source archive because the package publishes no 3.14 wheel, and removes the compiler afterwards.
-- Update FastAPI to 0.143.0, pydantic to 2.14.0, Starlette to 1.9.0 and uvicorn to 0.54.0 in all three Python lockfiles, mutagen to 1.48.1, soundfile to 0.14.0, rapidocr to 3.10.0, and the uv build image to 0.13.1. Walk FastAPI's included-router contexts in the route-gating test since 0.143 no longer flattens them into the application route list.
-- Wait for an explicit reload before applying interface updates. A banner offers the reload when a new version is ready, stays disabled while Settings has unsaved edits in any editor, and the browser asks before leaving the page with unsaved edits.
-- Show each site override as its own bordered card with a labelled Remove button, so neighbouring rules and their proxy or cookie details read apart.
+- Run the render and TTS wrapper images on Python 3.14. The TTS image compiles spacy-pkuseg from its locked source archive because the package publishes no 3.14 wheel, and removes the compiler afterward.
+- Update FastAPI to 0.143.0, pydantic to 2.14.0, Starlette to 1.9.0, and uvicorn to 0.54.0 in all three Python lockfiles, mutagen to 1.48.1, soundfile to 0.14.0, rapidocr to 3.10.0, and the uv build image to 0.13.1. Walk FastAPI's included-router contexts in the route-gating test because 0.143 no longer flattens them into the application route list.
+- Wait for an explicit reload before applying interface updates. A banner offers the reload when a new version is ready, remains disabled when Settings has unsaved edits in any editor, and the browser prompts before leaving the page with unsaved edits.
+- Display each site override as a bordered card with a labeled Remove button, so neighboring rules and their proxy or cookie details read apart.
 
 ### Fixed
 
 - Load Satoshi with a single-family Fontshare request; the combined request returned an empty stylesheet.
-- Raise processing-tag contrast and fix disclosure labels, keyboard focus and reduced-motion behavior in Settings.
+- Raise processing-tag contrast and fix disclosure labels, keyboard focus, and reduced-motion behavior in Settings.
 - Keep the reference voice float32 through Chatterbox's loudness normalization. numpy 2 promotes the normalized waveform to float64, which made the Python 3.14 wrapper image reject every reference voice and leave speech generation unavailable.
 
 ### Security
@@ -329,7 +329,7 @@ work lives under `[Unreleased]`.
 ### Fixed
 
 - Keep audio transport controls grouped, with playback time and speed aligned together across player widths.
-- Truncate long author lists within feed cards so the source stays visible.
+- Truncate long author lists within feed cards so the source remains visible.
 
 ## [0.60.1] - 2026-10-10
 
@@ -341,7 +341,7 @@ work lives under `[Unreleased]`.
 ### Security
 
 - Remove the vulnerable frontend dependency chain with Tailwind 4.3.3 and source-map-js 1.2.2.
-- Refresh OpenSSL to Debian 3.5.7-1~deb13u3, fixing CVE-2026-84782, and remove its obsolete scan exceptions.
+- Refresh OpenSSL to Debian 3.5.7-1~deb13u3, which fixes CVE-2026-84782, and remove its obsolete scan exceptions.
 
 ### Fixed
 
@@ -353,7 +353,7 @@ work lives under `[Unreleased]`.
 ### Changed
 
 - Exclude nested build artifacts from image contexts and use committed Python lockfiles in CI. Monitor all Python packages and image contexts with Dependabot.
-- Generate chapters in transcript windows with a duration-based topic target instead of requesting 3 to 7 chapters for every episode. Settings now controls the target length, window length, boundary cap, and minimum chapter length, with clearer duration labels. Window instructions also take precedence over count and opening rules in custom prompts.
+- Generate chapters in transcript windows with a duration-based topic target rather than requesting 3 to 7 chapters for every episode. Settings now controls the target length, window length, boundary cap, and minimum chapter length, with clearer duration labels. Window instructions also take precedence over count and opening rules in custom prompts.
 - Log completed, skipped, and failed chapter windows, including a reply preview for failures.
 - Update uv build images to 0.12.23 and GitHub Actions setup-node and setup-python to v7.
 
@@ -363,8 +363,8 @@ work lives under `[Unreleased]`.
 - Reject invalid clock values and chapter timestamps absent from the supplied transcript markers.
 - Preserve the existing pill switches while keeping their tracks compact and touch targets 44 pixels tall.
 - Use plain text on the feed copy button to avoid missing icon glyphs.
-- Check the shipped extraction default independently of local environment overrides.
-- Preserve full transcript cues for chapter analysis, carry topics across windows, and merge short chapters. Chapter regeneration keeps existing chapters and audio if any window fails; new episodes can use successful windows.
+- Verify the shipped extraction default independently of local environment overrides.
+- Preserve full transcript cues for chapter analysis, retain topics across windows, and merge short chapters. Chapter regeneration retains existing chapters and audio if any window fails; new episodes can use successful windows.
 
 ### Security
 
@@ -376,7 +376,7 @@ work lives under `[Unreleased]`.
 
 ### Security
 
-- Update the TTS lockfile to patched setuptools and pin Perth to an upstream revision that uses `importlib.resources`. Install only Perth's runtime dependencies, excluding unused training and benchmark packages. Chatterbox's watermark support remains enabled.
+- Update the TTS lockfile to patched setuptools and pin Perth to an upstream revision that uses `importlib.resources`. Install only Perth's runtime dependencies and exclude unused training and benchmark packages. Chatterbox's watermark support remains enabled.
 - Exclude environment variants and private-key files from Git.
 - Verify registry dependency hashes in renderer and TTS builds. App builds reject stale Python and frontend lockfiles.
 - Run both TTS images as an unprivileged user with writable model and compiler caches.
@@ -386,23 +386,23 @@ work lives under `[Unreleased]`.
 
 ### Fixed
 
-- Clearing completed job history preserves published episodes instead of failing on their database references.
+- Clearing completed job history preserves published episodes rather than failing on their database references.
 - Disabling extraction fallbacks also disables automatic reader, archive, solver, and renderer requests.
-- Reject oversized article responses instead of treating a truncated download as a complete article.
+- Reject oversized article responses rather than treating a truncated download as a complete article.
 - Preserve article prose that quotes or discusses subscription prompts. Only standalone subscription prompts truncate extracted text.
-- Read DOCX tables, including nested and merged cells, in document order. Mixed PDFs retain scanned pages through OCR and fail clearly when required OCR is disabled, unreadable, or exceeds its page limit.
-- Coordinate episode deletion, retention, reprocessing, and upload requeueing so cleanup cannot remove a newly queued upload's original file. Retention holds one upload lock at a time.
+- Read DOCX tables, including nested and merged cells, in document order. Mixed PDFs retain scanned pages via OCR and fail clearly when required OCR is disabled, unreadable, or exceeds its page limit.
+- Coordinate episode deletion, retention, reprocessing, and upload requeueing so cleanup cannot remove a newly queued upload's original file. Retention holds a single upload lock at a time.
 - Fall back to default artwork for malformed source image URLs, including invalid ports.
 - Apply a one-attempt login lockout correctly when that threshold is configured.
 - Correct the backup instructions to include the mounted reference voices and preserve the restore directory layout.
 - Repair broken documentation screenshot links and include the new sidecar endpoints in the API schema.
-- Update the stale Camoufox lock and give its browser installer ownership of the cache directory.
+- Update the outdated Camoufox lock and give its browser installer ownership of the cache directory.
 - Keep page headings visible below the navigation bar when changing pages at enlarged zoom.
 
 ### Changed
 
 - Reduce `.env.example` to the required image version and optional deployment settings. Existing environment values remain defaults for runtime settings.
-- Document the configuration precedence, explicit empty values, and `null` resets through the settings API.
+- Document the configuration precedence, explicit empty values, and `null` resets via the settings API.
 - Extend the weekly Chatterbox monitor to check GitHub releases and source changes as well as PyPI. Compare package releases against the installed lockfile, ignore prereleases, and deduplicate issue titles exactly.
 
 ### Added
@@ -415,16 +415,16 @@ work lives under `[Unreleased]`.
 
 ### Changed
 
-- Fresh installs work without any Settings tuning. `MIN_EXTRACTION_CHARS` now defaults to 150 characters (was 500), the value tuned deployments already run. A gated page still owes twice the floor, so a short stub fails while a real teaser passes.
-- Built-in render defaults cover more paywalled publishers: The Atlantic, The New Yorker, NYT (The Athletic redirects to it), WSJ, Washington Post, Bloomberg, FT, Business of Fashion, The Verge, TechCrunch, Crain's Chicago Business, Crain's New York Business, and Boston Globe. A pasted URL from one of these hosts goes straight to the render sidecar. An operator rule still wins over a built-in on a host collision, and a host set to `none` still skips every bypass.
-- A rendered article is judged against the accept floor again after the pull, so a short render cannot replace a decent scrape on length alone.
-- Docs follow one layout: Contents links at the top of the README, topics in a table, screenshots under `docs/screenshots/`.
+- Fresh installs work without any Settings tuning. `MIN_EXTRACTION_CHARS` now defaults to 150 characters (was 500), the value that tuned deployments already run. A gated page still owes twice the floor, so a short stub fails while a real teaser passes.
+- Built-in render defaults cover more paywalled publishers: The Atlantic, The New Yorker, NYT (The Athletic redirects to it), WSJ, Washington Post, Bloomberg, FT, Business of Fashion, The Verge, TechCrunch, Crain's Chicago Business, Crain's New York Business, and Boston Globe. A pasted URL from one of these hosts goes straight to the render sidecar. An operator rule still takes precedence over a built-in on a host collision, and a host set to `none` still skips every bypass.
+- A rendered article is judged a second time against the accept floor after the pull, so a short render cannot replace a decent scrape on length alone.
+- Docs follow a single layout: Contents links at the top of the README, topics in a table, screenshots under `docs/screenshots/`.
 
 ## [0.58.9] - 2026-09-24
 
 ### Fixed
 
-- The render sidecar no longer waits for the network to go idle. WSJ-class pages keep analytics connections open after clearing DataDome, so a `networkidle` load timed out at 45 seconds and used up two of the three attempts. Render now loads to `DOMContentLoaded`, then polls the page text until it stops growing, for at most 8 seconds. The same poll runs after each expander click, and after a registration submit once the page has changed (a slow POST no longer reads as settled). A navigation mid-poll restarts the count on the new page, and a page that still looks walled gets one bounded chance to redirect. In local runs the new sidecar never returned less than the old one. An inc.com article with an expander came back at 1,240 words where the old one stopped at 601. A WSJ page the old sidecar reported as a CAPTCHA returned the teaser on the last four runs.
+- The render sidecar no longer waits for the network to go idle. WSJ-class pages keep analytics connections open after clearing DataDome, so a `networkidle` load timed out at 45 seconds and used up two of the three attempts. Render now loads to `DOMContentLoaded`, then polls the page text until it stops growing, for at most 8 seconds. The same poll runs after each expander click, and after a registration submit once the page has changed (a slow POST no longer reads as settled). A navigation mid-poll restarts the count on the new page, and a page that still looks walled gets a single bounded chance to redirect. In local runs, the new sidecar never returned less than the old one. An inc.com article with an expander returned 1,240 words where the old one stopped at 601. A WSJ page the old sidecar reported as a CAPTCHA returned the teaser on the last four runs.
 - The backend waits up to 150 seconds for a render (`RENDER_TIMEOUT_SECONDS`, was 90). Each request tells the sidecar to stop 10 seconds before that, and the sidecar's own cap rises to 120 seconds (was 80). Changing either value can no longer leave the backend hanging up on a render that is still running.
 
 ### Added
@@ -435,7 +435,7 @@ work lives under `[Unreleased]`.
 
 ### Changed
 
-- Error messages and the site-override test result no longer use a double hyphen as a dash. The expired-cookie and needs-a-login paywall errors, the transcript-stage mismatch error, and the "ok" line from the site-override test read as plain sentences now.
+- Error messages and the site-override test result no longer use a double hyphen as a dash. The expired-cookie and needs-a-login paywall errors, the transcript-stage mismatch error, and the "ok" line from the site-override test now read as plain sentences.
 
 ## [0.58.7] - 2026-09-24
 
