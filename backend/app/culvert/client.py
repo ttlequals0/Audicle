@@ -32,7 +32,7 @@ from app.culvert.identity import Identity
 from app.culvert.status import CulvertStatus, State, clamp_idle_expiry_days
 from app.culvert.urls import valid_server_url
 from app.services import secrets_crypto
-from app.version import __version__
+from app.version import app_user_agent
 
 logger = logging.getLogger('app.culvert.client')
 
@@ -89,10 +89,6 @@ class DispatchResult(Protocol):
 class Dispatcher(Protocol):
     def __call__(self, method: str, path: str, query: str, headers: dict, client_ip: str,
                  chunk_bytes: int) -> DispatchResult: ...
-
-
-def app_user_agent() -> str:
-    return f'Audicle/{__version__}'
 
 
 class RotationOutcome(StrEnum):

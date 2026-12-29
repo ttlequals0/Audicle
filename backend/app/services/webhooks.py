@@ -1,7 +1,8 @@
 """Fire-and-forget episode webhooks (0.31.0).
 
 A bare POST to ``WEBHOOK_URL`` on every terminal job transition
-(``episode.processed`` / ``episode.failed``). Delivery is scheduled as a
+(``episode.processed`` / ``episode.failed``), plus ``update.available`` when a newer
+release is published. Delivery is scheduled as a
 background task so a dead or slow receiver never delays or wedges the worker;
 failures are logged, never raised into the pipeline. No HMAC signing this build.
 """
@@ -107,6 +108,20 @@ def build_payload(
         payload["time_to_process"] = _mmss(secs)
         payload["length"] = _mmss(episode.duration_secs if episode else None)
     return payload
+
+
+def build_update_payload(
+    version: str, channel: str, release_date: str | None, release_url: str | None
+) -> dict[str, Any]:
+    """The ``update.available`` body: a newer release exists on the selected channel."""
+
+    return {
+        "event": "update.available",
+        "version": version,
+        "channel": channel,
+        "release_date": release_date,
+        "release_url": release_url,
+    }
 
 
 def fire(settings: Settings, payload: dict[str, Any]) -> None:
