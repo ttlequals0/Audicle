@@ -72,6 +72,11 @@ class SetupDecision:
     source: str | None
 
 
+def has_proxy_headers(header_names: Iterable[str]) -> bool:
+    names = {h.lower() for h in header_names}
+    return bool(names & PROXY_MARKER_HEADERS) or any(h.startswith("x-forwarded-") for h in names)
+
+
 def is_tokenless_peer(value: str | None) -> bool:
     peer = parse_ip(value or "")
     return peer is not None and any(
@@ -139,9 +144,7 @@ def decide(
 
     if launcher_ok:
         return SetupDecision(SETUP_NONE, token, source)
-    names = {h.lower() for h in header_names}
-    proxied = bool(names & PROXY_MARKER_HEADERS) or any(h.startswith("x-forwarded-") for h in names)
-    direct = not proxied and host_is_local(host)
+    direct = not has_proxy_headers(header_names) and host_is_local(host)
     parsed = parse_ip(peer or "")
     if direct and parsed is not None and not required:
         if parsed.is_loopback:

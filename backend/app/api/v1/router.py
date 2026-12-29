@@ -35,6 +35,7 @@ from app.api.v1 import status as status_routes
 from app.api.v1 import submit as submit_routes
 from app.api.v1 import system as system_routes
 from app.api.v1 import tts_models as tts_models_routes
+from app.api.v1 import updates as updates_routes
 from app.api.v1 import uploads as uploads_routes
 from app.api.v1 import webhooks as webhooks_routes
 
@@ -68,4 +69,7 @@ admin.include_router(webhooks_routes.router)
 admin.include_router(chime_routes.router)
 admin.include_router(tts_models_routes.router)
 admin.include_router(system_routes.router)
+admin.include_router(updates_routes.router)
+# The Mac launcher has no session; the route checks its own secret.
+router.include_router(updates_routes.launcher_router)
 router.include_router(admin)

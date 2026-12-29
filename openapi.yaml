@@ -162,6 +162,24 @@ paths:
       - {}
       - AdminSession: []
         CsrfToken: []
+  /api/v1/app/update:
+    get:
+      tags:
+      - app
+      summary: Update notice for the Mac launcher
+      description: The channel's newer release and its DMG, for the launcher. Never
+        forces a refresh.
+      operationId: get_app_update_api_v1_app_update_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AppUpdate'
+      security:
+      - {}
+      - AdminSession: []
   /api/v1/submit:
     post:
       tags:
@@ -2463,6 +2481,82 @@ paths:
       security:
       - {}
       - AdminSession: []
+  /api/v1/system/updates:
+    get:
+      tags:
+      - system
+      summary: Latest stable and edge releases
+      description: Release info from GitHub, cached 6 h. ``refresh=true`` forces a
+        live fetch.
+      operationId: get_updates_api_v1_system_updates_get
+      parameters:
+      - name: refresh
+        in: query
+        required: false
+        schema:
+          type: boolean
+          default: false
+          title: Refresh
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UpdateStatus'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+      security:
+      - {}
+      - AdminSession: []
+  /api/v1/settings/update-check:
+    get:
+      tags:
+      - system
+      summary: Get Update Check Settings
+      operationId: get_update_check_settings_api_v1_settings_update_check_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UpdateCheckSettings'
+      security:
+      - {}
+      - AdminSession: []
+    put:
+      tags:
+      - system
+      summary: Put Update Check Settings
+      operationId: put_update_check_settings_api_v1_settings_update_check_put
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateCheckSettingsIn'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UpdateCheckSettings'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+      security:
+      - {}
+      - AdminSession: []
+        CsrfToken: []
   /rss/{slug}.xml:
     head:
       tags:
@@ -3004,6 +3098,33 @@ paths:
       - AdminSession: []
 components:
   schemas:
+    AppUpdate:
+      properties:
+        update_available:
+          type: boolean
+          title: Update Available
+        version:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Version
+        release_url:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Release Url
+        mac_download_url:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Mac Download Url
+      type: object
+      required:
+      - update_available
+      - version
+      - release_url
+      - mac_download_url
+      title: AppUpdate
     AuthActionResponse:
       properties:
         authenticated:
@@ -3466,6 +3587,20 @@ components:
       - enabled
       - status
       title: CulvertStatus
+    CurrentVersion:
+      properties:
+        version:
+          type: string
+          title: Version
+        release_date:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Release Date
+      type: object
+      required:
+      - version
+      title: CurrentVersion
     DeleteEpisodeResponse:
       properties:
         id:
@@ -4465,6 +4600,31 @@ components:
       required:
       - chapters
       title: QueueChaptersRequest
+    ReleaseInfo:
+      properties:
+        version:
+          type: string
+          title: Version
+        release_date:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Release Date
+        url:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Url
+        notes:
+          type: string
+          title: Notes
+      type: object
+      required:
+      - version
+      - release_date
+      - url
+      - notes
+      title: ReleaseInfo
     RuleOut:
       properties:
         id:
@@ -4839,6 +4999,71 @@ components:
       - checked_at
       - last_job
       title: TtsStatus
+    UpdateCheckSettings:
+      properties:
+        enabled:
+          type: boolean
+          title: Enabled
+        channel:
+          type: string
+          enum:
+          - stable
+          - edge
+          title: Channel
+      type: object
+      required:
+      - enabled
+      - channel
+      title: UpdateCheckSettings
+    UpdateCheckSettingsIn:
+      properties:
+        enabled:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Enabled
+        channel:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Channel
+      additionalProperties: false
+      type: object
+      title: UpdateCheckSettingsIn
+    UpdateStatus:
+      properties:
+        current:
+          $ref: '#/components/schemas/CurrentVersion'
+        stable:
+          anyOf:
+          - $ref: '#/components/schemas/ReleaseInfo'
+          - type: 'null'
+        edge:
+          anyOf:
+          - $ref: '#/components/schemas/ReleaseInfo'
+          - type: 'null'
+        channel:
+          type: string
+          enum:
+          - stable
+          - edge
+          title: Channel
+        update_available:
+          type: boolean
+          title: Update Available
+        mac_download_url:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Mac Download Url
+      type: object
+      required:
+      - current
+      - stable
+      - edge
+      - channel
+      - update_available
+      title: UpdateStatus
     ValidationError:
       properties:
         loc:
