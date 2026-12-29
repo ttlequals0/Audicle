@@ -103,7 +103,8 @@ def render(
     }
     fg.title(title)
     fg.description(settings.FEED_DESCRIPTION.strip() or "Articles read aloud by Audicle.")
-    if author:
+    # feedgen rejects an author without a name.
+    if "name" in author:
         fg.author(author)
     fg.language(settings.FEED_LANGUAGE)
     # Order matters: feedgen's channel ``<link>`` is bound to the LAST link()
@@ -128,10 +129,8 @@ def render(
     # Only the server-local /media/default.jpg fallback is gated, so it is the
     # one that gets keyed (in the path -- it is an image URL). The operator/
     # branded URLs point off-origin at public images we don't serve or gate.
-    artwork_url = _raw_github_url(
-        settings.FEED_ARTWORK_URL
-        or settings.DEFAULT_ARTWORK_URL
-        or default_cover_url(settings.BASE_URL, feed_id, feed_auth_key)
+    artwork_url = _raw_github_url(settings.FEED_ARTWORK_URL) or fallback_cover_url(
+        settings.DEFAULT_ARTWORK_URL, settings.BASE_URL, feed_id, feed_auth_key
     )
     # Artwork URLs stay extension-clean (no ?v=): Apple requires the cover URL to
     # end in .jpg/.png, and apps that validate this drop a query-string URL.
@@ -140,8 +139,9 @@ def render(
     fg.lastBuildDate(last_build)
     if settings.FEED_AUTHOR:
         fg.podcast.itunes_author(settings.FEED_AUTHOR)
-    if author:
-        fg.podcast.itunes_owner(name=author.get("name"), email=author.get("email"))
+    # itunes:owner is valid only with both a name and an email.
+    if len(author) == 2:
+        fg.podcast.itunes_owner(name=author["name"], email=author["email"])
     fg.podcast.itunes_category(settings.FEED_CATEGORY)
     fg.podcast.itunes_explicit("yes" if settings.FEED_EXPLICIT else "no")
     fg.podcast.itunes_summary(settings.FEED_DESCRIPTION)
@@ -424,6 +424,14 @@ def media_url(
     url = f"{base}/media/{episode_id}.{ext}"
     url = _append_version(url, version) or url
     return _append_key(url, key)
+
+
+def fallback_cover_url(
+    default_artwork_url: str, base_url: str, feed_id: str | None, key: str | None = None
+) -> str:
+    """The cover podcast apps get when nothing else applies: DEFAULT_ARTWORK_URL, else the built-in one."""
+
+    return _raw_github_url(default_artwork_url) or default_cover_url(base_url, feed_id, key)
 
 
 def default_cover_url(base_url: str, feed_id: str | None, key: str | None = None) -> str:

@@ -84,6 +84,22 @@ def test_channel_contains_required_fields(env: Path) -> None:
     assert channel.find("image/url").text == get_settings().FEED_ARTWORK_URL
 
 
+@pytest.mark.parametrize(
+    ("name", "email", "owner"),
+    [("Ada", "", False), ("", "ada@example.com", False), ("Ada", "ada@example.com", True), ("", "", False)],
+)
+def test_channel_owner_needs_both_a_name_and_an_email(
+    env: Path, monkeypatch: pytest.MonkeyPatch, name: str, email: str, owner: bool
+) -> None:
+    monkeypatch.setenv("FEED_AUTHOR", name)
+    monkeypatch.setenv("FEED_EMAIL", email)
+    get_settings.cache_clear()
+    channel = DET.fromstring(_render([], env=env)).find("channel")
+    itunes = "{http://www.itunes.com/dtds/podcast-1.0.dtd}"
+    assert (channel.find(f"{itunes}owner") is not None) is owner
+    assert (channel.find(f"{itunes}author") is not None) is bool(name)
+
+
 def test_raw_github_url_rewrites_blob_to_raw() -> None:
     assert (
         feed._raw_github_url(

@@ -155,6 +155,10 @@ def test_extract_keeps_full_section_followed_by_sentinel() -> None:
     assert not cleanup_output.is_empty_section(part)
     bold = f"{raw[: -len(cleanup_output.EMPTY_SECTION_SENTINEL)]}\n**{cleanup_output.EMPTY_SECTION_SENTINEL}**."
     assert cleanup_output.extract_clean_output(bold) == body.strip()
+    quoted = body + '"The meeting is over."'
+    assert cleanup_output.extract_clean_output(
+        f"{quoted}\n**{cleanup_output.EMPTY_SECTION_SENTINEL}**"
+    ) == quoted
 
 
 def test_extract_leaves_sentinel_with_short_or_trailing_prose() -> None:

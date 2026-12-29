@@ -14,7 +14,7 @@ from app.core import database
 from app.services import books, feed_revision, feeds, jobs
 from fastapi.testclient import TestClient
 
-from tests.conftest import simple_epub
+from tests.conftest import _freeze_now, simple_epub
 from tests.test_api_feeds import API, _client, _db, _default_id, _make_feed, _publish, _submit
 from tests.test_migration_034 import _KEY, _seed_033
 
@@ -73,15 +73,6 @@ def test_deleting_a_book_with_null_feed_id_still_bumps_the_default_feed(env: Pat
     assert feed_revision.current(conn, default_id).revision > before
 
 
-def _freeze_now(monkeypatch: pytest.MonkeyPatch, fake_now: datetime) -> None:
-    class _Frozen(datetime):
-        @classmethod
-        def now(cls, tz=None):
-            return fake_now
-
-    monkeypatch.setattr(worker, "datetime", _Frozen)
-
-
 def _seed_old_job(conn, job_id: str, feed_id: str) -> None:
     conn.execute(
         "INSERT INTO jobs (id, url, episode_id, status, created_at, feed_id) "
@@ -131,7 +122,7 @@ def test_migration_survives_a_missing_feed_state_row(env: Path) -> None:
     conn = database.connect(database.db_path(env))
     conn.execute("DELETE FROM feed_state")
     conn.close()
-    assert database.run_migrations(env) == ["034_feeds", "035_book_m4b"]
+    assert database.run_migrations(env) == ["034_feeds", "035_book_m4b", "036_service_events"]
     conn = database.connect(database.db_path(env))
     try:
         default = feeds.get_default(conn)

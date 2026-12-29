@@ -22,7 +22,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.api.deps import get_conn
+from app.api.deps import get_conn, get_effective_settings
 from app.api.v1.feed_ref import FeedRef, refs_by_id, require_feed, to_ref
 from app.config import Settings, get_settings
 from app.core import database
@@ -35,6 +35,22 @@ logger = logging.getLogger("app.api.episodes")
 
 # Episode ids are hex; the id lands in a filesystem path below.
 _EPISODE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+
+
+def _clock(secs: float) -> str:
+    """m:ss, or h:mm:ss from one hour."""
+
+    total = int(secs + 0.5)
+    hours, rest = divmod(total, 3600)
+    minutes, seconds = divmod(rest, 60)
+    return f"{hours}:{minutes:02d}:{seconds:02d}" if hours else f"{minutes}:{seconds:02d}"
+
+
+def _chapters_422(message: str, code: str, **details: object) -> HTTPException:
+    return HTTPException(
+        status_code=422, detail={"error": message, "details": {"code": code, **details}}
+    )
+
 
 router = APIRouter(tags=["episodes"])
 
@@ -79,13 +95,25 @@ class EpisodeListItem(BaseModel):
     text_url: str | None
 
 
-def _media_links(ep: episodes_service.Episode, key: str | None, has_text: bool) -> dict[str, str | None]:
+def _media_links(
+    ep: episodes_service.Episode,
+    media: feeds.UiMedia | None,
+    has_text: bool,
+    default_artwork_url: str,
+) -> dict[str, str | None]:
+    key = media.key if media else None
+    cover = (
+        media.cover_url
+        if media
+        else feed.fallback_cover_url(default_artwork_url, "", ep.feed_id, key)
+    )
+
     def link(ext: str) -> str:
         return feed.media_url("", ep.id, ext, key=key)
 
     return {
         "audio_url": link("mp3"),
-        "artwork_url": link("jpg") if ep.artwork_path else feed.default_cover_url("", ep.feed_id, key),
+        "artwork_url": link("jpg") if ep.artwork_path else cover,
         "transcript_url": link("vtt"),
         "chapters_url": link("chapters.json") if ep.chapters_json else None,
         "text_url": link("txt") if has_text else None,
@@ -99,6 +127,7 @@ def _media_links(ep: episodes_service.Episode, key: str | None, has_text: bool) 
 async def list_episodes(
     response: Response,
     conn: Annotated[sqlite3.Connection, Depends(get_conn)],
+    effective: Annotated[Settings, Depends(get_effective_settings)],
     page: Annotated[int, Query(ge=1)] = 1,
     per_page: Annotated[int, Query(ge=1, le=500)] = 25,
     q: Annotated[str | None, Query(max_length=200)] = None,
@@ -107,12 +136,13 @@ async def list_episodes(
     ] = None,
 ) -> list[EpisodeListItem]:
     feed_id = require_feed(conn, feed).id if feed else None
+    default_artwork_url = effective.DEFAULT_ARTWORK_URL
     total = episodes_service.count_published(conn, q=q, feed_id=feed_id)
     page_rows = episodes_service.list_published_page(
         conn, limit=per_page, offset=(page - 1) * per_page, q=q, feed_id=feed_id
     )
     feed_refs = refs_by_id(conn)
-    feed_keys = feeds.ui_keys_by_id(conn)
+    feed_media = feeds.ui_media_by_id(conn, default_artwork_url)
     page_ids = [ep.id for ep in page_rows]
     with_text = episodes_service.ids_with_cleaned_text(conn, page_ids)
     book_ids = episodes_service.book_ids_for(conn, page_ids)
@@ -138,7 +168,7 @@ async def list_episodes(
             episode_number=ep.episode_number,
             book_id=book_ids.get(ep.id),
             feed=feed_refs.get(ep.feed_id or ""),
-            **_media_links(ep, feed_keys.get(ep.feed_id or ""), ep.id in with_text),
+            **_media_links(ep, feed_media.get(ep.feed_id or ""), ep.id in with_text, default_artwork_url),
         )
         for ep in page_rows
     ]
@@ -212,10 +242,9 @@ async def regenerate_chapters(
 ) -> ChaptersRegenResponse:
     """Rebuild chapters for a finished episode from its stored transcript.
 
-    Cues are one per TTS chunk, so the transcript already carries the timeline
-    the chapter stage used; no TTS or re-encode is needed. Existing chapters
-    survive a failed run, and the episode GUID is left alone because the audio
-    does not change."""
+    Each cue marks one TTS chunk. Audicle uses those timestamps to rebuild
+    chapters without generating or encoding audio again. The episode keeps
+    its GUID. If the rebuild fails, the existing chapters stay in place."""
 
     if not _EPISODE_ID_RE.fullmatch(episode_id):
         raise HTTPException(status_code=404, detail="episode not found")
@@ -235,6 +264,18 @@ async def regenerate_chapters(
     if not cues:
         raise HTTPException(status_code=409, detail="transcript has no cues")
     duration = float(episode.duration_secs or 0) or (cues[-1][0] + 1)
+    skip = pipeline.chapters_skip_reason(duration, settings)
+    if skip == "disabled":
+        raise _chapters_422("Chapters are disabled (CHAPTERS_ENABLED).", "chapters_disabled")
+    if skip == "too_short":
+        minimum = settings.CHAPTERS_MIN_DURATION_SECS
+        raise _chapters_422(
+            f"This episode is {_clock(duration)} long. Chapters are generated for "
+            f"episodes of at least {_clock(minimum)} (CHAPTERS_MIN_DURATION_SECS).",
+            "episode_too_short",
+            duration_secs=duration,
+            min_duration_secs=minimum,
+        )
     # Resolve the MP3 the same way the media route serves it, rather than
     # trusting the stored path. None when retention already pruned the audio;
     # the feed JSON still updates.
@@ -252,9 +293,10 @@ async def regenerate_chapters(
             mp3_path = None
         document = await pipeline.generate_chapters_document(cues, duration, mp3_path, settings)
         if document is None:
-            raise HTTPException(
-                status_code=422,
-                detail="chapter generation produced no chapters; existing chapters kept",
+            raise _chapters_422(
+                "Chapter generation produced fewer than 2 chapters. "
+                "The existing chapters were kept.",
+                "no_chapters",
             )
         values: dict[str, object] = {"chapters_json": document}
         if mp3_path is not None:

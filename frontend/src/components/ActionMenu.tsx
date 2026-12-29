@@ -5,7 +5,7 @@ export interface MenuAction {
   label: string;
   hint: string;
   /** Click handler. Mutually exclusive with `href`. */
-  run?: () => void;
+  run?: (trigger: HTMLElement | null) => void;
   /** Renders the row as a real link, so middle-click and copy-address work. */
   href?: string;
 }
@@ -24,11 +24,14 @@ export default function ActionMenu({
   pending,
   label = "Redo",
   context,
+  ariaLabel,
 }: {
   actions: MenuAction[];
   pending?: boolean;
   label?: string;
   context?: string;
+  /** Replaces the trigger's accessible name when the visible label changes (for example "Copied"). */
+  ariaLabel?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<{ left: string; top: number } | null>(null);
@@ -141,7 +144,7 @@ export default function ActionMenu({
         disabled={pending}
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label={context ? `${label} actions for ${context}` : label}
+        aria-label={ariaLabel ?? (context ? `${label} actions for ${context}` : label)}
         onKeyDown={(e) => {
           if (e.key === "ArrowDown" || e.key === "ArrowUp") {
             e.preventDefault();
@@ -151,7 +154,7 @@ export default function ActionMenu({
         }}
         onClick={() => setOpen((v) => !v)}
       >
-        &#8635; {label}
+        {label}
         <span
           aria-hidden="true"
           className={`text-mute text-lg leading-none transition-transform motion-reduce:transition-none ${
@@ -204,7 +207,7 @@ export default function ActionMenu({
                   className="menu-item"
                   onClick={() => {
                     close(true);
-                    a.run?.();
+                    a.run?.(trigger.current);
                   }}
                 >
                   {body}

@@ -166,7 +166,8 @@ def extract_clean_output(raw: str) -> str:
     # The sentinel after a full section (the model omitted the end marker) is not an empty window.
     tail = result.rstrip(_SENTINEL_WRAP_CHARS + ".")
     if tail.endswith(EMPTY_SECTION_SENTINEL):
-        section = tail[: -len(EMPTY_SECTION_SENTINEL)].rstrip(_SENTINEL_WRAP_CHARS)
+        # Strip sentinel markup without trimming quotes from the preceding sentence.
+        section = tail[: -len(EMPTY_SECTION_SENTINEL)].rstrip("\"'`*").rstrip()
         if len(section) >= _SHORT_OUTPUT_CHARS:
             return section
     return result

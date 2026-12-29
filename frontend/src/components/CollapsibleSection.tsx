@@ -1,4 +1,7 @@
-import { useState, useEffect, useId, type ReactNode } from "react";
+import { useState, useEffect, useId, useRef, type ReactNode } from "react";
+import { sectionSlug } from "../lib/settingsSections";
+import ExpandChevron from "./ExpandChevron";
+import { SectionVisibleContext } from "./SectionVisibleContext";
 import { useSettingsSearch } from "./SettingsSearchContext";
 
 interface CollapsibleSectionProps {
@@ -9,6 +12,8 @@ interface CollapsibleSectionProps {
   defaultOpen?: boolean;
   children: ReactNode;
   storageKey?: string;
+  /** Read as the initial state while `storageKey` has none yet, so a renamed key keeps the saved layout. */
+  legacyStorageKey?: string;
   /**
    * Identity for the Settings search. Defaults to the title, which is what
    * every caller outside the Settings page relies on. A section whose key is
@@ -16,15 +21,18 @@ interface CollapsibleSectionProps {
    * itself, so a match is never buried behind a collapsed header.
    */
   searchKey?: string;
+  /** Opens the section when it turns true, as the deep link to it does. */
+  openRequested?: boolean;
 }
 
 export function usePersistentOpen(
   key: string,
   defaultOpen: boolean,
+  legacyKey?: string,
 ): [boolean, (v: boolean) => void] {
   const [open, setOpen] = useState<boolean>(() => {
     try {
-      const stored = localStorage.getItem(key);
+      const stored = localStorage.getItem(key) ?? (legacyKey ? localStorage.getItem(legacyKey) : null);
       return stored === null ? defaultOpen : stored === "true";
     } catch {
       return defaultOpen;
@@ -48,10 +56,20 @@ export default function CollapsibleSection({
   defaultOpen = false,
   children,
   storageKey,
+  legacyStorageKey,
   searchKey,
+  openRequested = false,
 }: CollapsibleSectionProps) {
-  const key = storageKey ?? `settings-section-${title.toLowerCase().replace(/\s+/g, "-")}`;
-  const [open, setOpen] = usePersistentOpen(key, defaultOpen);
+  const key = storageKey ?? `settings-section-${sectionSlug(title)}`;
+  const [open, setOpen] = usePersistentOpen(key, defaultOpen, legacyStorageKey);
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!openRequested) return;
+    setOpen(true);
+    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    toggleRef.current?.scrollIntoView({ block: "start", behavior: reduced ? "auto" : "smooth" });
+    toggleRef.current?.focus({ preventScroll: true });
+  }, [openRequested, setOpen]);
   const matches = useSettingsSearch();
   const resolvedKey = searchKey ?? title;
 
@@ -69,9 +87,10 @@ export default function CollapsibleSection({
     <section className="section" hidden={!isMatch}>
       <h3>
         <button
+          ref={toggleRef}
           type="button"
           onClick={() => setOpen(!open)}
-          className="w-full flex items-center justify-between px-5 py-4 text-left"
+          className="w-full flex items-center justify-between px-5 py-4 text-left scroll-mt-28"
           aria-expanded={expanded}
           aria-controls={`${id}-body`}
           aria-labelledby={`${id}-title`}
@@ -87,18 +106,13 @@ export default function CollapsibleSection({
             </span>
             {description && <span id={`${id}-description`} className="section-description">{description}</span>}
           </span>
-          <span
-            aria-hidden="true"
-            className={`text-mute text-lg leading-none transition-transform ${
-              expanded ? "rotate-90" : ""
-            }`}
-          >
-            &rsaquo;
-          </span>
+          <ExpandChevron expanded={expanded} />
         </button>
       </h3>
       <div id={`${id}-body`} hidden={!expanded} className="px-5 pb-5 space-y-3">
-        {(visited || shouldMount) && children}
+        {(visited || shouldMount) && (
+          <SectionVisibleContext.Provider value={shouldMount}>{children}</SectionVisibleContext.Provider>
+        )}
       </div>
     </section>
   );

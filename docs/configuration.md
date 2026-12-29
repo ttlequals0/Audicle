@@ -61,7 +61,7 @@ The podcast as subscribers receive it: [artwork](feeds-and-podcasting.md#episode
 - **Timeouts**: per-request budgets for Firecrawl, the render sidecar, FlareSolverr, the web archive and the webhook. Raise one when an upstream is slow instead of losing the article.
 - **Webhooks**: the notification URL and a test button; see [API and webhooks](api-and-webhooks.md#webhooks).
 - **Sidecar settings**: renderer and TTS wrapper controls, including memory limits, model unloading, verification and logging. Use Save sidecar settings to apply these drafts. Offline sidecars keep their saved overrides; pending changes apply when the service returns. See [sidecar configuration](api-and-webhooks.md#sidecar-settings).
-- **Culvert** (Beta): an optional relay that gives each feed a public address with no open port. The relay operator and Cloudflare can see relayed traffic in transit, and the section links the relay's acceptable use policy and privacy statement. The switch, relay server and live status save immediately, not with the save bar. See [Culvert](culvert.md).
+- **Culvert** (Beta): an optional relay that gives each feed a public address with no open port. The relay operator and Cloudflare can see relayed traffic in transit, and the section links the relay's acceptable use policy and privacy statement. The switch, relay server, address reset, secret rotation, and live status save immediately, not with the save bar. See [Culvert](culvert.md).
 
 ## System
 
@@ -70,6 +70,11 @@ The podcast as subscribers receive it: [artwork](feeds-and-podcasting.md#episode
 - **Operations**: the interval between worker queue checks.
 - **Security**: login rate and lockout limits, proxy trust and session cookie policy.
 - **Admin access**: set, change or remove the admin password. Until one is set, admin actions are open.
-- **System info**: version, uptime, auth state, and a link to the interactive API docs.
+- **System info**: the sign-in state and a link to the interactive API docs. The version, the uptime, and the health of the LLM provider, speech engine, and Culvert are shown in the System status section at the top of Settings; see [Deployment](DEPLOYMENT.md#system-status).
+- **Update settings**: in the System status section, below System health. **Check for updates daily** (default on) enables or disables the scheduled check. **Channel** (default Stable) selects what is announced: Stable is the newest release that is not a pre-release, and Edge is the newest release of any kind. **Check for updates** runs a check now. Both settings are stored in the database and have no environment variable.
+
+### What the update check sends
+
+A check sends one request to `api.github.com` for this project's release list. The request includes the User-Agent `Audicle/<version>` and nothing else: no token and no instance identifier. GitHub sees the server's IP address, as with any request. The worker runs the check at most once a day, with the first check 60 seconds after it starts, and a manual check adds a request. Turning **Check for updates daily** off stops the scheduled request.
 
 [< Docs index](README.md)

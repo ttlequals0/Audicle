@@ -14,6 +14,14 @@ export type CulvertState =
   | "version_not_supported"
   | "unknown";
 
+export interface CulvertRotation {
+  status: "pending" | "running" | "done";
+  outcome: "rotated" | "failed" | "not_connected" | "busy" | "unknown" | null;
+  reason: string | null;
+  requestedAt: string;
+  finishedAt: string | null;
+}
+
 export interface Culvert {
   enabled: boolean;
   server_url: string;
@@ -21,19 +29,29 @@ export interface Culvert {
   identity_exists: boolean;
   crypto_ready: boolean;
   feed_auth_enabled: boolean;
-  remote_base: string | null;
   status: {
     state: CulvertState;
     lastError: string | null;
     lastConnectedAt: string | null;
+    idleExpiryDays: number | null;
+    rotationPending: boolean;
+    expiresAt: string | null;
+    rotation: CulvertRotation | null;
     addPage: boolean;
   };
+}
+
+// The PUT answer also says whether this change switched feed keys on.
+export interface CulvertPutResult extends Culvert {
+  feed_auth_turned_on: boolean;
 }
 
 // The server's error code for a server change that would replace an existing address.
 export const RELAY_ADDRESS_EXISTS = "relay_address_exists";
 export const CULVERT_KEY = ["culvert"] as const;
 export const CULVERT_PATH = "/api/v1/culvert";
+export const CULVERT_ROTATE_PATH = `${CULVERT_PATH}/rotate`;
+export const CULVERT_RESET_PATH = `${CULVERT_PATH}/reset?confirm=true`;
 export const CULVERT_DOCS_URL = "https://github.com/ttlequals0/Audicle/blob/main/docs/culvert.md";
 export const CULVERT_ACCEPTABLE_USE_URL = "https://github.com/ttlequals0/Culvert/blob/main/docs/acceptable-use.md";
 export const CULVERT_PRIVACY_URL = "https://github.com/ttlequals0/Culvert/blob/main/docs/privacy.md";
@@ -105,19 +123,19 @@ export const STATE_TEXT: Record<Exclude<CulvertState, "disabled">, StateText> = 
     label: "Address lost",
     tone: "bad",
     message:
-      "The relay no longer has this address, or the stored address cannot be used. Audicle will not create a new one for you.",
+      "The relay no longer has this address, or the stored address cannot be used. Audicle will not create a new one for you. Reset the address, then add your feeds again in your podcast apps.",
   },
   secret_rejected: {
     label: "Secret rejected",
     tone: "bad",
     message:
-      "The relay refused this instance's secret. This usually means a database backup from before a reset was restored.",
+      "The relay refused this instance's secret. This usually means a database backup from before a reset or a rotation was restored. Reset the address to continue. Every remote URL changes.",
   },
   in_use_elsewhere: {
     label: "In use by another instance",
     tone: "bad",
     message:
-      "Another Audicle is connected with this address, for example a restored copy of this database. Turn Culvert off on the other one.",
+      "Another Audicle is connected with this address, for example a restored copy of this database. Turn Culvert off on the other one, or reset the address here.",
   },
   version_not_supported: {
     label: "Relay version not supported",
@@ -156,22 +174,47 @@ export function lastErrorText(code: string): string {
   return code;
 }
 
+const ROTATION_REASON: Record<string, string> = {
+  not_running: "Culvert is not running",
+  encryption_unavailable: "secret encryption is not set up",
+  rotation_pending: "an earlier rotation is still waiting to be settled",
+  expired: "Audicle did not answer in time",
+  timeout: "the relay did not answer in time",
+  store_failed: "the new secret could not be saved",
+  internal_error: "something went wrong inside Audicle",
+  no_store: "the secret store is unavailable",
+};
+
+// The reason after a failed rotation as a sentence with a leading space, or "" when there is none.
+export function rotationReasonText(reason: string | null): string {
+  if (!reason) return "";
+  if (reason in ROTATION_REASON) return ` Reason: ${ROTATION_REASON[reason]}.`;
+  if (reason.startsWith("identity_")) return ` Reason: ${lastErrorText(reason)}.`;
+  return ` Reason: ${reason}.`;
+}
+
+export function isRotating(rotation: CulvertRotation | null | undefined): boolean {
+  return rotation?.status === "pending" || rotation?.status === "running";
+}
+
 export function stateText(state: CulvertState): StateText | null {
   return state === "disabled" ? null : (STATE_TEXT[state] ?? STATE_TEXT.unknown);
 }
 
 const WATCHED: ReadonlySet<CulvertState> = new Set(["connecting", "reconnecting"]);
 
+export function culvertRefetchInterval(data: Culvert | undefined): number | false {
+  if (!data?.enabled) return false;
+  return isRotating(data.status?.rotation) || WATCHED.has(data.status?.state) ? 2_000 : 15_000;
+}
+
 // Polls only while `poll` is set, Culvert is on, and the caller is mounted.
-export function useCulvert({ poll = false }: { poll?: boolean } = {}) {
+export function useCulvert({ poll = false, enabled = true }: { poll?: boolean; enabled?: boolean } = {}) {
   return useQuery({
     queryKey: CULVERT_KEY,
     queryFn: () => api<Culvert>(CULVERT_PATH),
+    enabled,
     staleTime: 30_000,
-    refetchInterval: (query) => {
-      const data = query.state.data;
-      if (!poll || !data?.enabled) return false;
-      return WATCHED.has(data.status?.state) ? 3_000 : 15_000;
-    },
+    refetchInterval: (query) => (poll ? culvertRefetchInterval(query.state.data) : false),
   });
 }

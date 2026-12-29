@@ -41,7 +41,7 @@ from tenacity import (
 
 from app.config import Settings, parse_extra_body
 from app.core.paths import media_dir
-from app.services import tts_cache, tts_remote
+from app.services import sidecar_auth, tts_cache, tts_remote
 
 logger = logging.getLogger("app.services.tts")
 
@@ -202,7 +202,12 @@ async def _post(
     )
     client = shared_client()
     try:
-        return await client.post(endpoint, json=payload, timeout=timeout)
+        return await client.post(
+            endpoint,
+            json=payload,
+            timeout=timeout,
+            headers=sidecar_auth.headers("tts_wrapper", settings, endpoint),
+        )
     except httpx.TimeoutException as exc:
         raise TTSTimeoutError(f"{what} timed out: {exc}") from exc
     except httpx.ConnectError as exc:
@@ -505,7 +510,11 @@ async def _get(
     )
     client = shared_client()
     try:
-        return await client.get(endpoint, timeout=timeout)
+        return await client.get(
+            endpoint,
+            timeout=timeout,
+            headers=sidecar_auth.headers("tts_wrapper", settings, endpoint),
+        )
     except httpx.TimeoutException as exc:
         raise TTSTimeoutError(f"{what} timed out: {exc}") from exc
     except httpx.ConnectError as exc:

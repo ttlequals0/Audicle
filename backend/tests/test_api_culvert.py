@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+import re
 from pathlib import Path
 
 import pytest
@@ -9,7 +11,7 @@ from app.culvert import identity, status
 from app.culvert.slug import slug_hash
 from app.culvert.state import settings_db
 from app.main import create_app
-from app.services import auth, feeds, runtime_settings
+from app.services import feeds, runtime_settings
 from fastapi.testclient import TestClient
 from pydantic import BaseModel, ValidationError
 
@@ -70,17 +72,6 @@ def _connected() -> None:
     status.StatusPublisher(db).publish(snapshot, status.fingerprint(_ident()))
 
 
-@pytest.fixture
-def locked(env: Path) -> TestClient:
-    database.run_migrations(env)
-    conn = database.connect(database.db_path(env))
-    try:
-        auth.set_password(conn, "s3cret-pass")
-    finally:
-        conn.close()
-    return TestClient(create_app())
-
-
 @pytest.mark.parametrize(("method", "url", "body"), _ROUTES)
 def test_culvert_routes_require_a_session(locked: TestClient, method, url, body) -> None:
     assert locked.request(method, url, json=body).status_code == 401
@@ -106,13 +97,11 @@ def test_get_when_off_has_the_documented_shape(env: Path) -> None:
         "identity_exists",
         "crypto_ready",
         "feed_auth_enabled",
-        "remote_base",
     }
     assert body["crypto_ready"] is True
     assert body["enabled"] is False
     assert body["server_url"] == body["default_server_url"] == DEFAULT_URL
     assert body["identity_exists"] is False
-    assert body["remote_base"] is None
     assert body["rotation"] is None
     assert body["status"]["state"] == "disabled"
 
@@ -126,7 +115,6 @@ def test_enable_creates_the_identity_and_applies_the_auth_rule(env: Path) -> Non
         assert client.get(f"{API}/feeds/{_default_id(client)}").json()["auth_enabled"] is False
 
         body = _enable(client)
-        ident = _ident()
         again = client.get(CULVERT).json()
 
         default = feeds.get_default(conn)
@@ -135,9 +123,9 @@ def test_enable_creates_the_identity_and_applies_the_auth_rule(env: Path) -> Non
         conn.close()
     assert body["enabled"] is True and body["identity_exists"] is True
     assert body["feed_auth_enabled"] is True
-    assert body["remote_base"] == f"{DEFAULT_URL}/r/{ident.route_token}"
+    assert body["feed_auth_turned_on"] is True
     assert body["status"]["state"] in {"unknown", "connecting"}  # no worker in API tests
-    assert again == body
+    assert again == {k: v for k, v in body.items() if k != "feed_auth_turned_on"}
 
 
 def test_enable_keeps_an_existing_key(env: Path) -> None:
@@ -231,7 +219,6 @@ def test_server_url_change_rotates_the_identity(env: Path) -> None:
     assert moved["server_url"] == "https://relay.example.test"
     assert after.route_token != before.route_token
     assert after.slug_key != before.slug_key
-    assert moved["remote_base"] == f"https://relay.example.test/r/{after.route_token}"
 
 
 def test_server_url_change_while_off_rotates_and_keeps_it_off(env: Path) -> None:
@@ -243,7 +230,7 @@ def test_server_url_change_while_off_rotates_and_keeps_it_off(env: Path) -> None
         body = client.put(
             CULVERT, json={"server_url": "https://relay.example.test", "confirm": True}
         ).json()
-    assert body["enabled"] is False and body["remote_base"] is None
+    assert body["enabled"] is False
     assert _ident().route_token != before.route_token
 
 
@@ -287,7 +274,7 @@ def test_reset_needs_confirm_and_changes_the_address(env: Path) -> None:
         body = client.post(f"{CULVERT}/reset?confirm=true").json()
     after = _ident()
     assert after.route_token != before.route_token
-    assert body["remote_base"].endswith(after.route_token)
+    assert after.route_token not in json.dumps(body)
 
 
 def test_remote_feed_url_uses_the_slug_hash_and_the_feeds_own_key(env: Path) -> None:
@@ -339,7 +326,7 @@ def test_secrets_never_appear_in_any_response(env: Path) -> None:
             assert response.status_code < 500
             for secret in secrets:
                 assert secret not in response.text
-        assert ident.route_token in responses[0].text  # the address itself is returned
+        assert ident.route_token not in responses[0].text
         pending = identity.begin_rotation(settings_db(get_settings()))
         for response in (client.get(CULVERT), client.get(f"{API}/settings")):
             assert pending not in response.text
@@ -463,12 +450,12 @@ def test_a_case_only_change_is_stored_without_reset_or_confirm(env: Path) -> Non
 def test_the_backstop_rolls_back_a_state_the_app_cannot_load(
     env: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from app.api.v1 import culvert as culvert_api
+    from app.culvert import control as culvert_api
 
     with _bad_env_client(env, monkeypatch) as client:
         monkeypatch.setattr(culvert_api, "valid_setting_url", lambda value: True)
         refused = client.put(CULVERT, json={"enabled": True})
-        assert refused.status_code == 400
+        assert refused.status_code == 400 and "https URL" in refused.json()["error"]
         assert client.get(CULVERT).json()["enabled"] is False
         assert not identity.identity_exists(settings_db(get_settings()))
 
@@ -497,17 +484,6 @@ def test_the_backstop_names_an_unrelated_failing_setting(
     assert refused.status_code == 400
     detail = refused.json()["error"]
     assert "UPLOAD_MAX_MB" in detail and "https URL" not in detail and "not-a-number" not in detail
-
-
-def test_the_backstop_reports_the_server_url_when_that_is_what_fails(
-    env: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from app.api.v1 import culvert as culvert_api
-
-    with _bad_env_client(env, monkeypatch) as client:
-        monkeypatch.setattr(culvert_api, "valid_setting_url", lambda value: True)
-        refused = client.put(CULVERT, json={"enabled": True})
-        assert refused.status_code == 400 and "https URL" in refused.json()["error"]
 
 
 def test_the_generic_settings_route_cannot_write_the_culvert_keys(env: Path) -> None:
@@ -582,3 +558,34 @@ def test_the_identity_is_stored_encrypted_through_the_api(env: Path) -> None:
     assert _enable(client)["crypto_ready"] is True
     db = settings_db(get_settings())
     assert all(db.get_setting(key).startswith("enc:v1:") for key in identity.IDENTITY_KEYS)
+
+
+_HEX64 = re.compile(r"[0-9a-f]{64}")
+
+
+def test_no_response_has_a_remote_base_or_a_64_hex_token(env: Path) -> None:
+    with _client(env) as client:
+        _enable(client)
+        _connected()
+        ident = _ident()
+        bodies = [
+            client.get(CULVERT).json(),
+            client.put(CULVERT, json={"enabled": True}).json(),
+            client.post(f"{CULVERT}/rotate").json(),
+            client.post(f"{CULVERT}/reset?confirm=true").json(),
+        ]
+    for body in bodies:
+        text = json.dumps(body)
+        assert "remote_base" not in body
+        assert _HEX64.search(text) is None
+        assert ident.route_token not in text and ident.slug_key not in text
+
+
+def test_put_reports_when_feed_keys_were_turned_on(env: Path) -> None:
+    with _client(env) as client:
+        first = client.put(CULVERT, json={"enabled": True}).json()
+        again = client.put(CULVERT, json={"enabled": True}).json()
+        off = client.put(CULVERT, json={"enabled": False}).json()
+    assert first["feed_auth_turned_on"] is True
+    assert again["feed_auth_turned_on"] is False
+    assert off["feed_auth_turned_on"] is False

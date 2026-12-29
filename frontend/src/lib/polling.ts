@@ -1,5 +1,5 @@
-import { useQuery } from "@tanstack/react-query";
-import { api, Book, SettingsPayload } from "./api";
+import { Book, SettingsPayload } from "./api";
+import { useSettings } from "./settings";
 
 const FALLBACK_POLL_MS = 5000;
 
@@ -14,11 +14,7 @@ export function pollIntervalMs(settings: SettingsPayload | undefined): number {
 }
 
 export function useBookPollMs(): number {
-  const settingsQ = useQuery({
-    queryKey: ["settings"],
-    queryFn: () => api<SettingsPayload>("/api/v1/settings"),
-    staleTime: 60_000,
-  });
+  const settingsQ = useSettings();
   return pollIntervalMs(settingsQ.data);
 }
 

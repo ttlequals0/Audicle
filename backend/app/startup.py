@@ -15,9 +15,9 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from app.config import Settings
-from app.core import database, runtime_lock
+from app.core import database, paths, runtime_lock
 from app.core.paths import default_artwork_path
-from app.services import runtime_settings, secrets_crypto
+from app.services import runtime_settings, secrets_crypto, setup_token
 from app.utils.logging import apply_format, apply_level, setup_logging
 from app.version import __version__
 
@@ -62,6 +62,8 @@ def bootstrap(settings: Settings, *, process_label: str) -> None:
         extra={"event": "migrations_complete", "count": len(applied)},
     )
     _warn_if_open_mode(settings, logger)
+    if process_label == "web":
+        _announce_setup_token(settings)
     _sync_base_lexicon(settings, logger)
     _seed_defaults(settings, logger)
 
@@ -117,6 +119,13 @@ def _warn_if_open_mode(settings: Settings, logger: logging.Logger) -> None:
         )
 
 
+def _announce_setup_token(settings: Settings) -> None:
+    """Create the one-time first-password token and log it once, while no password exists."""
+
+    with database.connection(settings.DATA_DIR) as conn:
+        setup_token.announce_generated_token(conn, settings)
+
+
 def _sync_base_lexicon(settings: Settings, logger: logging.Logger) -> None:
     """Import the bundled base-lexicon artifact (read-only rows) if its version
     changed. No-op when the artifact is absent (normal checkout). Tied to the app
@@ -165,9 +174,9 @@ def _seed_defaults(settings: Settings, logger: logging.Logger) -> None:
 
     defaults = _APP_DIR / "defaults"
     for src, dst in (
-        (defaults / "script.txt", _APP_DIR / "prompts" / "script.txt"),
-        (defaults / "summary.txt", _APP_DIR / "prompts" / "summary.txt"),
-        (defaults / "pronunciation.json", _APP_DIR / "corrections" / "pronunciation.json"),
+        (defaults / "script.txt", paths.prompts_dir() / "script.txt"),
+        (defaults / "summary.txt", paths.prompts_dir() / "summary.txt"),
+        (defaults / "pronunciation.json", paths.corrections_dir() / "pronunciation.json"),
         (_APP_DIR / "assets" / "default-artwork.jpg", default_artwork_path(settings)),
     ):
         _seed_if_missing(src, dst, logger)

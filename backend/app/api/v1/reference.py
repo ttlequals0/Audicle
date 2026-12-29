@@ -34,7 +34,7 @@ from pydantic import BaseModel
 from app.api.deps import get_conn
 from app.config import Settings, get_settings
 from app.core import database
-from app.services import runtime_settings, tts, voices
+from app.services import runtime_settings, sidecar_auth, tts, voices
 from app.services.atomic_write import write_bytes_atomic
 
 logger = logging.getLogger("app.api.reference")
@@ -181,7 +181,8 @@ async def _reload_silently(client: httpx.AsyncClient, settings: Settings) -> Non
     that the wrapper may be out of sync with disk."""
 
     try:
-        await client.post(f"{settings.TTS_URL.rstrip('/')}/reload")
+        url = f"{settings.TTS_URL.rstrip('/')}/reload"
+        await client.post(url, headers=sidecar_auth.headers("tts_wrapper", settings, url))
     except httpx.HTTPError as exc:
         logger.warning(
             "TTS /reload after restore failed",
@@ -252,8 +253,10 @@ async def upload_slot(
     voice: Annotated[UploadFile, File(description="voice clip for this slot (WAV/MP3/M4A/FLAC/OGG)")],
     label: Annotated[str | None, Form()] = None,
 ) -> dict[str, Any]:
-    """Install or replace the clip in slot ``slot``. No /reload -- slots are
-    selected per job via /select-voice."""
+    """Install or replace the clip in slot ``slot``.
+
+    Each job selects its voice through /select-voice. No /reload is needed.
+    """
 
     candidate = await _read_upload_capped(voice)
     candidate, sample_rate, duration_secs = await asyncio.to_thread(
@@ -326,7 +329,8 @@ async def audition_slot(
     settings = runtime_settings.overlay(settings)
     base = settings.TTS_URL.rstrip("/")
     async with _serialized_reference_access(settings.DATA_DIR), httpx.AsyncClient(
-        timeout=settings.TTS_HTTP_TIMEOUT_SECONDS
+        timeout=settings.TTS_HTTP_TIMEOUT_SECONDS,
+        headers=sidecar_auth.headers("tts_wrapper", settings, base),
     ) as client:
         try:
             await client.post(f"{base}/select-voice", json={"slot": slot})

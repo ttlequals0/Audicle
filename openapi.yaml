@@ -162,6 +162,24 @@ paths:
       - {}
       - AdminSession: []
         CsrfToken: []
+  /api/v1/app/update:
+    get:
+      tags:
+      - app
+      summary: Update notice for the Mac launcher
+      description: The channel's newer release and its DMG, for the launcher. Never
+        forces a refresh.
+      operationId: get_app_update_api_v1_app_update_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AppUpdate'
+      security:
+      - {}
+      - AdminSession: []
   /api/v1/submit:
     post:
       tags:
@@ -791,15 +809,12 @@ paths:
       tags:
       - source-fallbacks
       summary: Test the bypass config against one URL
-      description: 'Run the stored bypass config against ``url`` once and report what
-        came back, so
+      description: 'Fetch ``url`` once with the saved rules and cookies.
 
-        the operator can confirm a rule (and its cookie jar) actually fetches the
-        article.
 
-        Uses the real stored cookies but never echoes them -- only a char count, the
+        The response includes the matching strategy, character count, and a short
 
-        strategy that matched, and a short text sample of the extracted article.'
+        sample of the article. It omits the cookies.'
       operationId: test_source_fallback_api_v1_source_fallbacks_test_post
       requestBody:
         content:
@@ -1390,7 +1405,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/CulvertOut'
+                $ref: '#/components/schemas/CulvertPutOut'
         '400':
           description: Invalid request
           content:
@@ -1570,6 +1585,101 @@ paths:
       - {}
       - AdminSession: []
         CsrfToken: []
+  /api/v1/setup/state:
+    get:
+      tags:
+      - setup
+      summary: First-run setup progress
+      operationId: get_state_api_v1_setup_state_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SetupState'
+      security:
+      - {}
+      - AdminSession: []
+  /api/v1/setup/feed-access:
+    put:
+      tags:
+      - setup
+      summary: Store the feed access choice
+      operationId: put_feed_access_api_v1_setup_feed_access_put
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FeedAccessRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SetupState'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+      security:
+      - {}
+      - AdminSession: []
+        CsrfToken: []
+  /api/v1/setup/complete:
+    post:
+      tags:
+      - setup
+      summary: Mark setup finished
+      operationId: post_complete_api_v1_setup_complete_post
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SetupState'
+      security:
+      - {}
+      - AdminSession: []
+        CsrfToken: []
+  /api/v1/setup/encryption-key:
+    get:
+      tags:
+      - setup
+      summary: The generated encryption key
+      operationId: get_encryption_key_api_v1_setup_encryption_key_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EncryptionKey'
+      security:
+      - {}
+      - AdminSession: []
+  /api/v1/setup/encryption-key/acknowledge:
+    post:
+      tags:
+      - setup
+      summary: Record that the key was saved
+      operationId: post_acknowledge_key_api_v1_setup_encryption_key_acknowledge_post
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KeyAcknowledged'
+      security:
+      - {}
+      - AdminSession: []
+        CsrfToken: []
   /api/v1/episodes:
     get:
       tags:
@@ -1710,13 +1820,11 @@ paths:
       description: 'Rebuild chapters for a finished episode from its stored transcript.
 
 
-        Cues are one per TTS chunk, so the transcript already carries the timeline
+        Each cue marks one TTS chunk. Audicle uses those timestamps to rebuild
 
-        the chapter stage used; no TTS or re-encode is needed. Existing chapters
+        chapters without generating or encoding audio again. The episode keeps
 
-        survive a failed run, and the episode GUID is left alone because the audio
-
-        does not change.'
+        its GUID. If the rebuild fails, the existing chapters stay in place.'
       operationId: regenerate_chapters_api_v1_episodes__episode_id__chapters_post
       parameters:
       - name: episode_id
@@ -1901,10 +2009,10 @@ paths:
       tags:
       - jobs
       summary: Remove a finished run from Recents
-      description: 'Removes the job row only; the episode a done run produced stays
-        in the
+      description: 'Delete the job record and keep its published episode in the feed.
 
-        feed. A queued or processing job is rejected -- cancel it first.'
+
+        Cancel a staging, queued, or processing job before deleting it.'
       operationId: delete_job_api_v1_jobs__job_id__delete
       parameters:
       - name: job_id
@@ -1950,10 +2058,10 @@ paths:
       tags:
       - reference
       summary: Upload Slot
-      description: 'Install or replace the clip in slot ``slot``. No /reload -- slots
-        are
+      description: 'Install or replace the clip in slot ``slot``.
 
-        selected per job via /select-voice.'
+
+        Each job selects its voice through /select-voice. No /reload is needed.'
       operationId: upload_slot_api_v1_reference_slots__slot__post
       parameters:
       - name: slot
@@ -2339,6 +2447,122 @@ paths:
       security:
       - {}
       - AdminSession: []
+  /api/v1/system/status:
+    get:
+      tags:
+      - system
+      summary: System status
+      operationId: system_status_api_v1_system_status_get
+      parameters:
+      - name: probe
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 1
+          minimum: 0
+          description: 1 forces a fresh TTS probe (at most one per 5 s).
+          default: 0
+          title: Probe
+        description: 1 forces a fresh TTS probe (at most one per 5 s).
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SystemStatus'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+      security:
+      - {}
+      - AdminSession: []
+  /api/v1/system/updates:
+    get:
+      tags:
+      - system
+      summary: Latest stable and edge releases
+      description: 'Release info from GitHub, cached 6 h. ``refresh=true`` forces
+        a live fetch.
+
+
+        ``enabled`` is the update-check setting. While it is off and ``refresh`` is
+        not
+
+        set, the answer comes from the cache with no outbound request.'
+      operationId: get_updates_api_v1_system_updates_get
+      parameters:
+      - name: refresh
+        in: query
+        required: false
+        schema:
+          type: boolean
+          default: false
+          title: Refresh
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UpdateStatus'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+      security:
+      - {}
+      - AdminSession: []
+  /api/v1/settings/update-check:
+    get:
+      tags:
+      - system
+      summary: Get Update Check Settings
+      operationId: get_update_check_settings_api_v1_settings_update_check_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UpdateCheckSettings'
+      security:
+      - {}
+      - AdminSession: []
+    put:
+      tags:
+      - system
+      summary: Put Update Check Settings
+      operationId: put_update_check_settings_api_v1_settings_update_check_put
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateCheckSettingsIn'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UpdateCheckSettings'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+      security:
+      - {}
+      - AdminSession: []
+        CsrfToken: []
   /rss/{slug}.xml:
     head:
       tags:
@@ -2880,6 +3104,33 @@ paths:
       - AdminSession: []
 components:
   schemas:
+    AppUpdate:
+      properties:
+        update_available:
+          type: boolean
+          title: Update Available
+        version:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Version
+        release_url:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Release Url
+        mac_download_url:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Mac Download Url
+      type: object
+      required:
+      - update_available
+      - version
+      - release_url
+      - mac_download_url
+      title: AppUpdate
     AuthActionResponse:
       properties:
         authenticated:
@@ -3250,11 +3501,6 @@ components:
         feed_auth_enabled:
           type: boolean
           title: Feed Auth Enabled
-        remote_base:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Remote Base
       type: object
       required:
       - enabled
@@ -3265,7 +3511,6 @@ components:
       - identity_exists
       - crypto_ready
       - feed_auth_enabled
-      - remote_base
       title: CulvertOut
     CulvertPut:
       properties:
@@ -3287,6 +3532,81 @@ components:
       additionalProperties: false
       type: object
       title: CulvertPut
+    CulvertPutOut:
+      properties:
+        enabled:
+          type: boolean
+          title: Enabled
+        server_url:
+          type: string
+          title: Server Url
+        default_server_url:
+          type: string
+          title: Default Server Url
+        status:
+          additionalProperties: true
+          type: object
+          title: Status
+        rotation:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Rotation
+        identity_exists:
+          type: boolean
+          title: Identity Exists
+        crypto_ready:
+          type: boolean
+          title: Crypto Ready
+        feed_auth_enabled:
+          type: boolean
+          title: Feed Auth Enabled
+        feed_auth_turned_on:
+          type: boolean
+          title: Feed Auth Turned On
+      type: object
+      required:
+      - enabled
+      - server_url
+      - default_server_url
+      - status
+      - rotation
+      - identity_exists
+      - crypto_ready
+      - feed_auth_enabled
+      - feed_auth_turned_on
+      title: CulvertPutOut
+    CulvertStatus:
+      properties:
+        enabled:
+          type: boolean
+          title: Enabled
+        status:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Status
+      type: object
+      required:
+      - enabled
+      - status
+      title: CulvertStatus
+    CurrentVersion:
+      properties:
+        version:
+          type: string
+          title: Version
+        release_date:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Release Date
+      type: object
+      required:
+      - version
+      title: CurrentVersion
     DeleteEpisodeResponse:
       properties:
         id:
@@ -3302,6 +3622,15 @@ components:
       - id
       - files_removed
       title: DeleteEpisodeResponse
+    EncryptionKey:
+      properties:
+        key:
+          type: string
+          title: Key
+      type: object
+      required:
+      - key
+      title: EncryptionKey
     EncryptionStatus:
       properties:
         crypto_ready:
@@ -3320,12 +3649,16 @@ components:
         unreadable_secrets:
           type: integer
           title: Unreadable Secrets
+        key_acknowledged:
+          type: boolean
+          title: Key Acknowledged
       type: object
       required:
       - crypto_ready
       - key_source
       - plaintext_secrets
       - unreadable_secrets
+      - key_acknowledged
       title: EncryptionStatus
     EpisodeListItem:
       properties:
@@ -3452,6 +3785,20 @@ components:
       - chapters_url
       - text_url
       title: EpisodeListItem
+    FeedAccessRequest:
+      properties:
+        choice:
+          type: string
+          enum:
+          - culvert
+          - own_address
+          - local_only
+          title: Choice
+      additionalProperties: false
+      type: object
+      required:
+      - choice
+      title: FeedAccessRequest
     FeedAuthStatus:
       properties:
         enabled:
@@ -3591,9 +3938,8 @@ components:
         artwork_image_url:
           type: string
           title: Artwork Image Url
-          description: The image in use, for the admin preview. It carries the feed's
-            key when the feed requires one and no admin password is set; with a password
-            it is keyless (a logged-in session loads it without a key).
+          description: The admin preview URL includes the feed key only when the feed
+            requires a key and no admin password is set.
         explicit:
           type: boolean
           title: Explicit
@@ -3615,7 +3961,8 @@ components:
         feed_url:
           type: string
           title: Feed Url
-          description: Subscribe URL; carries the key when auth is on.
+          description: The subscription URL includes the key when feed authentication
+            is enabled.
         remote_feed_url:
           anyOf:
           - type: string
@@ -3884,6 +4231,97 @@ components:
       - chapter
       - reprocess
       title: JobListItem
+    KeyAcknowledged:
+      properties:
+        key_acknowledged:
+          type: boolean
+          title: Key Acknowledged
+      type: object
+      required:
+      - key_acknowledged
+      title: KeyAcknowledged
+    LastCall:
+      properties:
+        at:
+          type: string
+          title: At
+        outcome:
+          type: string
+          enum:
+          - success
+          - failure
+          title: Outcome
+        provider:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Provider
+        model:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Model
+        error_class:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Error Class
+      type: object
+      required:
+      - at
+      - outcome
+      - provider
+      - model
+      - error_class
+      title: LastCall
+    LastJob:
+      properties:
+        at:
+          type: string
+          title: At
+        outcome:
+          type: string
+          enum:
+          - success
+          - failure
+          title: Outcome
+        error_class:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Error Class
+      type: object
+      required:
+      - at
+      - outcome
+      - error_class
+      title: LastJob
+    LlmStatus:
+      properties:
+        configured:
+          type: boolean
+          title: Configured
+        provider:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Provider
+        model:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Model
+        last_call:
+          anyOf:
+          - $ref: '#/components/schemas/LastCall'
+          - type: 'null'
+      type: object
+      required:
+      - configured
+      - provider
+      - model
+      - last_call
+      title: LlmStatus
     LoginRequest:
       properties:
         password:
@@ -4168,6 +4606,31 @@ components:
       required:
       - chapters
       title: QueueChaptersRequest
+    ReleaseInfo:
+      properties:
+        version:
+          type: string
+          title: Version
+        release_date:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Release Date
+        url:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Url
+        notes:
+          type: string
+          title: Notes
+      type: object
+      required:
+      - version
+      - release_date
+      - url
+      - notes
+      title: ReleaseInfo
     RuleOut:
       properties:
         id:
@@ -4234,6 +4697,71 @@ components:
       - feed_url
       - encryption
       title: SettingsResponse
+    SetupState:
+      properties:
+        complete:
+          type: boolean
+          title: Complete
+        password_set:
+          type: boolean
+          title: Password Set
+        token_required:
+          type: boolean
+          title: Token Required
+        steps:
+          $ref: '#/components/schemas/SetupSteps'
+        is_mac_app:
+          type: boolean
+          title: Is Mac App
+        crypto_ready:
+          type: boolean
+          title: Crypto Ready
+        key_source:
+          type: string
+          enum:
+          - env
+          - generated
+          - none
+          title: Key Source
+        key_acknowledged:
+          type: boolean
+          title: Key Acknowledged
+      type: object
+      required:
+      - complete
+      - password_set
+      - token_required
+      - steps
+      - is_mac_app
+      - crypto_ready
+      - key_source
+      - key_acknowledged
+      title: SetupState
+    SetupSteps:
+      properties:
+        password:
+          type: boolean
+          title: Password
+        ai_provider:
+          type: boolean
+          title: Ai Provider
+        voice:
+          type: boolean
+          title: Voice
+        feed:
+          type: boolean
+          title: Feed
+        feed_access:
+          type: boolean
+          title: Feed Access
+      type: object
+      required:
+      - password
+      - ai_provider
+      - voice
+      - feed
+      - feed_access
+      title: SetupSteps
     SlotInfo:
       properties:
         slot:
@@ -4358,6 +4886,28 @@ components:
       - episode_id
       - status
       title: SubmitResponse
+    SystemStatus:
+      properties:
+        version:
+          type: string
+          title: Version
+        uptime_seconds:
+          type: integer
+          title: Uptime Seconds
+        llm:
+          $ref: '#/components/schemas/LlmStatus'
+        tts:
+          $ref: '#/components/schemas/TtsStatus'
+        culvert:
+          $ref: '#/components/schemas/CulvertStatus'
+      type: object
+      required:
+      - version
+      - uptime_seconds
+      - llm
+      - tts
+      - culvert
+      title: SystemStatus
     TtsModel:
       properties:
         name:
@@ -4390,6 +4940,140 @@ components:
       - active
       - models
       title: TtsModelsResponse
+    TtsStatus:
+      properties:
+        backend:
+          type: string
+          enum:
+          - wrapper
+          - api
+          title: Backend
+        configured:
+          type: boolean
+          title: Configured
+        available:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Available
+        degraded:
+          type: boolean
+          title: Degraded
+        probed:
+          type: boolean
+          title: Probed
+        detail:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Detail
+        model_loaded:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Model Loaded
+        reference_loaded:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Reference Loaded
+        device:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Device
+        checked_at:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Checked At
+        last_job:
+          anyOf:
+          - $ref: '#/components/schemas/LastJob'
+          - type: 'null'
+      type: object
+      required:
+      - backend
+      - configured
+      - available
+      - degraded
+      - probed
+      - detail
+      - model_loaded
+      - reference_loaded
+      - device
+      - checked_at
+      - last_job
+      title: TtsStatus
+    UpdateCheckSettings:
+      properties:
+        enabled:
+          type: boolean
+          title: Enabled
+        channel:
+          type: string
+          enum:
+          - stable
+          - edge
+          title: Channel
+      type: object
+      required:
+      - enabled
+      - channel
+      title: UpdateCheckSettings
+    UpdateCheckSettingsIn:
+      properties:
+        enabled:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Enabled
+        channel:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Channel
+      additionalProperties: false
+      type: object
+      title: UpdateCheckSettingsIn
+    UpdateStatus:
+      properties:
+        current:
+          $ref: '#/components/schemas/CurrentVersion'
+        stable:
+          anyOf:
+          - $ref: '#/components/schemas/ReleaseInfo'
+          - type: 'null'
+        edge:
+          anyOf:
+          - $ref: '#/components/schemas/ReleaseInfo'
+          - type: 'null'
+        channel:
+          type: string
+          enum:
+          - stable
+          - edge
+          title: Channel
+        update_available:
+          type: boolean
+          title: Update Available
+        enabled:
+          type: boolean
+          title: Enabled
+        mac_download_url:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Mac Download Url
+      type: object
+      required:
+      - current
+      - stable
+      - edge
+      - channel
+      - update_available
+      - enabled
+      title: UpdateStatus
     ValidationError:
       properties:
         loc:
@@ -4451,6 +5135,22 @@ components:
           - type: string
           - type: 'null'
           title: Csrf Token
+        is_mac_app:
+          type: boolean
+          title: Is Mac App
+          default: false
+        setup_complete:
+          type: boolean
+          title: Setup Complete
+          default: false
+        setup_needed:
+          type: boolean
+          title: Setup Needed
+          default: false
+        setup_token_required:
+          type: boolean
+          title: Setup Token Required
+          default: false
       additionalProperties: false
       type: object
       required:

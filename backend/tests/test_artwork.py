@@ -10,24 +10,7 @@ from app.config import get_settings
 from app.services import artwork, ssrf
 from PIL import Image
 
-
-def _patch_async_client(monkeypatch: pytest.MonkeyPatch, transport: httpx.MockTransport) -> None:
-    original = httpx.AsyncClient
-
-    def factory(*args, **kwargs):
-        kwargs.setdefault("transport", transport)
-        return original(*args, **kwargs)
-
-    monkeypatch.setattr(httpx, "AsyncClient", factory)
-
-    # SSRF guard would NXDOMAIN on example.test; tests exercise the rest
-    # of the pipeline via MockTransport, so stub the resolver to return
-    # TEST-NET-3 (RFC 5737). The initial GET and the redirect hook both go
-    # through ssrf.resolve_public_host now.
-    async def _stub_resolve(_host: str) -> str:
-        return "203.0.113.1"
-
-    monkeypatch.setattr(ssrf, "resolve_public_host", _stub_resolve)
+from tests.conftest import _patch_async_client
 
 
 def _png_bytes(

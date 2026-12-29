@@ -11,6 +11,31 @@ Operational reference for a running Audicle. Domains below are placeholders; sub
 
 Model loading time depends on the host and cached weights. `/health/ingestion` reports the wrapper unavailable until its own `/health` succeeds, and job requests wait up to `TTS_REACHABILITY_GRACE_SECONDS` (default 60 s) for startup.
 
+## System status
+
+The System status section at the top of Settings displays the version, the uptime, and a **System health** panel with a **Healthy**, **Warning**, **Critical**, or **Checking** summary. Select the panel to open its rows. `GET /api/v1/system/status` returns the same data to an admin session.
+
+The endpoint reads what the worker recorded and never calls the LLM. The worker records the outcome of its latest LLM call (provider, model, and error class name only) and of its latest TTS job in the `service_events` table. The worker records a TTS outcome from the synthesis calls only: a job that synthesizes no chunk (all chunks cached) records nothing, and an error outside synthesis is not recorded as a TTS failure. The speech probe is cached for 120 seconds, and the cache is discarded when the speech backend, its address, its API key, or its access settings change. **Check now** on the **Speech (TTS)** row, or `?probe=1`, forces a fresh probe, at most once per 5 seconds. The **Test provider** button in Settings is not recorded.
+
+In the response, `tts.available` is `true`, `false`, or `null`; it is `null` until a probe for the current speech settings has completed, and a probe that raises counts as failed. `tts.degraded` is `true` when the engine answers but reports no reference voice.
+
+| Row | Tone | Meaning | What to do |
+| --- | --- | --- | --- |
+| LLM provider | Neutral | No provider is configured, or no call has been recorded yet | Configure a provider under Settings > Services > LLM. The row updates after the next job |
+| LLM provider | Healthy | The last call succeeded | Nothing |
+| LLM provider | Warning | The last call failed. The row names the error class | Verify the API key, model, and base URL, and read the app log. The next successful call clears it |
+| Speech (TTS) | Neutral | The engine is configured, but no probe has completed for the current speech settings. The detail reads "checking" | Wait a few seconds. The page checks again |
+| Speech (TTS) | Healthy | The last probe succeeded and the last TTS job did not fail | Nothing |
+| Speech (TTS) | Warning | The engine responds, but the last TTS job failed. The row names the error class | Read the job error and the wrapper log |
+| Speech (TTS) | Warning | The engine responds but reports no reference voice. The detail reads "no reference voice" | Add a reference voice to the speech engine, then select **Check now** |
+| Speech (TTS) | Critical | The engine is not configured, not reachable, has no model or reference voice loaded, or returned an error. A line under the row gives the reason | Fix the cause, then select **Check now**. See [What the common failures mean](#what-the-common-failures-mean) |
+| Culvert | Neutral | Connecting, or No status yet | Wait a minute |
+| Culvert | Healthy | Connected | Nothing |
+| Culvert | Warning | Reconnecting, Offline, Limited, or Relay version not supported | See [Culvert troubleshooting](culvert.md#troubleshooting) |
+| Culvert | Critical | Address lost, Secret rejected, or In use by another instance | See [Culvert troubleshooting](culvert.md#troubleshooting) |
+
+The Culvert row is hidden when Culvert is disabled. The summary is **Critical** when the speech engine is unavailable. It is **Warning** when the last LLM call failed, the last TTS job failed, or Culvert has a Warning or Critical state other than Reconnecting. Otherwise, it is **Checking** if the speech probe has not completed, and **Healthy** if it has. Neutral rows other than the speech row do not affect the summary.
+
 ## Logs
 
 Structured JSON to stdout (`LOG_FORMAT=json`, the default; `text` for readable local output). `docker compose logs app` / `tts-wrapper` / `render`. `LOG_LEVEL` and `LOG_FORMAT` are runtime settings for the app and worker, so logging can change without a restart.
@@ -51,7 +76,7 @@ Version tags are immutable and stay on Docker Hub, so a rollback needs no rebuil
 ## Disk
 
 - **Before any build**: run `df -h /` and `docker system df`. Do not prune unrelated images or caches unless the output shows that space is needed.
-- `docker builder prune -af` reclaims the build cache. `docker image prune` reclaims nothing when every local image still carries a named tag; remove superseded version tags with `docker rmi` instead. Keep the deployed version and one rollback candidate.
+- `docker builder prune -af` reclaims the build cache. `docker image prune` reclaims nothing when every local image still has a named tag. Remove superseded version tags with `docker rmi` instead. Keep the deployed version and one rollback candidate.
 - The `./data` volume holds the SQLite DB, media, and the model caches (`hf_cache/`, `tts_home/`, about 2 GB). Retention (`RETENTION_DAYS`) bounds media growth.
 
 ## Data safety

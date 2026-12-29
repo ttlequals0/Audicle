@@ -9,10 +9,13 @@ from __future__ import annotations
 
 import io
 import zipfile
+from datetime import datetime
 from pathlib import Path
 
+import httpx
 import pytest
 from app.config import get_settings
+from fastapi.testclient import TestClient
 from pypdf import PdfReader, PdfWriter
 
 _REQUIRED = {
@@ -105,6 +108,8 @@ def _default_voice_slot(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None
     d = tmp_path / "_voice_slots"
     d.mkdir()
     (d / "slot1.wav").write_bytes(b"RIFFFAKEWAVE")
+    # Tests of the real resolver restore it from here.
+    monkeypatch.setattr(voices, "real_voices_dir", voices.voices_dir, raising=False)
     monkeypatch.setattr(voices, "voices_dir", lambda: d)
 
 
@@ -141,6 +146,52 @@ def env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
         yield data_dir
     finally:
         get_settings.cache_clear()
+
+
+def _patch_async_client(monkeypatch: pytest.MonkeyPatch, transport: httpx.MockTransport) -> None:
+    original = httpx.AsyncClient
+
+    def factory(*args, **kwargs):
+        kwargs.setdefault("transport", transport)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(httpx, "AsyncClient", factory)
+
+
+def _capture_transport(*, response: httpx.Response):
+    captured: dict[str, httpx.Request] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["request"] = request
+        return response
+
+    return httpx.MockTransport(handler), captured
+
+
+def _freeze_now(monkeypatch: pytest.MonkeyPatch, fake_now: datetime) -> None:
+    from app import worker
+
+    class _Frozen(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return fake_now
+
+    monkeypatch.setattr(worker, "datetime", _Frozen)
+
+
+@pytest.fixture
+def locked(env: Path) -> TestClient:
+    from app.core import database
+    from app.main import create_app
+    from app.services import auth
+
+    database.run_migrations(env)
+    conn = database.connect(database.db_path(env))
+    try:
+        auth.set_password(conn, "s3cret-pass")
+    finally:
+        conn.close()
+    return TestClient(create_app())
 
 
 _ARCHIVE_TODAY_CAPTURE = (

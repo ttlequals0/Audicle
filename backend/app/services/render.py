@@ -21,7 +21,7 @@ import httpx
 
 from app.config import Settings
 from app.core import database
-from app.services import sidecar_settings
+from app.services import sidecar_auth, sidecar_settings
 from app.services.extraction_types import ExtractionResult
 from app.services.html_markdown import html_to_markdown
 
@@ -68,7 +68,9 @@ async def fetch(
         payload["cookies"] = cookies  # the operator's session; never logged
     try:
         async with httpx.AsyncClient(timeout=timeout) as client:
-            response = await client.post(endpoint, json=payload)
+            response = await client.post(
+                endpoint, json=payload, headers=sidecar_auth.headers("render", settings, endpoint)
+            )
             response.raise_for_status()
     except (httpx.HTTPError, httpx.InvalidURL) as exc:
         logger.warning(

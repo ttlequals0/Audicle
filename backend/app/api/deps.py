@@ -86,15 +86,9 @@ def limiter_key(request: Request, settings: Settings) -> str:
     return ip
 
 
-def require_admin(
-    request: Request,
-    conn: Annotated[sqlite3.Connection, Depends(get_conn)],
-) -> None:
-    """Allow the request only in convenience mode (no password set) or when the
-    session cookie + CSRF header are both valid."""
+def check_session_and_csrf(request: Request, conn: sqlite3.Connection) -> None:
+    """401 without a current session, and 403 on a write without a valid CSRF token."""
 
-    if not auth.is_password_set(conn):
-        return
     if not auth.session_is_current(conn, request.session.get(SESSION_KEY_USER)):
         raise HTTPException(status_code=401, detail="login required")
     # Safe methods don't need the CSRF header (it's a write-side defense).
@@ -105,6 +99,17 @@ def require_admin(
         request.cookies.get(csrf.CSRF_COOKIE_NAME),
     ):
         raise HTTPException(status_code=403, detail="csrf token mismatch")
+
+
+def require_admin(
+    request: Request,
+    conn: Annotated[sqlite3.Connection, Depends(get_conn)],
+) -> None:
+    """Allow the request only in convenience mode (no password set) or when the
+    session cookie + CSRF header are both valid."""
+
+    if auth.is_password_set(conn):
+        check_session_and_csrf(request, conn)
 
 
 def get_effective_settings(
@@ -237,8 +242,7 @@ def media_cache_control(request: Request, public_max_age: int) -> str:
 
 
 def require_voice_loaded(
-    conn: Annotated[sqlite3.Connection, Depends(get_conn)],
-    settings: Annotated[Settings, Depends(get_settings)],
+    settings: Annotated[Settings, Depends(get_effective_settings)],
 ) -> None:
     """Reject a new job when no reference voice is loaded. Slots-only model: a job
     has nothing to narrate with until at least one slot is filled, so submit/upload
@@ -249,14 +253,7 @@ def require_voice_loaded(
     name (``TTS_API_VOICE``), so this gate would block every submission on a
     deployment that has no local slots and does not need any."""
 
-    # Read the single key off the request's existing connection rather than
-    # building a whole overlay: get_effective_settings opens its own connection,
-    # and submit is asserted to open exactly one per request.
-    backend = runtime_settings.get_all(conn).get("TTS_BACKEND", settings.TTS_BACKEND)
-    if backend == "openai-api":
-        return
-
-    if not voices.filled_slots():
+    if not voices.job_ready(settings):
         raise HTTPException(
             status_code=400,
             detail="no reference voice is loaded; add at least one voice slot in Settings first",

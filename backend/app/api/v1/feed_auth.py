@@ -21,7 +21,8 @@ from app.api.deps import get_conn
 from app.api.v1.auth import _LOGIN_LIMITER
 from app.api.v1.feed_ref import feed_settings
 from app.config import Settings, get_settings
-from app.services import feed, feed_auth, feed_revision, feeds
+from app.core import database
+from app.services import feed, feed_revision, feeds
 
 router = APIRouter(tags=["feed-auth"])
 
@@ -64,23 +65,12 @@ def set_enabled(
     setting of its own, so those revalidate too.
     """
 
-    conn.execute("BEGIN IMMEDIATE")
-    try:
-        target = feeds.get(conn, feed_id)
-        if target is None:
-            raise feeds.UnknownFeedError(feed_id)
-        resolved = feeds.effective(target, feeds.get_default(conn))
-        if enabled and not resolved.auth_key:
-            feeds.set_auth_key(conn, target.id, feed_auth.generate_key())
-        target = feeds.update(conn, target.id, {"auth_enabled": enabled})
+    with database.write_transaction(conn):
+        target = feeds.update(conn, feed_id, {"auth_enabled": enabled})
         current = feed_settings(conn, settings, target)
         feed_revision.bump_with_inheritors(
             conn, target.id, current, inheritors=target.is_default
         )
-        conn.commit()
-    except Exception:
-        conn.rollback()
-        raise
     return _status(current)
 
 
@@ -91,23 +81,18 @@ def regenerate_key(
     key is invisible and surprising on re-enable. The old key stops working the
     moment the new one is stored, so every subscribed app must re-subscribe."""
 
-    target = feeds.get(conn, feed_id)
-    if target is None:
-        raise feeds.UnknownFeedError(feed_id)
-    enabled, _key = feeds.effective_auth(target, feeds.get_default(conn))
-    if not enabled:
-        raise HTTPException(
-            status_code=409, detail="enable authenticated feeds before rotating the key"
-        )
-    conn.execute("BEGIN IMMEDIATE")
-    try:
+    with database.write_transaction(conn):
+        target = feeds.get(conn, feed_id)
+        if target is None:
+            raise feeds.UnknownFeedError(feed_id)
+        enabled, _key = feeds.effective_auth(target, feeds.get_default(conn))
+        if not enabled:
+            raise HTTPException(
+                status_code=409, detail="Enable feed authentication before rotating the key."
+            )
         feeds.regenerate_key(conn, target.id)
         current = feed_settings(conn, settings, feeds.get(conn, target.id) or target)
         feed_revision.bump(conn, target.id, current)
-        conn.commit()
-    except Exception:
-        conn.rollback()
-        raise
     return _status(current)
 
 

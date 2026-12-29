@@ -63,6 +63,8 @@ def test_seed_defaults_wires_prompt_corrections_and_artwork(
     (app_dir / "defaults" / "pronunciation.json").write_text("{}\n", encoding="utf-8")
     (app_dir / "assets" / "default-artwork.jpg").write_bytes(b"\xff\xd8JPEG")
     monkeypatch.setattr(startup, "_APP_DIR", app_dir)
+    monkeypatch.setenv("PROMPTS_DIR", str(app_dir / "prompts"))
+    monkeypatch.setenv("CORRECTIONS_DIR", str(app_dir / "corrections"))
 
     from app.config import get_settings
 
@@ -71,3 +73,42 @@ def test_seed_defaults_wires_prompt_corrections_and_artwork(
     assert (app_dir / "prompts" / "script.txt").exists()
     assert (app_dir / "corrections" / "pronunciation.json").exists()
     assert (env / "media" / "default.jpg").read_bytes() == b"\xff\xd8JPEG"
+
+
+def test_writable_dirs_default_to_package_paths(env: Path) -> None:
+    from app.core import paths
+    from app.services import voices
+
+    app_dir = Path(startup.__file__).resolve().parent
+    assert paths.reference_dir() == app_dir / "reference"
+    assert voices.real_voices_dir() == app_dir / "reference" / "voices"
+    assert paths.prompts_dir() == app_dir / "prompts"
+    assert paths.corrections_dir() == app_dir / "corrections"
+    assert app_dir == startup._APP_DIR
+
+
+def test_writable_dirs_follow_settings_and_leave_package_untouched(
+    tmp_path: Path, env: Path, monkeypatch
+) -> None:
+    from app.config import get_settings
+    from app.core import database, paths
+    from app.services import voices
+
+    root = tmp_path / "user"
+    monkeypatch.setenv("REFERENCE_DIR", str(root / "reference"))
+    monkeypatch.setenv("PROMPTS_DIR", str(root / "prompts"))
+    monkeypatch.setenv("CORRECTIONS_DIR", str(root / "corrections"))
+    get_settings.cache_clear()
+
+    assert paths.reference_dir() == root / "reference"
+    assert voices.real_voices_dir() == root / "reference" / "voices"
+    assert database._legacy_corrections_path() == root / "corrections" / "pronunciation.json"
+
+    package_prompt = Path(startup.__file__).resolve().parent / "prompts" / "script.txt"
+    before = package_prompt.stat().st_mtime_ns
+    startup._seed_defaults(get_settings(), _LOG)
+
+    assert (root / "prompts" / "script.txt").is_file()
+    assert (root / "prompts" / "summary.txt").is_file()
+    assert (root / "corrections" / "pronunciation.json").is_file()
+    assert package_prompt.stat().st_mtime_ns == before

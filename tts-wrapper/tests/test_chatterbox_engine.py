@@ -469,3 +469,60 @@ def test_library_prints_during_load_are_logged_not_printed(capsys, caplog) -> No
         engine._prepare_reference(Path("ref.wav"))
     assert "PerthNet" not in capsys.readouterr().out
     assert any("PerthNet" in r.getMessage() for r in caplog.records)
+
+
+class _NeverRaised(Exception):
+    pass
+
+
+def _mps_torch():
+    calls: list[str] = []
+    torch = types.SimpleNamespace(
+        manual_seed=lambda _s: None,
+        cuda=types.SimpleNamespace(
+            OutOfMemoryError=_NeverRaised,
+            is_available=lambda: False,
+            manual_seed_all=lambda _s: None,
+        ),
+        backends=types.SimpleNamespace(mps=types.SimpleNamespace(is_available=lambda: True)),
+        mps=types.SimpleNamespace(empty_cache=lambda: calls.append("mps_empty_cache")),
+    )
+    return torch, calls
+
+
+async def test_synthesize_maps_mps_out_of_memory() -> None:
+    from engine import GPUOutOfMemoryError
+
+    engine = _loaded_engine()
+    engine._torch, calls = _mps_torch()
+
+    def boom(text, params):
+        raise RuntimeError("MPS backend out of memory (MPS allocated: 9.00 GB)")
+
+    engine._run_inference = boom
+    with pytest.raises(GPUOutOfMemoryError, match="MPS backend out of memory"):
+        await engine.synthesize("Hello world.", GenerationParams())
+    assert calls == ["mps_empty_cache"]
+
+
+async def test_synthesize_leaves_other_runtime_errors_alone() -> None:
+    from engine import GPUOutOfMemoryError
+
+    engine = _loaded_engine()
+    engine._torch, calls = _mps_torch()
+
+    def boom(text, params):
+        raise RuntimeError("something else broke")
+
+    engine._run_inference = boom
+    with pytest.raises(RuntimeError, match="something else broke") as info:
+        await engine.synthesize("Hello world.", GenerationParams())
+    assert not isinstance(info.value, GPUOutOfMemoryError)
+    assert calls == []
+
+
+def test_unload_empties_mps_cache() -> None:
+    engine = _loaded_engine()
+    engine._torch, calls = _mps_torch()
+    engine.unload()
+    assert calls == ["mps_empty_cache"]

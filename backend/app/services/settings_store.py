@@ -27,6 +27,9 @@ _PODCAST_GUID_NAMESPACE = uuid.UUID("ead4c236-bf58-58c6-a2c6-a6b28d128cb6")
 # absence = open convenience mode.
 APP_PASSWORD_KEY = "app_password"
 SESSION_SECRET_KEY_NAME = "session_secret"
+# One-time first-password token; deleted in the same transaction that stores a password.
+GENERATED_SETUP_TOKEN_KEY = "generated_setup_token"
+SETUP_STARTED_KEY = "setup_started"
 
 # Operator-editable config that used to live in bind-mounted files (now DB-backed
 # so a deploy ships behavior via the image default and /data holds only media).
@@ -51,16 +54,7 @@ def delete(conn: sqlite3.Connection, key: str) -> None:
 
 
 def set_(conn: sqlite3.Connection, key: str, value: str) -> None:
-    conn.execute(
-        """
-        INSERT INTO settings (key, value, updated_at)
-        VALUES (?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
-        ON CONFLICT(key) DO UPDATE SET
-            value = excluded.value,
-            updated_at = excluded.updated_at
-        """,
-        (key, value),
-    )
+    set_without_commit(conn, key, value)
     conn.commit()
 
 

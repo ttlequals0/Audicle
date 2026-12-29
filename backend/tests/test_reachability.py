@@ -7,15 +7,7 @@ import pytest
 from app.config import get_settings
 from app.services import reachability
 
-
-def _patch_async_client(monkeypatch: pytest.MonkeyPatch, transport: httpx.MockTransport) -> None:
-    original = httpx.AsyncClient
-
-    def factory(*args, **kwargs):
-        kwargs.setdefault("transport", transport)
-        return original(*args, **kwargs)
-
-    monkeypatch.setattr(httpx, "AsyncClient", factory)
+from tests.conftest import _patch_async_client
 
 
 def _transport(*responses) -> httpx.MockTransport:
@@ -80,7 +72,7 @@ async def test_check_firecrawl_ok_on_2xx(env: Path, monkeypatch: pytest.MonkeyPa
     _patch_async_client(monkeypatch, _transport(httpx.Response(200, text='{"ok":true}')))
     result = await reachability.check_firecrawl(get_settings())
     assert result.ok is True
-    assert "200" in result.detail
+    assert result.detail == "reachable (HTTP 200 from /v1/health)"
 
 
 async def test_check_firecrawl_sends_bearer_when_key_set(
@@ -204,7 +196,40 @@ async def test_check_tts_ok_when_model_loaded_even_on_503(
     )
     result = await reachability.check_tts(get_settings())
     assert result.ok is True
+    assert result.detail.startswith("reachable; not ready yet (HTTP 503)")
     assert "model_loaded=true" in result.detail
+
+
+async def test_check_tts_detail_says_reachable_on_200(
+    env: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _patch_async_client(
+        monkeypatch,
+        _transport(
+            httpx.Response(200, json={"model_loaded": True, "reference_loaded": True}),
+        ),
+    )
+    result = await reachability.check_tts(get_settings())
+    assert result.ok is True
+    assert result.detail.startswith("reachable (HTTP 200) after 1 probe(s)")
+
+
+async def test_run_all_logs_reachable_field(
+    env: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    _patch_async_client(
+        monkeypatch,
+        _transport(
+            httpx.Response(200, text="ok"),  # firecrawl
+            httpx.Response(200, json={"data": []}),  # llm
+            httpx.Response(503, json={"model_loaded": True, "reference_loaded": False}),  # tts
+        ),
+    )
+    with caplog.at_level("INFO", logger="app.services.reachability"):
+        await reachability.run_all(get_settings())
+    tts = [r for r in caplog.records if getattr(r, "check", "") == "tts"]
+    assert tts[0].reachable is True
+    assert tts[0].detail.startswith("reachable; not ready yet (HTTP 503)")
 
 
 async def test_run_all_is_advisory_and_never_raises_when_a_check_fails(

@@ -3,7 +3,7 @@
 
 services:
   app:
-    image: ttlequals0/audicle:${BUILD_VERSION:?set BUILD_VERSION}
+    image: ttlequals0/audicle:${BUILD_VERSION:-latest}
     # The image already runs as a non-root user (uid 1000). If you set `user:`
     # or bind-mount host dirs, make those dirs writable by uid 1000:
     #   chown -R 1000:1000 ./data ./backend/app/prompts ./backend/app/corrections ./backend/app/reference
@@ -12,8 +12,12 @@ services:
     # user: "1000:1000"
     ports:
       - "127.0.0.1:8000:8000"
-    env_file: .env
+    env_file:
+      - path: .env
+        required: false
     environment:
+      TTS_SERVICE_SECRET: ${TTS_SERVICE_SECRET:-}
+      RENDER_SERVICE_SECRET: ${RENDER_SERVICE_SECRET:-}
       RENDER_URL: ${RENDER_URL-http://render:8000}
       # Encrypts stored secrets. Recommended for any deployment that keeps API keys.
       AUDICLE_MASTER_PASSPHRASE: ${AUDICLE_MASTER_PASSPHRASE:-}
@@ -59,8 +63,9 @@ services:
     # "EXPAND TO CONTINUE READING" gate to recover full article bodies (e.g.
     # inc.com). Internal only -- never expose this; the app reaches it at
     # RENDER_URL=http://render:8000 by default. Disable it in Settings.
-    image: ttlequals0/audicle-render:${BUILD_VERSION:?set BUILD_VERSION}
+    image: ttlequals0/audicle-render:${BUILD_VERSION:-latest}
     environment:
+      - RENDER_SERVICE_SECRET=${RENDER_SERVICE_SECRET:-}
       - RENDER_PROXY_URL=http://${RENDER_PROXY_IP:-172.30.0.3}:3128
       - RENDER_PROXY_IP=${RENDER_PROXY_IP:-172.30.0.3}
     # Headful Firefox needs a large /dev/shm or it crashes mid-render; the Docker
@@ -95,10 +100,11 @@ services:
     # GPU-pinned, one uvicorn worker. For CPU-only hosts (including Apple
     # Silicon) add docker-compose.cpu.yml: it swaps in the -cpu image, sets
     # TTS_DEVICE=cpu and drops the GPU reservation (5-10x slower).
-    image: ttlequals0/audicle-tts:${BUILD_VERSION:?set BUILD_VERSION}
+    image: ttlequals0/audicle-tts:${BUILD_VERSION:-latest}
     networks:
       - app-network
     environment:
+      - TTS_SERVICE_SECRET=${TTS_SERVICE_SECRET:-}
       - TTS_DEVICE=${TTS_DEVICE:-cuda}
       - TTS_LANGUAGE=${TTS_LANGUAGE:-en}
       # Generation knobs (temperature, repetition penalty, top_p, top_k, seed,
@@ -108,6 +114,8 @@ services:
       - TTS_SAMPLE_RATE=${TTS_SAMPLE_RATE:-24000}
       # Legacy environment defaults; saved wrapper settings override these.
       # Configure transcription and model selection from Settings.
+      - WHISPER_DEVICE=${WHISPER_DEVICE:-}
+      - WHISPER_COMPUTE_TYPE=${WHISPER_COMPUTE_TYPE:-}
       - WHISPER_ENABLED=${WHISPER_ENABLED:-false}
       - WHISPER_MODEL=${WHISPER_MODEL:-base}
       # Memory ladder (0.55.0). This process serves hundreds of chunks from one
@@ -159,7 +167,7 @@ services:
         max-file: "3"
 
   render-egress:
-    image: ttlequals0/audicle-render-egress:${BUILD_VERSION:?set BUILD_VERSION}
+    image: ttlequals0/audicle-render-egress:${BUILD_VERSION:-latest}
     build: ./render/egress-proxy
     environment:
       - RENDER_CLIENT_IP=${RENDER_CLIENT_IP:-172.30.0.2}

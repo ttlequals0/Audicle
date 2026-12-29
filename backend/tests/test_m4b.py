@@ -137,7 +137,8 @@ def test_build_orders_chapters_and_marks_times(env: Path) -> None:
     assert abs(float(chapters[-1]["end_time"]) - sum(real)) < 0.05
 
 
-def _many_chapter_book(env: Path, n: int = 12) -> tuple[list[dict], list[float], dict]:
+def test_chapter_markers_track_cumulative_input_durations(env: Path) -> None:
+    n = 12
     book_id = _make_book(env, chapters=n)
     rates = (24000, 22050, 44100)
     paths = [
@@ -147,22 +148,15 @@ def _many_chapter_book(env: Path, n: int = 12) -> tuple[list[dict], list[float],
     assert _build(env, book_id)["state"] == "ready"
     out = m4b.m4b_path(get_settings(), book_id)
     real = [float(_probe(p, "-show_format")["format"]["duration"]) for p in paths]
-    return _probe(out, "-show_chapters")["chapters"], real, _probe(out, "-show_format")["format"]
-
-
-def test_chapter_markers_track_cumulative_input_durations(env: Path) -> None:
-    chapters, real, fmt = _many_chapter_book(env)
-    assert len(chapters) == 12
+    info = _probe(out, "-show_chapters", "-show_format")
+    chapters, fmt = info["chapters"], info["format"]
+    assert len(chapters) == n
     start = 0.0
     for ch, dur in zip(chapters, real, strict=True):
         assert abs(float(ch["start_time"]) - start) < 0.05
         start += dur
     assert abs(float(chapters[-1]["end_time"]) - sum(real)) < 0.05
     assert abs(float(chapters[-1]["end_time"]) - float(fmt["duration"])) < 0.05
-
-
-def test_chapter_markers_are_increasing_and_contiguous(env: Path) -> None:
-    chapters, _real, _fmt = _many_chapter_book(env)
     starts = [int(c["start"]) for c in chapters]
     assert starts == sorted(set(starts))
     for cur, nxt in itertools.pairwise(chapters):
@@ -242,6 +236,7 @@ def test_post_twice_does_not_queue_twice(env: Path) -> None:
         claimed = m4b.claim_next(conn)
         conn.close()
         second = client.post(f"/api/v1/books/{book_id}/m4b")
+        assert client.delete(f"/api/v1/books/{book_id}").status_code == 409
         status = client.get(f"/api/v1/books/{book_id}/m4b")
     assert first.status_code == 202 and first.json()["state"] == "queued"
     assert claimed == book_id
@@ -289,6 +284,7 @@ def test_download_needs_admin_range_and_ignores_feed_key(env: Path) -> None:
         full = client.get(url)
         part = client.get(url, headers={"Range": "bytes=0-9"})
     assert full.status_code == 200
+    assert full.headers["cache-control"] == "private, no-store"
     assert full.headers["content-disposition"].startswith("attachment")
     assert "Test%20Book.m4b" in full.headers["content-disposition"]
     assert full.content[4:8] == b"ftyp"
@@ -319,7 +315,7 @@ def test_migration_035_leaves_books_untouched(env: Path) -> None:
         "VALUES('b1','upload://h/b.epub','b.epub','epub','Kept',1)"
     )
     conn.close()
-    assert database.run_migrations(env) == ["035_book_m4b"]
+    assert database.run_migrations(env) == ["035_book_m4b", "036_service_events"]
     conn = _db(env)
     assert conn.execute("SELECT title FROM books WHERE id = 'b1'").fetchone()[0] == "Kept"
     assert conn.execute("SELECT COUNT(*) FROM book_m4b").fetchone()[0] == 0

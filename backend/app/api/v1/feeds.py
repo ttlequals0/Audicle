@@ -3,7 +3,7 @@
 A feed stores NULL for an inheritable field it does not override and the default
 feed's value shows through; a field sent as JSON ``null`` in PATCH returns to
 inherit. Admin session + CSRF come from the router-level ``require_admin`` gate.
-The feed key never appears here except through the per-feed auth routes.
+Subscription URLs include the feed key when the feed requires one.
 """
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ from __future__ import annotations
 import asyncio
 import sqlite3
 from collections.abc import Callable
-from typing import Annotated, Any, Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
 from pydantic import BaseModel, ConfigDict, Field
@@ -29,6 +29,7 @@ from app.api.v1.feed_auth import (
 from app.api.v1.feed_ref import FeedRef, feed_settings, require_feed, to_ref
 from app.api.v1.uploads import read_upload_capped
 from app.config import Settings, get_settings
+from app.core import database
 from app.culvert.state import culvert_state_from, settings_db
 from app.culvert.urls import RemoteAddress, remote_feed_url
 from app.services import artwork, auth, episodes, feed, feed_revision, feeds, runtime_settings
@@ -56,9 +57,8 @@ class FeedOut(BaseModel):
     )
     artwork_image_url: str = Field(
         description=(
-            "The image in use, for the admin preview. It carries the feed's key when the feed "
-            "requires one and no admin password is set; with a password it is keyless "
-            "(a logged-in session loads it without a key)."
+            "The admin preview URL includes the feed key only when the feed requires a key "
+            "and no admin password is set."
         )
     )
     explicit: bool
@@ -66,7 +66,7 @@ class FeedOut(BaseModel):
     retention_days: int
     inherited: list[str] = Field(description="Fields currently following the default feed.")
     episode_count: int
-    feed_url: str = Field(description="Subscribe URL; carries the key when auth is on.")
+    feed_url: str = Field(description="The subscription URL includes the key when feed authentication is enabled.")
     remote_feed_url: str | None = Field(
         default=None,
         description="Address through Culvert; set only while Culvert is on with an address.",
@@ -141,7 +141,7 @@ def _feed_out(
     media_key: str | None,
 ) -> FeedOut:
     """``base`` is the settings overlay and ``default`` the default feed, both read once per request.
-    ``media_key`` goes into the artwork link only (see ``feeds.ui_keys_by_id``)."""
+    ``media_key`` goes into the artwork link only (see ``feeds.ui_media_by_id``)."""
 
     resolved = feeds.effective(row, default)
     current = feeds.as_settings(base, row, default)
@@ -160,11 +160,7 @@ def _feed_out(
         artwork_url=str(resolved.artwork_url),
         artwork_uploaded=bool(row.artwork_version),
         artwork_source=image.source,  # type: ignore[arg-type]
-        artwork_image_url=(
-            feeds.artwork_path(row.id, image, media_key)
-            if image.owner is not None
-            else image.url or feed.default_cover_url("", row.id, media_key)
-        ),
+        artwork_image_url=feeds.ui_cover_url(row.id, image, media_key, base.DEFAULT_ARTWORK_URL),
         explicit=bool(resolved.explicit),
         auth_enabled=bool(resolved.auth_enabled),
         retention_days=int(resolved.retention_days or 0),
@@ -231,7 +227,8 @@ async def create_feed(
 ) -> FeedOut:
     fields = body.model_dump(exclude={"title"}, exclude_none=True)
     try:
-        created = feeds.create(conn, settings, title=body.title, **fields)
+        with database.write_transaction(conn):
+            created = feeds.create(conn, settings, title=body.title, **fields)
     except (feeds.SlugConflictError, feeds.InvalidFeedValueError) as exc:
         raise _guard_feed_errors(exc) from exc
     return _one_feed_out(conn, settings, created, 0)
@@ -254,30 +251,24 @@ async def patch_feed(
     conn: Annotated[sqlite3.Connection, Depends(get_conn)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> FeedOut:
-    row = require_feed(conn, feed_id)
-    changes: dict[str, Any] = {name: getattr(body, name) for name in body.model_fields_set}
+    changes = body.model_dump(exclude_unset=True)
     if "title" in changes and changes["title"] is None:
         raise HTTPException(status_code=400, detail="title cannot be reset; send a new title")
-    conn.execute("BEGIN IMMEDIATE")
     try:
-        updated = feeds.update(conn, row.id, changes)
-        if updated.slug != row.slug:
-            # The feed URL changed, so subscribers see a new feed: rotate the channel guid.
-            feeds.rotate_guids(conn, updated, settings.BASE_URL)
-        if changes:
-            feed_revision.bump_with_inheritors(
-                conn,
-                updated.id,
-                feed_settings(conn, settings, updated),
-                inheritors=updated.is_default,
-            )
-        conn.commit()
+        with database.write_transaction(conn):
+            row = require_feed(conn, feed_id)
+            updated = feeds.update(conn, row.id, changes)
+            if updated.slug != row.slug:
+                feeds.rotate_guids(conn, updated, settings.BASE_URL)
+            if changes:
+                feed_revision.bump_with_inheritors(
+                    conn,
+                    updated.id,
+                    feed_settings(conn, settings, updated),
+                    inheritors=updated.is_default,
+                )
     except (feeds.SlugConflictError, feeds.InvalidFeedValueError) as exc:
-        conn.rollback()
         raise _guard_feed_errors(exc) from exc
-    except Exception:
-        conn.rollback()
-        raise
     return _one_feed_out(
         conn, settings, updated, episodes.published_count_for_feed(conn, updated.id)
     )
@@ -360,7 +351,7 @@ async def delete_feed_artwork(
 
 
 @router.delete("/feeds/{feed_id}", status_code=204, summary="Delete a feed and its episodes")
-async def delete_feed(
+def delete_feed(
     feed_id: str,
     conn: Annotated[sqlite3.Connection, Depends(get_conn)],
     settings: Annotated[Settings, Depends(get_settings)],
@@ -372,9 +363,7 @@ async def delete_feed(
     row = require_feed(conn, feed_id)
     try:
         feeds.delete(conn, settings, row.id)
-    except feeds.DefaultFeedError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-    except feeds.FeedBusyError as exc:
+    except (feeds.DefaultFeedError, feeds.FeedBusyError) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 

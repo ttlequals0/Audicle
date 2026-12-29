@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 import io
 from pathlib import Path
 
@@ -158,7 +157,7 @@ def test_list_books_statement_count_does_not_grow_with_books(env: Path) -> None:
         conn = _db(env)
         conn.set_trace_callback(seen.append)
         try:
-            asyncio.run(books_api.list_books(conn))
+            books_api.list_books(conn)
         finally:
             conn.close()
         return len(seen)

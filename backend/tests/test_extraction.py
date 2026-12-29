@@ -14,6 +14,8 @@ from app.services import extraction, flaresolverr, render
 from app.services.extraction_types import ExtractionResult
 from app.services.source_fallbacks import SourceFallback
 
+from tests.conftest import _patch_async_client
+
 
 @pytest.fixture(autouse=True)
 def _firecrawl_engine(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -129,18 +131,6 @@ def _ok_response_with_jsonld(markdown: str, article_body: str) -> httpx.Response
         ).encode(),
         headers={"content-type": "application/json"},
     )
-
-
-def _patch_async_client(monkeypatch: pytest.MonkeyPatch, transport: httpx.MockTransport) -> None:
-    """Swap httpx.AsyncClient for a constructor that pins the test transport."""
-
-    original = httpx.AsyncClient
-
-    def factory(*args, **kwargs):
-        kwargs.setdefault("transport", transport)
-        return original(*args, **kwargs)
-
-    monkeypatch.setattr(httpx, "AsyncClient", factory)
 
 
 def _stub_transport(*responses) -> httpx.MockTransport:

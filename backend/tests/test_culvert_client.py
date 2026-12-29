@@ -154,6 +154,7 @@ def test_plain_ws_has_no_tls_context():
 
 
 HANDSHAKES = [
+    (307, {'Location': '/v1/connect'}, State.RECONNECTING, 'connect_InvalidHandshake', False),
     (400, {}, State.RECONNECTING, 'bad_request', False),
     (401, {'X-Culvert': 'secret_rejected'}, State.SECRET_REJECTED, 'secret_rejected', True),
     (401, {}, State.RECONNECTING, 'http_401', False),
@@ -170,9 +171,10 @@ def test_each_handshake_status_maps_to_a_state(status, headers, state, error, te
     with FakeRelay([(status, headers)]) as relay, running_client(relay.url, waiter=waiter) as client:
         wait_state(client, state)
         assert client.status.snapshot().last_error == error
+        assert len(relay.attempts) == 1
         if terminal:
             wait_for(lambda: client.terminal, what='the client to stop')
-            assert not waiter.delays and len(relay.attempts) == 1
+            assert not waiter.delays
         else:
             wait_for(lambda: waiter.delays, what='a scheduled retry')
 
@@ -282,9 +284,10 @@ def test_each_close_code_maps_to_a_state_and_policy(code, state, error, terminal
         conn.close(code)
         wait_state(client, state)
         assert client.status.snapshot().last_error == error
+        assert len(relay.attempts) == 1
         if terminal:
             wait_for(lambda: client.terminal, what='the client to stop')
-            assert not waiter.delays and len(relay.attempts) == 1
+            assert not waiter.delays
         else:
             wait_for(lambda: waiter.delays, what='a scheduled retry')
             assert waiter.delays == [3600 if code == 4002 else 0.75]
@@ -630,8 +633,15 @@ class _SpyWs:
     """Wraps the real client connection and records which thread sends."""
 
     def __init__(self, ws, senders):
-        self._ws = ws
+        self._context = ws
         self._senders = senders
+
+    def __enter__(self):
+        self._ws = self._context.__enter__()
+        return self
+
+    def __exit__(self, *exc):
+        return self._context.__exit__(*exc)
 
     def send(self, data, **kwargs):
         self._senders.add(threading.get_ident())

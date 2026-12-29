@@ -1,15 +1,19 @@
-import { Fragment, ReactNode, useEffect, useState } from "react";
+import { Fragment, ReactNode, SyntheticEvent, useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, ArtworkSource, Feed, FeedAuthStatus, FeedPatch, postForm } from "../lib/api";
+import { Link } from "react-router-dom";
+import { api, Feed, FeedAuthStatus, FeedPatch } from "../lib/api";
+import { useAuth } from "../lib/auth";
 import { useCulvert } from "../lib/culvert";
 import { feedAuthKey, useFeeds, useInvalidateFeedData } from "../lib/feeds";
+import { settingsSectionLink } from "../lib/settingsSections";
 import { useCopy } from "../lib/useCopy";
 import { useUnsavedChanges } from "../lib/useUnsavedChanges";
-import ArtworkPreview from "./ArtworkPreview";
+import FeedArtwork from "./FeedArtwork";
 import CopyRow from "./CopyRow";
 import FeedUrlActions from "./FeedUrlActions";
 import StatusMessage, { Msg, useStatusMessage } from "./StatusMessage";
 import Toggle from "./Toggle";
+import { useConfirm } from "./useConfirm";
 
 type TextKey = "description" | "author" | "email" | "language" | "category" | "artwork_url";
 type FieldKey = TextKey | "explicit" | "retention_days";
@@ -71,6 +75,9 @@ export default function FeedsWidget() {
   const [openId, setOpenId] = useState<string | null>(null);
   const feeds = feedsQ.data ?? [];
   const defaultFeed = feeds.find((f) => f.is_default);
+  const { status } = useAuth();
+  const culvertOn = useCulvert().data?.enabled === true;
+  const keyOpen = status?.password_set === false && (culvertOn || feeds.some((f) => f.auth_enabled));
 
   return (
     <div className="space-y-3">
@@ -78,6 +85,18 @@ export default function FeedsWidget() {
         Each feed is its own podcast with its own address and access key. A feed uses the default
         feed's value for any field you leave unset.
       </p>
+      {keyOpen && (
+        <p
+          className="rounded border border-warning/50 bg-warning/10 text-warning text-sm px-3 py-2"
+          role="alert"
+        >
+          Feed keys are on, but this install has no admin password. Anyone who can open this page
+          can read the keys.{" "}
+          <Link to={settingsSectionLink("System", "Admin access")} className="underline">
+            Set a password
+          </Link>
+        </p>
+      )}
       {feedsQ.isLoading && <p className="text-mute text-sm" role="status">Loading feeds...</p>}
       {feedsQ.isError && (
         <div className="text-danger text-sm" role="alert">
@@ -301,16 +320,20 @@ function FeedEditor({
     },
     onError: status.fail("Recreate failed"),
   });
-  const recreate = () => {
-    if (
-      confirm(
-        `Recreate "${feed.title}"? Its podcast ID and every episode ID change, so all subscribers download everything again.`
-      )
-    ) {
-      status.clear();
-      recreateM.mutate();
-    }
-  };
+  const { ask, dialog } = useConfirm();
+  const recreate = (e: SyntheticEvent) =>
+    ask(
+      {
+        title: `Recreate "${feed.title}"? Its podcast ID and every episode ID change, so all subscribers download everything again.`,
+        confirmLabel: "Recreate",
+        busyLabel: "Recreating...",
+        onConfirm: () => {
+          status.clear();
+          return recreateM.mutateAsync();
+        },
+      },
+      e
+    );
 
   // Props every field row shares; `inline` and `after` are the per-field extras.
   const rowProps = (key: FieldKey, label: string, resetLabel?: string) => ({
@@ -361,7 +384,7 @@ function FeedEditor({
             >
               <input
                 id={row.id}
-                className="field"
+                className={key === "language" ? "field field-num" : "field"}
                 value={st.value}
                 placeholder={st.inherit ? fallback(key) : undefined}
                 onChange={(e) => setField(key, { value: e.target.value, inherit: false })}
@@ -383,7 +406,7 @@ function FeedEditor({
       >
         <input
           id={`fe-${feed.id}-retention`}
-          className="field w-36"
+          className="field field-num"
           type="number"
           min={0}
           value={retention.value}
@@ -424,86 +447,7 @@ function FeedEditor({
       </div>
 
       <DeleteFeed feed={feed} onDeleted={onDeleted} />
-    </div>
-  );
-}
-
-const ARTWORK_SOURCE_LABEL: Record<ArtworkSource, string> = {
-  upload: "Uploaded image",
-  url: "Artwork URL",
-  default_feed_upload: "Default feed's uploaded image",
-  default_feed_url: "Default feed's artwork URL",
-  builtin: "Built-in cover",
-};
-
-// Preview of the image the feed uses, plus upload and remove for the feed's own file.
-function FeedArtwork({ feed }: { feed: Feed }) {
-  const invalidate = useInvalidateFeedData();
-  const status = useStatusMessage();
-  const uploadM = useMutation({
-    mutationFn: (file: File) => {
-      const fd = new FormData();
-      fd.append("file", file);
-      return postForm<Feed>(`/api/v1/feeds/${feed.id}/artwork`, fd);
-    },
-    onSuccess: () => {
-      status.succeed("Image uploaded");
-      invalidate();
-    },
-    onError: status.fail("Upload failed"),
-  });
-  const removeM = useMutation({
-    mutationFn: () => api<Feed>(`/api/v1/feeds/${feed.id}/artwork`, { method: "DELETE" }),
-    onSuccess: () => {
-      status.succeed("Image removed");
-      invalidate();
-    },
-    onError: status.fail("Could not remove the image"),
-  });
-  const busy = uploadM.isPending || removeM.isPending;
-  return (
-    <div className="space-y-2">
-      <h4 className="text-sm font-bold">Artwork</h4>
-      <ArtworkPreview
-        src={feed.artwork_image_url}
-        label={`In use: ${ARTWORK_SOURCE_LABEL[feed.artwork_source]}`}
-      />
-      <div className="flex flex-wrap items-center gap-3">
-        <label className="btn-ghost cursor-pointer" aria-disabled={busy}>
-          {uploadM.isPending ? "Uploading..." : "Upload image"}
-          <input
-            type="file"
-            accept="image/jpeg,image/png"
-            className="sr-only"
-            disabled={busy}
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              if (file) {
-                status.clear();
-                uploadM.mutate(file);
-              }
-              e.target.value = "";
-            }}
-          />
-        </label>
-        {feed.artwork_uploaded && (
-          <button
-            type="button"
-            className="btn-ghost btn-danger"
-            disabled={busy}
-            onClick={() => {
-              status.clear();
-              removeM.mutate();
-            }}
-          >
-            {removeM.isPending ? "Removing..." : "Remove uploaded image"}
-          </button>
-        )}
-        <StatusMessage msg={status.msg} />
-      </div>
-      <p className="text-xs text-mute">
-        JPEG or PNG, at least 600 px on each side. It is cropped to a square.
-      </p>
+      {dialog}
     </div>
   );
 }
@@ -552,11 +496,20 @@ function FeedAccess({ feed }: { feed: Feed }) {
     },
     onError: status.fail("Could not rotate the key"),
   });
-  const regenerate = () => {
-    if (!confirm("Rotate the feed key? Every subscribed app must subscribe again with the new URL.")) return;
-    status.clear();
-    regenM.mutate();
-  };
+  const { ask, dialog } = useConfirm();
+  const regenerate = (e: SyntheticEvent) =>
+    ask(
+      {
+        title: "Rotate the feed key? Every subscribed app must subscribe again with the new URL.",
+        confirmLabel: "Rotate key",
+        busyLabel: "Rotating...",
+        onConfirm: () => {
+          status.clear();
+          return regenM.mutateAsync();
+        },
+      },
+      e
+    );
   const data = authQ.data;
   // The route's answer wins until the feed list refetches.
   const enabled = culvertOn || (data?.enabled ?? feed.auth_enabled);
@@ -615,6 +568,7 @@ function FeedAccess({ feed }: { feed: Feed }) {
           {regenM.isPending ? "Rotating..." : "Regenerate key"}
         </button>
       )}
+      {dialog}
     </div>
   );
 }

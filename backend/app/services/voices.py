@@ -17,6 +17,8 @@ import random
 import sqlite3
 from pathlib import Path
 
+from app.config import Settings
+from app.core import paths
 from app.services import settings_store
 
 NUM_SLOTS = 5
@@ -24,9 +26,9 @@ _LABELS_KEY = "reference_slot_labels"
 
 
 def voices_dir() -> Path:
-    """``backend/app/reference/voices`` -- next to the legacy ``voice.wav``."""
+    """``<reference dir>/voices`` -- next to the legacy ``voice.wav``."""
 
-    return Path(__file__).resolve().parent.parent / "reference" / "voices"
+    return paths.reference_dir() / "voices"
 
 
 def slot_path(slot: int) -> Path:
@@ -35,6 +37,31 @@ def slot_path(slot: int) -> Path:
 
 def filled_slots() -> list[int]:
     return [n for n in range(1, NUM_SLOTS + 1) if slot_path(n).is_file()]
+
+
+def _remote_backend(settings: Settings) -> bool:
+    """A remote OpenAI-compatible TTS server manages its own voices."""
+
+    return settings.TTS_BACKEND == "openai-api"
+
+
+def job_ready(settings: Settings) -> bool:
+    """Use to gate job submission: any filled slot or a remote backend."""
+
+    return _remote_backend(settings) or bool(filled_slots())
+
+
+def setup_step_done(conn: sqlite3.Connection, settings: Settings) -> bool:
+    """Use for the setup wizard's voice step: a remote backend, or a filled slot that has a name."""
+
+    return _remote_backend(settings) or has_named_slot(conn)
+
+
+def has_named_slot(conn: sqlite3.Connection) -> bool:
+    """True when a filled slot has a non-blank label."""
+
+    labels = get_labels(conn)
+    return any(str(labels.get(str(n), "")).strip() for n in filled_slots())
 
 
 def default_slot() -> int | None:

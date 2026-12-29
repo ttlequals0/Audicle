@@ -68,13 +68,12 @@ https://github.com/user-attachments/assets/b7dbbcd5-902d-4fed-a2df-32c972f4589f
 
 ## Quickstart
 
-You need Docker with Compose. The app boots unconfigured: set the LLM provider, feed metadata, and admin password, and upload a reference voice, from the Settings UI after it starts.
+You need Docker with Compose. The app boots unconfigured. The first visit opens a setup page for the admin password, LLM provider, reference voice, feed details and feed access.
 
 ```bash
 git clone https://github.com/ttlequals0/Audicle && cd Audicle
-cp .env.example .env
-# Set BUILD_VERSION in .env to the release tag you want to run.
 docker compose up -d
+# Optional: copy .env.example to .env and pin BUILD_VERSION to a release tag.
 ```
 
 The web UI is at `http://localhost:8000/`, and it installs as a PWA on a phone home screen. The Feed page shows the exact RSS URL to paste into a podcatcher.
@@ -140,7 +139,7 @@ CodeQL runs on every PR through GitHub's default-setup code scanning (there is n
 
 The application code is MIT. A few things downstream of it have their own terms:
 
-- **Chatterbox** is the TTS engine. The `chatterbox-tts` library and its model weights are MIT, so there's no non-commercial restriction on the model itself. Every output carries Resemble's inaudible PerTh watermark for provenance, with no flag to turn it off.
+- **Chatterbox** is the TTS engine. The `chatterbox-tts` library and its model weights are MIT, so there's no non-commercial restriction on the model itself. Every output includes Resemble's inaudible PerTh watermark for provenance, with no flag to turn it off.
 - **Runtimes**: the backend needs Python `>=3.13` and ships on `python:3.14-slim`. The wrapper and render images also use Python 3.14. The GPU wrapper image uses the CUDA 12.6 torch wheels and needs a host driver that exposes CUDA 12.6 or newer.
 
 The Audicle name and logo are reserved; see `branding/README.md`.

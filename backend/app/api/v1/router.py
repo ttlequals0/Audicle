@@ -29,10 +29,13 @@ from app.api.v1 import prompt as prompt_routes
 from app.api.v1 import purge as purge_routes
 from app.api.v1 import reference as reference_routes
 from app.api.v1 import settings as settings_routes
+from app.api.v1 import setup as setup_routes
 from app.api.v1 import source_fallbacks as source_fallbacks_routes
 from app.api.v1 import status as status_routes
 from app.api.v1 import submit as submit_routes
+from app.api.v1 import system as system_routes
 from app.api.v1 import tts_models as tts_models_routes
+from app.api.v1 import updates as updates_routes
 from app.api.v1 import uploads as uploads_routes
 from app.api.v1 import webhooks as webhooks_routes
 
@@ -57,6 +60,7 @@ admin.include_router(feed_auth_routes.router)
 admin.include_router(feeds_routes.router)
 admin.include_router(culvert_routes.router)
 admin.include_router(settings_routes.router)
+admin.include_router(setup_routes.router)
 admin.include_router(episodes_routes.router)
 admin.include_router(jobs_routes.router)
 admin.include_router(reference_routes.router)
@@ -64,4 +68,8 @@ admin.include_router(llm_routes.router)
 admin.include_router(webhooks_routes.router)
 admin.include_router(chime_routes.router)
 admin.include_router(tts_models_routes.router)
+admin.include_router(system_routes.router)
+admin.include_router(updates_routes.router)
+# The Mac launcher has no session; the route checks its own secret.
+router.include_router(updates_routes.launcher_router)
 router.include_router(admin)

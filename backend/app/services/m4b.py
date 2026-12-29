@@ -1,7 +1,7 @@
 """M4B audiobook export: one file per book, built on demand from the published chapter mp3s.
 
 State lives in the ``book_m4b`` table (one row per book). The worker claims ``queued``
-rows and runs ``build`` in a thread. Staleness is computed on read, never stored.
+rows and runs ``build`` as a background task. Staleness is computed on read, never stored.
 A failed rebuild keeps the last good file and its metadata.
 """
 
@@ -26,7 +26,7 @@ from app.config import Settings
 from app.core import database
 from app.core.paths import book_dir, default_artwork_path, feed_artwork_path
 from app.services import artwork, books, feeds
-from app.services.audio import FfmpegError, probe_duration, run_ffmpeg
+from app.services.audio import AudioError, FfmpegError, probe_duration, run_ffmpeg
 
 logger = logging.getLogger("app.services.m4b")
 
@@ -111,7 +111,7 @@ def _probe(src: _Source) -> tuple[float, str | None]:
         return 0.0, "audio file missing"
     try:
         return _duration(src.audio_path, st.st_mtime_ns, st.st_size), None
-    except Exception:
+    except AudioError:
         return 0.0, "audio file unreadable"
 
 
@@ -335,7 +335,7 @@ async def _build(
     cursor_ms = 0
     total_secs = 0.0
     for src in _sources(conn, book_id):
-        secs, reason = _probe(src)
+        secs, reason = await asyncio.to_thread(_probe, src)
         if reason:
             skipped.append({"index": src.idx, "title": src.title, "reason": reason})
             continue
@@ -350,7 +350,7 @@ async def _build(
                 "audio_generation_token": src.token,
             }
         )
-        files.append(Path(src.audio_path))
+        files.append(Path(src.audio_path).resolve())
         cursor_ms = end_ms
         total_secs += secs
     if not included:

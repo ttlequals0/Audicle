@@ -7,10 +7,12 @@ import { useHealthLive } from "./lib/useHealthLive";
 import PullToRefresh from "./components/PullToRefresh";
 import OpenModeBanner from "./components/OpenModeBanner";
 import UpdateBanner from "./components/UpdateBanner";
+import ReleaseBanner from "./components/ReleaseBanner";
 import Home from "./routes/Home";
 import Feed from "./routes/Feed";
 import SettingsRoute from "./routes/Settings";
 import Login from "./routes/Login";
+import Setup from "./routes/Setup";
 
 // Audicle mark: a custom "A" with a five-bar audio waveform for the crossbar.
 // Geometry from branding/mark-mono.svg (currentColor so it inherits text-accent).
@@ -61,6 +63,7 @@ function Shell() {
   const previousPath = useRef(location.pathname);
   const healthQ = useHealthLive();
   const qc = useQueryClient();
+  const locked = !!status?.password_set && !status.authenticated;
   // App-wide pull-to-refresh: a no-arg invalidate refetches every active
   // query, so a pull on Home/Feed/Settings refreshes whatever that page shows.
   const refreshAll = useCallback(() => qc.invalidateQueries(), [qc]);
@@ -93,12 +96,16 @@ function Shell() {
   }
   // Full lockdown: with a password set and no session, the password box is the
   // only thing rendered -- no header, nav, or page content.
-  if (status?.password_set && !status.authenticated) {
+  if (locked) {
     return (
       <main className="min-h-screen safe-x">
         <Login />
       </main>
     );
+  }
+
+  if (status?.setup_needed && location.pathname !== "/setup") {
+    return <Navigate to="/setup" replace />;
   }
 
   return (
@@ -117,15 +124,15 @@ function Shell() {
       </a>
       <header className="safe-top sticky top-0 z-20 bg-ink/95 backdrop-blur-md border-b border-line">
         <div className={`${pageWidth} mx-auto safe-x`}>
-          <div className="flex items-center justify-between py-3.5">
-            <NavLink to="/" className="flex items-center gap-2.5 text-accent">
+          <div className="flex items-center justify-between py-1.5">
+            <NavLink to="/" className="flex items-center gap-2.5 text-accent min-h-11">
               <Mark className="shrink-0" />
               <span className="wordmark text-lg text-fg">audicle</span>
             </NavLink>
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-1">
               {status?.password_set && status?.authenticated && (
                 <button
-                  className="text-xs text-mute hover:text-fg"
+                  className="text-xs text-mute hover:text-fg min-h-11 min-w-11 px-2"
                   disabled={logoutM.isPending}
                   onClick={() => logoutM.mutate()}
                 >
@@ -136,7 +143,7 @@ function Shell() {
                 href="https://github.com/ttlequals0/Audicle"
                 target="_blank"
                 rel="noreferrer"
-                className="text-xs text-mute hover:text-fg"
+                className="text-xs text-mute hover:text-fg min-h-11 min-w-11 inline-flex items-center justify-center px-2"
               >
                 {healthQ.data ? `v${healthQ.data.version}` : ""}
               </a>
@@ -159,7 +166,8 @@ function Shell() {
       </header>
 
       <UpdateBanner pageWidth={pageWidth} />
-      <OpenModeBanner pageWidth={pageWidth} />
+      {location.pathname !== "/setup" && <ReleaseBanner pageWidth={pageWidth} />}
+      {location.pathname !== "/setup" && <OpenModeBanner pageWidth={pageWidth} />}
 
       <main
         ref={mainRef}
@@ -171,6 +179,7 @@ function Shell() {
           <Route path="/" element={<Home />} />
           <Route path="/feed" element={<Feed />} />
           <Route path="/settings" element={<SettingsRoute />} />
+          <Route path="/setup" element={<Setup />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>

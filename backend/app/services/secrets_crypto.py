@@ -15,8 +15,7 @@ import sqlite3
 import threading
 import time
 import uuid
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -219,18 +218,6 @@ def _put(conn: sqlite3.Connection, table: str, key: str, value: str, expected: s
         sql = f"UPDATE {table} SET value = ?, updated_at = {_NOW} WHERE key = ? AND value = ?"
         args = (value, key, expected)
     return bool(conn.execute(sql, args).rowcount)
-
-
-@contextmanager
-def transaction(conn: sqlite3.Connection) -> Iterator[None]:
-    """BEGIN IMMEDIATE, then COMMIT on success or ROLLBACK on any error."""
-    conn.execute("BEGIN IMMEDIATE")
-    try:
-        yield
-        conn.execute("COMMIT")
-    except BaseException:
-        conn.execute("ROLLBACK")
-        raise
 
 
 def _store_verified(
@@ -453,7 +440,7 @@ def migrate_plaintext_secrets(conn: sqlite3.Connection) -> dict:
         for table, key, value in rows:
             try:
                 envelope = encrypt(conn, value)
-                with transaction(conn):
+                with database.write_transaction(conn):
                     changed = _store_verified(
                         conn, table, key, envelope, value, lambda stored: decrypt(conn, stored), expected=value
                     )
@@ -496,7 +483,7 @@ def rotate(conn: sqlite3.Connection, old_passphrase: str, new_passphrase: str) -
     new_salt = secrets.token_bytes(_SALT_LEN)
     new_dek = _kdf(new_passphrase, new_salt)
 
-    with transaction(conn):
+    with database.write_transaction(conn):
         for (table, key), plain in plaintexts.items():
             _store_verified(conn, table, key, _seal(new_dek, plain), plain, lambda stored: _open(new_dek, stored))
         conn.execute(

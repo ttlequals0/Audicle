@@ -61,10 +61,10 @@ def test_chapter_controls_round_trip_and_reset(env):
     }
     with _client(env) as client:
         initial = client.get("/api/v1/settings").json()
-        assert initial["defaults"]["CHAPTERS_TARGET_SECONDS"] == 600
+        assert initial["defaults"]["CHAPTERS_TARGET_SECONDS"] == 120
         assert initial["defaults"]["CHAPTERS_WINDOW_SECONDS"] == 2700
         assert initial["defaults"]["CHAPTERS_MAX_BOUNDARIES"] == 40
-        assert initial["defaults"]["CHAPTERS_MIN_CHAPTER_SECONDS"] == 180
+        assert initial["defaults"]["CHAPTERS_MIN_CHAPTER_SECONDS"] == 60
         response = client.put("/api/v1/settings", json=updates)
         assert response.status_code == 200
         assert response.json()["values"] == updates

@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useRef, useState, DragEvent, FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, ApiError, Book, JobRow, JobStatus, postForm, SettingsPayload, VoiceSlot } from "../lib/api";
+import { api, ApiError, Book, JobRow, JobStatus, postForm } from "../lib/api";
 import { fileExt, formatBytes, formatDateTime, statusTag } from "../lib/format";
 import { usePersistentOpen } from "../components/CollapsibleSection";
 import ActionMenu from "../components/ActionMenu";
 import BooksSection from "../components/BooksSection";
 import SectionToggle from "../components/SectionToggle";
 import { pollIntervalMs } from "../lib/polling";
+import { useSettings } from "../lib/settings";
+import { useVoiceSlots } from "../lib/voices";
 import { feedConflict, matchRule, urlHost, useFeedRules, useFeeds } from "../lib/feeds";
 
 interface SubmitResponse {
@@ -66,22 +68,14 @@ export default function Home() {
 
   // Effective upload cap (MB) from the operator-tunable UPLOAD_MAX_MB setting, so
   // the client-side guard and the dropzone copy track what the server enforces.
-  const settingsQ = useQuery({
-    queryKey: ["settings"],
-    queryFn: () => api<SettingsPayload>("/api/v1/settings"),
-    staleTime: 60_000,
-  });
+  const settingsQ = useSettings();
   const jobsQ = useQuery({
     queryKey: ["jobs"],
     queryFn: () => api<JobRow[]>("/api/v1/jobs?per_page=50"),
     refetchInterval: pollIntervalMs(settingsQ.data),
   });
   // Filled reference-voice slots drive the optional per-submission voice picker.
-  const slotsQ = useQuery({
-    queryKey: ["voice-slots"],
-    queryFn: () => api<VoiceSlot[]>("/api/v1/reference/slots"),
-    staleTime: 60_000,
-  });
+  const slotsQ = useVoiceSlots();
   const filledSlots = (slotsQ.data ?? []).filter((s) => s.filled);
   // Slots-only: the backend rejects submit/upload with 400 when no voice is loaded.
   // Gate on isSuccess so the button isn't disabled while the slots query is in flight.
@@ -392,8 +386,10 @@ export default function Home() {
 
   return (
     <div>
-      <div className="pt-10 pb-2">
-        <div className="text-sm font-bold text-accent mb-3">Submit article</div>
+      <div className="pt-2 sm:pt-6 pb-2">
+        <div className="text-sm font-bold text-accent mb-3">
+          {mode === "url" ? "Submit article" : "Upload files"}
+        </div>
         <h1 className="text-4xl font-black tracking-tight mb-2 leading-tight">
           {mode === "url" ? "Drop a link." : "Drop your files."}
           <br />
@@ -531,10 +527,29 @@ export default function Home() {
               )}
             </label>
           )}
+          {mode === "file" && rejected.length > 0 && (
+            <ul className="text-xs text-danger space-y-1" role="alert" aria-label="Files not added">
+              {rejected.map((reason) => (
+                <li key={reason} className="break-words">
+                  {reason}
+                </li>
+              ))}
+            </ul>
+          )}
+          {mode === "file" && splitNotes.length > 0 && (
+            <ul className="text-xs text-mute space-y-1" aria-label="Split notes">
+              {splitNotes.map((note) => (
+                <li key={note} className="break-words">
+                  {note}
+                </li>
+              ))}
+            </ul>
+          )}
           {mode === "file" && files.some(canSplit) && (
-            <label className="flex items-center gap-2 text-sm text-dim cursor-pointer">
+            <label className="flex items-center gap-2.5 text-sm text-dim cursor-pointer min-h-11 py-2">
               <input
                 type="checkbox"
+                className="w-4 h-4 shrink-0 accent-accent"
                 checked={split}
                 onChange={(e) => setSplit(e.target.checked)}
                 disabled={uploadM.isPending}
@@ -567,7 +582,7 @@ export default function Home() {
               </SectionToggle>
               {feedOpen && (
                 <select
-                  className="field mt-2"
+                  className="field field-select-sm mt-2"
                   value={feed}
                   onChange={(e) => setPickedFeed(e.target.value)}
                   aria-label="Feed"
@@ -590,7 +605,7 @@ export default function Home() {
               {voiceOpen && (
                 <>
                 <select
-                  className="field mt-2"
+                  className="field field-select-sm mt-2"
                   value={voice}
                   onChange={(e) => setVoice(e.target.value)}
                   aria-label="Reference voice"
@@ -614,25 +629,6 @@ export default function Home() {
           )}
         </form>
         {error && <p className="text-danger text-sm mt-2 break-words" role="alert">{error}</p>}
-        {rejected.length > 0 && (
-          <ul className="text-xs text-danger mt-2 space-y-1" role="alert" aria-label="Files not added">
-            {rejected.map((reason) => (
-              <li key={reason} className="break-words">
-                {reason}
-              </li>
-            ))}
-          </ul>
-        )}
-
-        {splitNotes.length > 0 && (
-          <ul className="text-xs text-mute mt-2 space-y-1" aria-label="Split notes">
-            {splitNotes.map((note) => (
-              <li key={note} className="break-words">
-                {note}
-              </li>
-            ))}
-          </ul>
-        )}
 
         {jobsQ.isError && (
           <div className="text-danger text-sm mt-4" role="alert">
@@ -655,7 +651,7 @@ export default function Home() {
             {active.map((j, i) => (
               <li
                 key={j.id}
-                className={`card p-4 flex items-start gap-3${j.status === "processing" ? " queue-row-active" : ""}`}
+                className={`card p-4 flex flex-wrap sm:flex-nowrap items-start gap-3${j.status === "processing" ? " queue-row-active" : ""}`}
               >
                 <span className="queue-index">{String(i + 1).padStart(2, "0")}</span>
                 <div className="min-w-0 flex-1">
@@ -665,7 +661,7 @@ export default function Home() {
                     {progressSuffix(j)}
                   </p>
                 </div>
-                <div className="flex flex-col items-end gap-1 shrink-0">
+                <div className="flex items-center justify-between sm:justify-end gap-2 w-full sm:w-auto shrink-0">
                   <span className={`tag ${statusTag(j.status)}`}>{statusLabel(j.status)}</span>
                   <button
                     className="btn-ghost text-xs"
@@ -673,7 +669,7 @@ export default function Home() {
                     onClick={() => cancelM.mutate(j.id)}
                     aria-label={`Cancel ${jobSource(j)}`}
                   >
-                    &times; cancel
+                    Cancel
                   </button>
                 </div>
               </li>
@@ -691,26 +687,26 @@ export default function Home() {
               Articles ({history.length})
             </SectionToggle>
             {recentOpen && (
-              <div className="flex items-center gap-3">
+              <div className="flex items-center gap-1">
                 {failedHistoryCount > 0 && (
                   <button
-                    className={`text-xs ${clearArmed === "failed" ? "text-danger" : "text-mute hover:text-fg"}`}
+                    className={`text-xs min-w-11 px-2 ${clearArmed === "failed" ? "text-danger" : "text-mute hover:text-fg"}`}
                     onClick={() => armClear("failed")}
                     disabled={clearJobsM.isPending}
                     title="Removes failed and cancelled runs from this list. Episodes are not affected."
                   >
                     {clearArmed === "failed"
-                      ? "confirm clear failed"
-                      : `clear failed (${failedHistoryCount})`}
+                      ? "Confirm clear failed"
+                      : `Clear failed (${failedHistoryCount})`}
                   </button>
                 )}
                 <button
-                  className={`text-xs ${clearArmed === "all" ? "text-danger" : "text-mute hover:text-fg"}`}
+                  className={`text-xs min-w-11 px-2 ${clearArmed === "all" ? "text-danger" : "text-mute hover:text-fg"}`}
                   onClick={() => armClear("all")}
                   disabled={clearJobsM.isPending}
                   title="Removes every finished run from this list. Episodes are not affected."
                 >
-                  {clearArmed === "all" ? "confirm clear all" : "clear all"}
+                  {clearArmed === "all" ? "Confirm clear all" : "Clear all"}
                 </button>
               </div>
             )}
@@ -721,8 +717,8 @@ export default function Home() {
               {history.map((j) => {
                 const duration = formatDuration(j.started_at, j.updated_at);
                 return (
-                <li key={j.id} className="card p-4 flex items-start justify-between gap-3">
-                  <div className="min-w-0">
+                <li key={j.id} className="card p-4 flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+                  <div className="min-w-0 flex-1">
                     <p className="text-xs text-mute truncate">{jobSource(j)}</p>
                     <p className="text-sm mt-1 truncate text-dim">
                       {j.episode_id} &middot; {j.stage ?? "-"}
@@ -731,33 +727,35 @@ export default function Home() {
                     {/* Own line, wrapping (not truncated), so the failure reason and
                         its fix stay readable. */}
                     {j.error && <p className="text-sm mt-1 text-danger break-words">{j.error}</p>}
-                    <ActionMenu
-                      context={jobSource(j)}
-                      pending={requeueM.isPending || chaptersM.isPending}
-                      actions={[
-                        {
-                          label: "Reprocess article",
-                          hint: "re-runs the whole pipeline",
-                          run: () => requeueM.mutate(j.id),
-                        },
-                        ...(j.status === "done" && j.episode_id
-                          ? [
-                              {
-                                label: "Regenerate chapters",
-                                hint: "keeps the existing audio",
-                                run: () => chaptersM.mutate(j.episode_id),
-                              },
-                            ]
-                          : []),
-                        {
-                          label: "Remove from articles",
-                          hint: "the episode is not affected",
-                          run: () => removeJobM.mutate(j.id),
-                        },
-                      ]}
-                    />
+                    <div className="mt-2.5">
+                      <ActionMenu
+                        context={jobSource(j)}
+                        pending={requeueM.isPending || chaptersM.isPending}
+                        actions={[
+                          {
+                            label: "Reprocess article",
+                            hint: "re-runs the whole pipeline",
+                            run: () => requeueM.mutate(j.id),
+                          },
+                          ...(j.status === "done" && j.episode_id
+                            ? [
+                                {
+                                  label: "Regenerate chapters",
+                                  hint: "keeps the existing audio",
+                                  run: () => chaptersM.mutate(j.episode_id),
+                                },
+                              ]
+                            : []),
+                          {
+                            label: "Remove from articles",
+                            hint: "the episode is not affected",
+                            run: () => removeJobM.mutate(j.id),
+                          },
+                        ]}
+                      />
+                    </div>
                   </div>
-                  <div className="flex flex-col items-end gap-1 shrink-0">
+                  <div className="flex flex-wrap sm:flex-col items-center sm:items-end gap-x-2 gap-y-1 shrink-0">
                     <span className={`tag ${statusTag(j.status)}`}>{j.status}</span>
                     <time className="text-xs text-mute" dateTime={j.updated_at}>
                       {formatDateTime(j.updated_at)}

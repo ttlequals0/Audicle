@@ -171,6 +171,11 @@ export interface AuthStatus {
   password_set: boolean;
   authenticated: boolean;
   csrf_token: string | null;
+  setup_complete?: boolean;
+  // A fresh install the app sends to /setup, so the shell never fetches /setup/state.
+  setup_needed?: boolean;
+  setup_token_required?: boolean;
+  is_mac_app?: boolean;
 }
 
 export interface LlmModel {
@@ -315,6 +320,7 @@ export interface SecretEncryption {
   key_source: "env" | "generated" | "none";
   plaintext_secrets: number;
   unreadable_secrets: number;
+  key_acknowledged: boolean;
 }
 
 export interface SidecarSettingsState {
@@ -322,6 +328,8 @@ export interface SidecarSettingsState {
   values: Record<string, unknown>;
   defaults: Record<string, unknown>;
   pending: boolean;
+  // Why the service secret is not sent to this sidecar; null when it is.
+  secret_note: string | null;
 }
 
 export interface SidecarSettingsPayload {

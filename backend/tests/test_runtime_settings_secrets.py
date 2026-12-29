@@ -11,7 +11,7 @@ from app.config import get_settings
 from app.core import database
 from app.core.masking import MASK_SENTINEL
 from app.main import create_app
-from app.services import runtime_settings, secrets_crypto
+from app.services import runtime_settings, secrets_crypto, setup
 from fastapi.testclient import TestClient
 
 API = "/api/v1/settings"
@@ -79,7 +79,7 @@ def test_saving_a_secret_without_encryption_is_refused_with_409(env: Path, monke
         body = client.get(API).json()
     assert _raw(env, "OPENAI_API_KEY") is None and _raw(env, "LLM_MODEL") is None
     assert _raw(env, "ANTHROPIC_API_KEY") == "existing-plain"
-    assert body["encryption"] == {"crypto_ready": False, "key_source": "none", "plaintext_secrets": 1, "unreadable_secrets": 0}
+    assert body["encryption"] == {"crypto_ready": False, "key_source": "none", "plaintext_secrets": 1, "unreadable_secrets": 0, "key_acknowledged": False}
 
 
 def test_clearing_a_secret_works_without_encryption(env: Path, monkeypatch) -> None:
@@ -139,7 +139,7 @@ def test_startup_encrypts_a_plain_key_once_a_passphrase_is_set(env: Path, encryp
     with _client(env) as client:
         body = client.get(API).json()
     assert _raw(env, "OPENAI_API_KEY").startswith("enc:v1:")
-    assert body["encryption"] == {"crypto_ready": True, "key_source": "env", "plaintext_secrets": 0, "unreadable_secrets": 0}
+    assert body["encryption"] == {"crypto_ready": True, "key_source": "env", "plaintext_secrets": 0, "unreadable_secrets": 0, "key_acknowledged": False}
     assert len(list(env.glob("podcast.db.backup-pre-secret-migration-*"))) == 1
     with database.connection(env) as conn:
         assert runtime_settings.get_all(conn)["OPENAI_API_KEY"] == SECRET
@@ -148,8 +148,16 @@ def test_startup_encrypts_a_plain_key_once_a_passphrase_is_set(env: Path, encryp
 def test_a_fresh_install_reports_a_generated_key(env: Path) -> None:
     with _client(env) as client:
         body = client.get(API).json()
-    assert body["encryption"] == {"crypto_ready": True, "key_source": "generated", "plaintext_secrets": 0, "unreadable_secrets": 0}
+    assert body["encryption"] == {"crypto_ready": True, "key_source": "generated", "plaintext_secrets": 0, "unreadable_secrets": 0, "key_acknowledged": False}
     assert (env / ".encryption_key").exists()
+
+
+def test_the_settings_status_reports_the_key_acknowledgement(env: Path) -> None:
+    with _client(env) as client:
+        assert client.get(API).json()["encryption"]["key_acknowledged"] is False
+        with database.connection(env) as conn:
+            setup.acknowledge_key(conn)
+        assert client.get(API).json()["encryption"]["key_acknowledged"] is True
 
 
 def test_the_status_never_carries_key_material(env: Path, encrypted: str) -> None:
@@ -187,6 +195,7 @@ def test_the_settings_status_counts_secrets_the_key_cannot_open(env: Path, encry
         "key_source": "env",
         "plaintext_secrets": 0,
         "unreadable_secrets": 1,
+        "key_acknowledged": False,
     }
     assert _raw(env, "OPENAI_API_KEY") == before
 

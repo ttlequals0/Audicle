@@ -13,7 +13,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.culvert.urls import valid_setting_url
@@ -73,6 +73,7 @@ class Settings(BaseSettings):
         env_file=".env",
         env_file_encoding="utf-8",
         case_sensitive=False,
+        hide_input_in_errors=True,
         # ignore (not forbid): nothing should block startup -- a leftover or
         # legacy env var (or a deprecated auth key) is ignored rather than
         # fatal. Operational config is set at runtime via the Settings UI.
@@ -317,6 +318,27 @@ class Settings(BaseSettings):
     # strips it lets a client spoof its IP and evade the limit/lockout.
     TRUST_PROXY_HEADERS: bool = False
     TRUSTED_PROXY_HOPS: int = Field(default=1, ge=1, le=10)
+    # First-password guard (env-only, never in the runtime overlay). The token
+    # is the operator's own; empty means a generated one is used. REQUIRED asks
+    # for it from every caller. The launcher secret is the Mac app's per-launch
+    # proof that a request comes from the app itself.
+    AUDICLE_SETUP_TOKEN: SecretStr = SecretStr("")
+    AUDICLE_SETUP_TOKEN_REQUIRED: bool = False
+    AUDICLE_APP_LAUNCHER_SECRET: SecretStr = SecretStr("")
+    AUDICLE_MAC_APP: bool = False
+
+    # Shared secrets for the TTS wrapper and the render sidecar. Env-only and
+    # never returned by any API. Sent as X-Audicle-Service-Secret on every call.
+    # Empty sends nothing, which is how the Docker network setup runs.
+    TTS_SERVICE_SECRET: SecretStr = SecretStr("")
+    RENDER_SERVICE_SECRET: SecretStr = SecretStr("")
+
+    # Writable locations that default to folders inside the installed package.
+    # Env-only. Empty keeps the packaged location (the Docker layout); the Mac app
+    # points them at a user folder because a signed bundle is read-only.
+    REFERENCE_DIR: Path | None = None
+    PROMPTS_DIR: Path | None = None
+    CORRECTIONS_DIR: Path | None = None
 
     # Cleanup prompt + pronunciation corrections.
     MAX_PROMPT_LENGTH_BYTES: int = 10240
@@ -462,11 +484,11 @@ class Settings(BaseSettings):
     # Geometry uses seconds; runtime writes reject inconsistencies, generation clamps them.
     # Episodes under the duration floor get none (navigation noise).
     CHAPTERS_ENABLED: bool = True
-    CHAPTERS_MIN_DURATION_SECS: int = 600
-    CHAPTERS_TARGET_SECONDS: int = 600
+    CHAPTERS_MIN_DURATION_SECS: int = 180
+    CHAPTERS_TARGET_SECONDS: int = 120
     CHAPTERS_WINDOW_SECONDS: int = 2700
     CHAPTERS_MAX_BOUNDARIES: int = 40
-    CHAPTERS_MIN_CHAPTER_SECONDS: int = 180
+    CHAPTERS_MIN_CHAPTER_SECONDS: int = 60
 
     # Read "{title}. By {author}." at the top of each episode (3a). The line is
     # prepended to the cleaned text before chunking so it flows through
@@ -598,6 +620,14 @@ class Settings(BaseSettings):
             _culvert_url_warned = True
             logger.warning("%s; Culvert is off, so the value is ignored", message)
         return self
+
+    @field_validator("AUDICLE_SETUP_TOKEN")
+    @classmethod
+    def _validate_setup_token(cls, value: SecretStr) -> SecretStr:
+        token = value.get_secret_value().strip()
+        if token and len(token) < 16:
+            raise ValueError("AUDICLE_SETUP_TOKEN must be at least 16 characters")
+        return value
 
     @field_validator("TTS_API_EXTRA_BODY")
     @classmethod

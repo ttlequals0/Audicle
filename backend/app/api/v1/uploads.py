@@ -12,6 +12,7 @@ stored original with no re-upload -- the reason the original is kept on disk.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import re
 import sqlite3
@@ -144,8 +145,8 @@ async def upload(
                 raise jobs.FeedConflictError.owned_by(conn, book.id, book.feed_id)
             response.status_code = 201 if created else 200
             if chapters is None:
-                return book_response(conn, book)
-            return _queue_chapters(conn, settings, book.id, chapters, voice)
+                return await asyncio.to_thread(book_response, conn, book)
+            return await asyncio.to_thread(_queue_chapters, conn, settings, book.id, chapters, voice)
         # No chapters found: the `chapters` value is ignored and the file is one episode.
 
     with database.upload_staging_lock(settings.DATA_DIR, episode_id):

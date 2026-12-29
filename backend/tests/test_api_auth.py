@@ -46,6 +46,12 @@ def _client() -> TestClient:
     return TestClient(create_app())
 
 
+def _local_client() -> TestClient:
+    """A direct loopback caller: the only kind that may set the first password without a token."""
+
+    return TestClient(create_app(), base_url="http://localhost", client=("127.0.0.1", 50000))
+
+
 def _enable_feed_auth(env: Path) -> None:
     conn = database.connect(database.db_path(env))
     try:
@@ -130,7 +136,7 @@ def test_runtime_cookie_policy_applies_to_new_session(env: Path) -> None:
     with database.connection(env) as conn:
         runtime_settings.set_value(conn, "SESSION_COOKIE_SECURE", False)
         runtime_settings.set_value(conn, "SESSION_COOKIE_MAX_AGE_SECONDS", 60)
-    with _client() as client:
+    with _local_client() as client:
         response = client.put(
             "/api/v1/auth/password", json={"new_password": "fresh-password"}
         )
@@ -156,6 +162,14 @@ def test_login_returns_200_and_csrf_token_on_success(auth_env) -> None:
     assert "audicle_csrf" in cookies
 
 
+def test_validation_failure_omits_the_submitted_password(auth_env) -> None:
+    with _client() as client:
+        response = client.post("/api/v1/auth/login", json={"password": ["private-password"]})
+    assert response.status_code == 400
+    assert response.json()["details"]["errors"][0]["loc"] == ["body", "password"]
+    assert "private-password" not in response.text
+
+
 def test_login_returns_401_on_wrong_password(auth_env) -> None:
     with _client() as client:
         response = client.post("/api/v1/auth/login", json={"password": "wrong"})
@@ -163,13 +177,13 @@ def test_login_returns_401_on_wrong_password(auth_env) -> None:
 
 
 def test_password_over_bcrypt_byte_limit_is_controlled(open_env) -> None:
-    with _client() as client:
+    with _local_client() as client:
         response = client.put("/api/v1/auth/password", json={"new_password": "x" * 73})
     assert response.status_code == 400
 
 
 def test_multibyte_password_uses_utf8_byte_limit(open_env) -> None:
-    with _client() as client:
+    with _local_client() as client:
         response = client.put("/api/v1/auth/password", json={"new_password": "\u00e9" * 37})
     assert response.status_code == 400
 
@@ -213,6 +227,7 @@ def test_login_returns_423_after_lockout_threshold(auth_env) -> None:
             client.post("/api/v1/auth/login", json={"password": "wrong"})
         response = client.post("/api/v1/auth/login", json=auth_env)
     assert response.status_code == 423
+    assert "Account locked until " in response.text
 
 
 def test_logout_clears_session(auth_env) -> None:
@@ -264,6 +279,8 @@ def test_every_v1_get_route_is_gated_when_password_set(auth_env) -> None:
         "/api/v1/docs",
         "/api/v1/docs/oauth2-redirect",
         "/api/v1/redoc",
+        # Launcher-only: no session, gated by the launcher secret (covered in test_api_updates).
+        "/api/v1/app/update",
     }
     app = create_app()
     get_paths = {
@@ -312,7 +329,7 @@ def test_set_password_first_time_in_convenience_mode(open_env: Path) -> None:
     """PUT /auth/password with no current_password sets the first password and
     logs the session in."""
 
-    with _client() as client:
+    with _local_client() as client:
         response = client.put("/api/v1/auth/password", json={"new_password": "s3cret-pass"})
         assert response.status_code == 200
         body = response.json()
@@ -324,7 +341,7 @@ def test_set_password_first_time_in_convenience_mode(open_env: Path) -> None:
 
 
 def test_set_password_rejects_short(open_env) -> None:
-    with _client() as client:
+    with _local_client() as client:
         response = client.put("/api/v1/auth/password", json={"new_password": "short"})
     assert response.status_code == 400
 

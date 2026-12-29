@@ -23,6 +23,14 @@ _EPISODE_URLS = ("audio_url", "artwork_url", "transcript_url", "chapters_url", "
 _PASSWORD = "s3cret-pass"
 
 
+@pytest.fixture(autouse=True)
+def _builtin_cover(env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Most tests here cover the built-in cover link, so start with no DEFAULT_ARTWORK_URL."""
+
+    monkeypatch.setenv("DEFAULT_ARTWORK_URL", "")
+    get_settings.cache_clear()
+
+
 def _seed(env: Path, *, password: bool = False) -> tuple[feeds.Feed, feeds.Feed]:
     """A default feed and a second feed, both keyed, one episode each."""
 
@@ -32,7 +40,7 @@ def _seed(env: Path, *, password: bool = False) -> tuple[feeds.Feed, feeds.Feed]
     conn = database.connect(database.db_path(env))
     try:
         default = feeds.get_default(conn)
-        feeds.update(conn, default.id, {"auth_enabled": True})
+        feeds.update(conn, default.id, {"auth_enabled": True, "artwork_url": ""})
         feeds.regenerate_key(conn, default.id)
         second = feeds.create(conn, get_settings(), title="Second Show", auth_enabled=True)
         for episode_id, feed in (("0000000000a1", default), ("0000000000a2", second)):
@@ -180,14 +188,8 @@ def test_session_urls_are_keyless_and_load_through_the_session(env: Path) -> Non
 
 def test_feed_upload_artwork_is_keyed_in_open_mode_and_keyless_in_a_session(env: Path) -> None:
     default, _ = _seed(env)
-    image = io.BytesIO()
-    Image.new("RGB", (700, 700), (10, 20, 30)).save(image, format="PNG")
     with _client(env) as client:
-        up = client.post(
-            f"{API}/feeds/{default.id}/artwork", files={"file": ("a.png", image.getvalue(), "image/png")}
-        )
-        assert up.status_code == 200, up.text
-        url = up.json()["artwork_image_url"]
+        url = _upload_cover(client, default.id, (10, 20, 30))
         assert url.endswith(f"-{default.auth_key}.jpg")
         assert client.get(url).status_code == 200
         assert client.get(url.replace(f"-{default.auth_key}", "")).status_code == 401
@@ -219,16 +221,12 @@ def test_feed_keys_stay_out_of_the_logs_in_every_url_form(
     env: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     default, second = _seed(env)
-    image = io.BytesIO()
-    Image.new("RGB", (700, 700), (10, 20, 30)).save(image, format="PNG")
     wrong = "d" * 64
     default_artwork_path(get_settings()).write_bytes(b"\xff\xd8\xff")
     # No `with`: the lifespan reconfigures logging and drops caplog's handler.
     client = TestClient(create_app())
     with caplog.at_level(logging.DEBUG):
-        assert client.post(
-            f"{API}/feeds/{default.id}/artwork", files={"file": ("a.png", image.getvalue(), "image/png")}
-        ).status_code == 200
+        _upload_cover(client, default.id, (10, 20, 30))
         urls = _ui_urls(client)
         art = urls[f"{default.slug}.artwork_image_url"]
         assert "/media/feed-art/" in art
@@ -269,3 +267,119 @@ def test_public_feeds_default_cover_loads_next_to_a_protected_feed(env: Path) ->
         assert client.get(protected).status_code == 200
         assert client.get(f"/media/default-{second.id}.jpg").status_code == 401
         assert client.get(protected.replace(second.auth_key, default.auth_key)).status_code == 401
+
+
+def _upload_cover(client: TestClient, feed_id: str, color: tuple[int, int, int]) -> str:
+    image = io.BytesIO()
+    Image.new("RGB", (700, 700), color).save(image, format="PNG")
+    up = client.post(
+        f"{API}/feeds/{feed_id}/artwork", files={"file": ("a.png", image.getvalue(), "image/png")}
+    )
+    assert up.status_code == 200, up.text
+    return up.json()["artwork_image_url"]
+
+
+def _episode_covers(client: TestClient) -> dict[str, str]:
+    return {ep["id"]: ep["artwork_url"] for ep in client.get(f"{API}/episodes").json()}
+
+
+def _artless_cover(client: TestClient) -> str:
+    return _episode_covers(client)["0000000000a3"]
+
+
+def _feed_cover(client: TestClient, feed_id: str) -> str:
+    return {f["id"]: f for f in client.get(f"{API}/feeds").json()}[feed_id]["artwork_image_url"]
+
+
+@pytest.mark.parametrize("session", [False, True], ids=["open-mode-keyed", "session-keyless"])
+def test_artless_episode_shows_its_feeds_uploaded_cover(env: Path, session: bool) -> None:
+    _, second = _seed(env)
+    with _client(env) as client:
+        _upload_cover(client, second.id, (10, 20, 30))
+    if session:
+        conn = database.connect(database.db_path(env))
+        try:
+            auth.set_password(conn, _PASSWORD)
+        finally:
+            conn.close()
+    with _client(env, login=session) as client:
+        url = _artless_cover(client)
+        assert url == _feed_cover(client, second.id)
+        assert url.startswith("/media/feed-art/")
+        if session:
+            assert second.auth_key not in url
+        else:
+            assert url.endswith(f"-{second.auth_key}.jpg")
+        assert client.get(url).status_code == 200
+
+
+def test_artless_episodes_in_two_feeds_show_their_own_covers(env: Path) -> None:
+    default, second = _seed(env)
+    conn = database.connect(database.db_path(env))
+    try:
+        conn.execute("UPDATE episodes SET artwork_path = NULL WHERE id = '0000000000a1'")
+        conn.commit()
+    finally:
+        conn.close()
+    with _client(env) as client:
+        _upload_cover(client, default.id, (200, 20, 30))
+        _upload_cover(client, second.id, (10, 20, 230))
+        listing = _episode_covers(client)
+        assert listing["0000000000a1"] == _feed_cover(client, default.id)
+        assert listing["0000000000a3"] == _feed_cover(client, second.id)
+        assert listing["0000000000a1"] != listing["0000000000a3"]
+
+
+def test_artless_episode_shows_its_feeds_artwork_url(env: Path) -> None:
+    _, second = _seed(env)
+    conn = database.connect(database.db_path(env))
+    try:
+        feeds.update(conn, second.id, {"artwork_url": "https://img.example.test/cover.jpg"})
+    finally:
+        conn.close()
+    with _client(env) as client:
+        assert _feed_cover(client, second.id) == "https://img.example.test/cover.jpg"
+        assert _artless_cover(client) == "https://img.example.test/cover.jpg"
+
+
+def test_artless_episode_in_a_feed_with_no_cover_keeps_the_per_feed_default(env: Path) -> None:
+    _, second = _seed(env)
+    with _client(env) as client:
+        url = _artless_cover(client)
+        assert url == _feed_cover(client, second.id)
+        assert url == f"/media/default-{second.id}-{second.auth_key}.jpg"
+
+
+def test_episode_with_artwork_keeps_its_own_cover_next_to_a_feed_cover(env: Path) -> None:
+    _, second = _seed(env)
+    with _client(env) as client:
+        _upload_cover(client, second.id, (10, 20, 30))
+        listing = _episode_covers(client)
+        assert listing["0000000000a2"] == f"/media/0000000000a2-{second.auth_key}.jpg"
+
+
+def test_artless_episode_in_an_artless_feed_gets_the_podcast_app_fallback(
+    env: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("DEFAULT_ARTWORK_URL", "https://img.example.test/brand.jpg")
+    get_settings.cache_clear()
+    _, second = _seed(env)
+    with _client(env) as client:
+        assert _artless_cover(client) == "https://img.example.test/brand.jpg"
+        assert _feed_cover(client, second.id) == "https://img.example.test/brand.jpg"
+
+
+def test_artless_fallback_follows_the_runtime_default_artwork_setting(env: Path) -> None:
+    _, second = _seed(env)
+    conn = database.connect(database.db_path(env))
+    try:
+        conn.execute(
+            "INSERT INTO runtime_settings (key, value) VALUES ('DEFAULT_ARTWORK_URL', ?)",
+            ("https://img.example.test/runtime.jpg",),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    with _client(env) as client:
+        assert _artless_cover(client) == "https://img.example.test/runtime.jpg"
+        assert _feed_cover(client, second.id) == "https://img.example.test/runtime.jpg"

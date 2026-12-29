@@ -146,3 +146,28 @@ def test_safe_slot_path_uses_allowlist(client: TestClient) -> None:
         p = reference._safe_slot_path(n)
         assert p.is_relative_to(voices.voices_dir().resolve())
         assert p.name == voices.slot_path(n).name == f"slot{n}.wav"
+
+
+def test_voice_slots_use_reference_dir_setting(
+    env: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.config import get_settings
+
+    ref = tmp_path / "ref"
+    monkeypatch.setenv("REFERENCE_DIR", str(ref))
+    get_settings.cache_clear()
+    monkeypatch.setattr(voices, "voices_dir", voices.real_voices_dir)
+    database.run_migrations(env)
+    c = TestClient(create_app())
+
+    r = c.post(
+        "/api/v1/reference/slots/3",
+        files={"voice": ("v.wav", _wav(), "audio/wav")},
+        data={"label": "Sam"},
+    )
+    assert r.status_code == 200
+    assert (ref / "voices" / "slot3.wav").is_file()
+    assert [s["slot"] for s in c.get("/api/v1/reference/slots").json() if s["filled"]] == [3]
+    c.post("/api/v1/reference/slots/4", files={"voice": ("v.wav", _wav(), "audio/wav")})
+    assert c.delete("/api/v1/reference/slots/3").status_code in (200, 204)
+    assert not (ref / "voices" / "slot3.wav").exists()

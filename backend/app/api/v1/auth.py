@@ -16,9 +16,15 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 from slowapi import Limiter
 
-from app.api.deps import SESSION_KEY_USER, get_conn, limiter_key, require_admin
+from app.api.deps import (
+    SESSION_KEY_USER,
+    get_conn,
+    get_effective_settings,
+    limiter_key,
+    require_admin,
+)
 from app.config import Settings, get_settings
-from app.services import auth, csrf, runtime_settings
+from app.services import auth, csrf, runtime_settings, setup, setup_token
 
 
 def _client_id(request: Request) -> str:
@@ -58,7 +64,7 @@ async def _verify_or_raise(conn, *, password, request, settings, invalid_detail)
         )
     except auth.LockedOutError as exc:
         raise HTTPException(
-            status_code=423, detail=f"account locked until {exc.locked_until.isoformat()}"
+            status_code=423, detail=f"Account locked until {exc.locked_until.isoformat()}."
         ) from exc
     except auth.InvalidCredentialsError as exc:
         raise HTTPException(status_code=401, detail=invalid_detail) from exc
@@ -82,6 +88,10 @@ class StatusResponse(BaseModel):
     password_set: bool
     authenticated: bool
     csrf_token: str | None = None
+    is_mac_app: bool = False
+    setup_complete: bool = False
+    setup_needed: bool = False
+    setup_token_required: bool = False
 
 
 class AuthActionResponse(BaseModel):
@@ -91,9 +101,49 @@ class AuthActionResponse(BaseModel):
     csrf_token: str | None = None
 
 
+def setup_token_required(request: Request, conn: sqlite3.Connection, password_set: bool) -> bool:
+    if password_set:
+        return False
+    decision = setup_token.decision_for(
+        conn,
+        get_settings(),
+        peer=request.client.host if request.client else None,
+        host=request.headers.get("host", ""),
+        headers=dict(request.headers),
+    )
+    return decision.access != setup_token.SETUP_NONE
+
+
+def _enforce_setup_token(request: Request, conn: sqlite3.Connection) -> None:
+    """Gate setting the first password: 403 without the setup token, 423 while locked out."""
+
+    # Env settings, not the overlay: a caller in open mode must not loosen the lockout
+    # or turn on proxy trust to rotate its lockout key.
+    settings = get_settings()
+
+    # The decision reads the socket peer, never the proxy-resolved client address, so
+    # forwarded headers can only tighten the rule.
+    try:
+        setup_token.enforce_first_password(
+            conn,
+            settings,
+            peer=request.client.host if request.client else None,
+            host=request.headers.get("host", ""),
+            headers=dict(request.headers),
+            identifier=limiter_key(request, settings),
+        )
+    except setup_token.SetupTokenRefused as exc:
+        raise HTTPException(status_code=403, detail="Setup token is missing or incorrect.") from exc
+    except auth.LockedOutError as exc:
+        raise HTTPException(
+            status_code=423, detail=f"Account locked until {exc.locked_until.isoformat()}."
+        ) from exc
+
+
 @router.get("/status", response_model=StatusResponse)
 async def get_status(
     request: Request,
+    effective: Annotated[Settings, Depends(get_effective_settings)],
     conn: Annotated[sqlite3.Connection, Depends(get_conn)],
 ) -> StatusResponse:
     password_set = auth.is_password_set(conn)
@@ -102,8 +152,15 @@ async def get_status(
         conn, request.session.get(SESSION_KEY_USER)
     )
     csrf_token = request.cookies.get(csrf.CSRF_COOKIE_NAME) if authenticated else None
+    complete = setup.is_complete(conn, password_set)
     return StatusResponse(
-        password_set=password_set, authenticated=authenticated, csrf_token=csrf_token
+        password_set=password_set,
+        authenticated=authenticated,
+        csrf_token=csrf_token,
+        is_mac_app=effective.AUDICLE_MAC_APP,
+        setup_complete=complete,
+        setup_needed=setup.needs_setup(conn, effective, password_set, complete),
+        setup_token_required=setup_token_required(request, conn, password_set),
     )
 
 
@@ -158,6 +215,8 @@ async def put_password(
     request.state.effective_settings = settings
     already_set = auth.is_password_set(conn)
     verified_generation: int | None = None
+    if not already_set:
+        _enforce_setup_token(request, conn)
     # Changing an existing password requires the current one; first-time set
     # in convenience mode does not.
     if already_set:
@@ -181,6 +240,9 @@ async def put_password(
             raise HTTPException(status_code=409, detail="credentials changed; try again") from exc
         request.session.clear()
         response.delete_cookie(csrf.CSRF_COOKIE_NAME)
+        if already_set:
+            # Back to open mode: a new one-time token guards the next first password.
+            setup_token.announce_generated_token(conn, settings)
         return AuthActionResponse(authenticated=True, password_set=False)
 
     if len(new_password) < auth.MIN_PASSWORD_LENGTH:

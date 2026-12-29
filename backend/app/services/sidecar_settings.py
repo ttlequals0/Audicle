@@ -10,6 +10,10 @@ from typing import Any
 import httpx
 from fastapi import HTTPException
 
+from app.config import get_settings
+from app.services import sidecar_auth
+from app.services.sidecar_auth import Sidecar
+
 RENDER_KEYS = frozenset(
     {
         "RENDER_NAV_TIMEOUT_MS",
@@ -137,9 +141,9 @@ def _validate(key: str, value: Any) -> None:
         if not isinstance(value, str) or not _MODEL_RE.fullmatch(value):
             raise HTTPException(status_code=400, detail=f"{key} must be a valid model identifier")
     elif key == "WHISPER_DEVICE" and (
-        not isinstance(value, str) or value not in {"cuda", "cpu"}
+        not isinstance(value, str) or not re.fullmatch(r"cuda(:\d+)?|cpu", value)
     ):
-        raise HTTPException(status_code=400, detail="WHISPER_DEVICE must be cuda or cpu")
+        raise HTTPException(status_code=400, detail="WHISPER_DEVICE must be cuda, cuda:N, or cpu.")
     elif key == "WHISPER_ENABLED" and not isinstance(value, bool):
         raise HTTPException(status_code=400, detail="WHISPER_ENABLED must be boolean")
     elif key == "LOG_LEVEL" and (
@@ -166,14 +170,19 @@ def validate_memory_limits(
         )
 
 
-async def fetch_config(base_url: str, sidecar: str) -> dict[str, Any] | None:
+def _auth_headers(sidecar: Sidecar, endpoint: str) -> dict[str, str]:
+    # The secrets are env-only, so the process-wide settings are the effective ones.
+    return sidecar_auth.headers(sidecar, get_settings(), endpoint)
+
+
+async def fetch_config(base_url: str, sidecar: Sidecar) -> dict[str, Any] | None:
     if not base_url:
         return None
     base_url = base_url.rstrip("/").removesuffix("/render").removesuffix("/generate")
     endpoint = base_url + "/runtime-config"
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(5, connect=2)) as client:
-            response = await client.get(endpoint)
+            response = await client.get(endpoint, headers=_auth_headers(sidecar, endpoint))
         response.raise_for_status()
         payload = response.json()
         if isinstance(payload, dict) and isinstance(payload.get("defaults"), dict):
@@ -183,18 +192,20 @@ async def fetch_config(base_url: str, sidecar: str) -> dict[str, Any] | None:
     return None
 
 
-async def apply_config(base_url: str, sidecar: str, values: dict[str, Any]) -> dict[str, Any] | None:
+async def apply_config(
+    base_url: str, sidecar: Sidecar, values: dict[str, Any]
+) -> dict[str, Any] | None:
     if sidecar == "render":
         values = {key: value for key, value in values.items() if key in _LOG_KEYS}
-    elif sidecar != "tts_wrapper":
-        return None
     if not base_url:
         return None
     base_url = base_url.rstrip("/").removesuffix("/render").removesuffix("/generate")
     endpoint = base_url + "/runtime-config"
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(30, connect=2)) as client:
-            response = await client.put(endpoint, json={"values": values})
+            response = await client.put(
+                endpoint, json={"values": values}, headers=_auth_headers(sidecar, endpoint)
+            )
         response.raise_for_status()
         payload = response.json()
         return payload if isinstance(payload, dict) else None
@@ -203,7 +214,7 @@ async def apply_config(base_url: str, sidecar: str, values: dict[str, Any]) -> d
 
 
 async def ensure_config(
-    base_url: str, sidecar: str, desired: dict[str, Any]
+    base_url: str, sidecar: Sidecar, desired: dict[str, Any]
 ) -> dict[str, Any] | None:
     current = await fetch_config(base_url, sidecar)
     if current is None:

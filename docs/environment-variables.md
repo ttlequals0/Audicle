@@ -210,11 +210,11 @@ The quality gates. WHISPER_BACKEND selects where ASR runs.
 | `ARTWORK_MIN_SOURCE_PX` | `600` | yes |
 | `ARTWORK_MAX_DOWNLOAD_BYTES` | `26214400` | yes |
 | `CHAPTERS_ENABLED` | `True` | yes |
-| `CHAPTERS_MIN_DURATION_SECS` | `600` | yes |
-| `CHAPTERS_TARGET_SECONDS` | `600` | yes |
+| `CHAPTERS_MIN_DURATION_SECS` | `180` | yes |
+| `CHAPTERS_TARGET_SECONDS` | `120` | yes |
 | `CHAPTERS_WINDOW_SECONDS` | `2700` | yes |
 | `CHAPTERS_MAX_BOUNDARIES` | `40` | yes |
-| `CHAPTERS_MIN_CHAPTER_SECONDS` | `180` | yes |
+| `CHAPTERS_MIN_CHAPTER_SECONDS` | `60` | yes |
 
 ## Jobs, webhooks, operations
 
@@ -226,12 +226,20 @@ The quality gates. WHISPER_BACKEND selects where ASR runs.
 | `JOB_TIMEOUT_CEILING_MULTIPLIER` | `3.0` | yes |
 | `QUEUE_POLL_INTERVAL_SECONDS` | `2.0` | yes |
 | `WEB_WORKERS` | `2` | env-only |
+| `APP_BIND_HOST` | `` | env-only |
 | `WEBHOOK_URL` | `` | yes |
 | `WEBHOOK_TIMEOUT_SECONDS` | `10.0` | yes |
 | `LOG_LEVEL` | `INFO` | yes |
 | `LOG_FORMAT` | `json` | yes |
 | `DATA_DIR` | `/data` | env-only |
 | `MIGRATION_BACKUP_RETENTION_DAYS` | `30` | yes |
+| `REFERENCE_DIR` | `` | env-only |
+| `PROMPTS_DIR` | `` | env-only |
+| `CORRECTIONS_DIR` | `` | env-only |
+
+`REFERENCE_DIR`, `PROMPTS_DIR` and `CORRECTIONS_DIR` move the voice clips (`voices/slot1.wav` to `slot5.wav`), the cleanup prompts and the pronunciation file. Empty keeps the folders inside the app, which is what Docker uses. Set them when the app folder is read-only.
+
+`APP_BIND_HOST` makes the app listen on one IPv4 or IPv6 address (for example `127.0.0.1`) instead of every interface. Empty keeps the current dual-stack bind. A value that is not an IP address stops startup with an error.
 
 ## Security
 
@@ -248,6 +256,18 @@ Login protection and cookie policy are runtime settings. Only the signing key an
 | `LOCKOUT_WINDOW_SECONDS` | `900` | yes |
 | `TRUST_PROXY_HEADERS` | `False` | yes |
 | `TRUSTED_PROXY_HOPS` | `1` | yes |
+| `AUDICLE_SETUP_TOKEN` | `` | env-only |
+| `AUDICLE_SETUP_TOKEN_REQUIRED` | `False` | env-only |
+| `AUDICLE_APP_LAUNCHER_SECRET` | `` | env-only |
+| `AUDICLE_MAC_APP` | `False` | env-only |
+| `TTS_SERVICE_SECRET` | `` | env-only. Restricted to the origin of `TTS_URL` |
+| `RENDER_SERVICE_SECRET` | `` | env-only. Restricted to the origin of `RENDER_URL` |
+
+Set `TTS_SERVICE_SECRET` and `RENDER_SERVICE_SECRET` in `.env` if other programs can reach the sidecars. Use a different secret for each service. Compose gives each secret to the app and its matching sidecar. If you run them separately, set the same value on both ends. Leave a secret empty to turn off that check.
+
+A protected sidecar returns 401 without a valid `X-Audicle-Service-Secret` header. Only `GET /health/live` skips this check. Audicle sends the secret when the scheme, host, and port match the URL in the environment. Changing only the path still sends it. If Audicle withholds a secret, `GET /health/ingestion` and Settings show the hosts and ports. The API never returns the secret.
+
+`AUDICLE_SETUP_TOKEN` sets the token for the first admin password. API clients send it in `X-Audicle-Setup-Token`. Leave it empty to generate a token and log it once per process at startup. A token shorter than 16 characters stops startup. `AUDICLE_SETUP_TOKEN_REQUIRED=true` requires the token even on loopback. The Mac app can send its per-launch `AUDICLE_APP_LAUNCHER_SECRET` in `X-Audicle-Launcher-Secret` over loopback instead. `AUDICLE_MAC_APP=true` sets `is_mac_app` in the setup state. See [Installation](installation.md#first-start).
 
 `AUDICLE_MASTER_PASSPHRASE` unlocks the encrypted store for API keys, cookie jars and the Culvert address. It is optional. A fresh install with no admin password and no stored secrets generates a key file named `.encryption_key` in the data directory instead. When the variable is set, it always wins over that file. Setting it on an install that ran without one encrypts the existing plain-text secrets at the next start, after a database snapshot. Without any key, saving an API key or a cookie jar returns `409`. Setting it on an install that already encrypted with the generated key file makes those secrets unreadable. To fix that, run `scripts/rotate_master_passphrase.py` with the variable unset. `GET /api/v1/settings` counts the affected secrets as `encryption.unreadable_secrets`. Losing the passphrase or the key file makes the stored secrets unrecoverable, and values given through environment variables still work. See [Secret encryption](secret-encryption.md).
 
@@ -257,19 +277,20 @@ Use the TTS wrapper controls in Settings or `PUT /api/v1/settings/sidecars`. The
 
 | Variable | Default | What it does |
 |---|---|---|
-| `TTS_DEVICE` | `cuda` | `cuda` or `cpu` |
+| `TTS_DEVICE` | `cuda` | `cuda`, `cuda:N`, `cpu` or `mps`. Anything else stops startup with an error |
 | `TTS_IDLE_UNLOAD_SECONDS` | `300` | Unload idle GPU models after this many seconds; `0` disables unloading |
 | `TTS_LANGUAGE` | `en` | Default narration language |
 | `TTS_REFERENCE_PATH` | `/app/reference/voice.wav` | Anchor for the voice slots directory |
 | `TTS_SAMPLE_RATE` | `24000` | Provisional; the model's own rate replaces it at load |
 | `TTS_REQUEST_TIMEOUT_SECONDS` | `120` | Per-request inference budget |
 | `WHISPER_ENABLED` | `false` | Enable lazy loading of faster-whisper for verification |
-| `WHISPER_DEVICE` | follows `TTS_DEVICE` | Verification device: CPU or CUDA |
+| `WHISPER_DEVICE` | follows `TTS_DEVICE` | Choose `cuda`, `cuda:N`, or `cpu` for verification. With `TTS_DEVICE=mps`, Whisper defaults to `cpu` |
 | `WHISPER_COMPUTE_TYPE` | `float16` on CUDA, `int8` on CPU | Verification model compute type |
 | `WHISPER_MODEL` | `base` | faster-whisper model size |
 | `TTS_MEMORY_SOFT_LIMIT_MB` | `8000` | RSS above this runs cleanup after a chunk; 0 disables |
 | `TTS_MEMORY_HARD_LIMIT_MB` | `14000` | Still above this after cleanup restarts the wrapper between chunks; 0 disables |
-| `TTS_VRAM_LIMIT_PERCENT` | `90` | Device VRAM use at or above this percent after cleanup restarts the wrapper between chunks, but only when use has also grown by at least 5 percent of the card since the wrapper started; 0 disables |
+| `TTS_VRAM_LIMIT_PERCENT` | `90` | Device VRAM use at or above this percent after cleanup restarts the wrapper between chunks. Use must also have grown by at least 5 percent of the card since the wrapper started. 0 disables |
+| `TTS_BIND_HOST` | `` | Bind only this IPv4 or IPv6 address instead of every interface; empty keeps today's dual-stack bind. Anything that is not an IP address stops startup |
 | `MALLOC_ARENA_MAX` | `2` (compose) | Caps glibc arenas, bounding allocator growth |
 
 The memory limits are the [memory ladder](how-it-works.md#the-wrappers-memory-ladder). The VRAM limit reads device-wide use, so it counts other processes on the GPU. On a GPU out-of-memory error the wrapper returns 503 and restarts itself.
@@ -299,6 +320,7 @@ The renderer network and firewall settings remain deployment configuration:
 | `RENDER_PROXY_PORT` | `3128` | Port the renderer's firewall allows to the proxy; the bundled proxy always listens on 3128 and Compose does not pass this variable, so leave it unset |
 | `RENDER_NETWORK_SUBNET` | `172.30.0.0/24` | Dedicated internal renderer-control subnet |
 | `RENDER_CLIENT_IP` | `172.30.0.2` | Fixed renderer IPv4 address allowed by the proxy |
+| `RENDER_BIND_HOST` | `` | Bind only this IPv4 or IPv6 address instead of every interface; empty keeps today's dual-stack bind. Anything that is not an IP address stops startup |
 
 Choose an unused private subnet if the default overlaps another Docker network. Keep all four values consistent; startup fails closed when an address or port is invalid.
 

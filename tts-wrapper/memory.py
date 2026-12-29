@@ -23,9 +23,11 @@ from __future__ import annotations
 
 import ctypes
 import ctypes.util
+import functools
 import gc
 import logging
 import os
+import sys
 import threading
 
 logger = logging.getLogger("tts.memory")
@@ -67,14 +69,89 @@ def _malloc_trim() -> bool:
         return False
 
 
-def rss_mb() -> int:
-    """Resident set size in MB, or 0 where /proc is unavailable.
+def mps_available(torch_module: object) -> bool:
+    """True when this torch build has a usable Apple MPS backend."""
 
-    Reads field 2 of /proc/self/statm (resident pages). Cheap enough to call
+    mps = getattr(getattr(torch_module, "backends", None), "mps", None)
+    return bool(mps is not None and mps.is_available())
+
+
+def empty_device_cache(torch_module: object) -> None:
+    """Release cached allocator blocks on whichever GPU backend is in use."""
+
+    if torch_module.cuda.is_available():  # type: ignore[attr-defined]
+        torch_module.cuda.empty_cache()  # type: ignore[attr-defined]
+    if mps_available(torch_module):
+        torch_module.mps.empty_cache()  # type: ignore[attr-defined]
+
+
+_PROC_PIDTASKINFO = 4
+
+
+class _ProcTaskInfo(ctypes.Structure):
+    """macOS ``struct proc_taskinfo`` from <sys/proc_info.h>."""
+
+    _fields_ = (
+        ("pti_virtual_size", ctypes.c_uint64),
+        ("pti_resident_size", ctypes.c_uint64),
+        ("pti_total_user", ctypes.c_uint64),
+        ("pti_total_system", ctypes.c_uint64),
+        ("pti_threads_user", ctypes.c_uint64),
+        ("pti_threads_system", ctypes.c_uint64),
+        ("pti_policy", ctypes.c_int32),
+        ("pti_faults", ctypes.c_int32),
+        ("pti_pageins", ctypes.c_int32),
+        ("pti_cow_faults", ctypes.c_int32),
+        ("pti_messages_sent", ctypes.c_int32),
+        ("pti_messages_received", ctypes.c_int32),
+        ("pti_syscalls_mach", ctypes.c_int32),
+        ("pti_syscalls_unix", ctypes.c_int32),
+        ("pti_csw", ctypes.c_int32),
+        ("pti_threadnum", ctypes.c_int32),
+        ("pti_numrunning", ctypes.c_int32),
+        ("pti_priority", ctypes.c_int32),
+    )
+
+
+@functools.cache
+def _libproc() -> ctypes.CDLL | None:
+    try:
+        lib = ctypes.CDLL("/usr/lib/libproc.dylib")
+        lib.proc_pidinfo.argtypes = [
+            ctypes.c_int,
+            ctypes.c_int,
+            ctypes.c_uint64,
+            ctypes.c_void_p,
+            ctypes.c_int,
+        ]
+        lib.proc_pidinfo.restype = ctypes.c_int
+    except (OSError, AttributeError):
+        return None
+    return lib
+
+
+def _darwin_rss_bytes(libproc: ctypes.CDLL) -> int:
+    """Current resident bytes of this process via libproc ``proc_pidinfo``; 0 on failure."""
+
+    info = _ProcTaskInfo()
+    size = ctypes.sizeof(info)
+    got = libproc.proc_pidinfo(os.getpid(), _PROC_PIDTASKINFO, 0, ctypes.byref(info), size)
+    return info.pti_resident_size if got == size else 0
+
+
+def rss_mb() -> int:
+    """Resident set size in MB, or 0 where it cannot be read.
+
+    Linux reads field 2 of /proc/self/statm (resident pages). Cheap enough to call
     after every chunk, and it is the same number the kernel's OOM report prints
-    as ``anon-rss``, so logs here line up with a kill in the kernel log.
+    as ``anon-rss``, so logs here line up with a kill in the kernel log. macOS asks
+    libproc for the current resident size; ``ru_maxrss`` is the peak, not the
+    current value, so it cannot drive the cleanup ladder.
     """
 
+    if sys.platform == "darwin":
+        lib = _libproc()
+        return _darwin_rss_bytes(lib) // _BYTES_PER_MB if lib else 0
     try:
         with open("/proc/self/statm", encoding="ascii") as handle:
             resident_pages = int(handle.read().split()[1])
@@ -94,8 +171,7 @@ def cleanup(torch_module: object | None = None) -> dict[str, int]:
     collected = gc.collect()
     if torch_module is not None:
         try:
-            if torch_module.cuda.is_available():  # type: ignore[attr-defined]
-                torch_module.cuda.empty_cache()  # type: ignore[attr-defined]
+            empty_device_cache(torch_module)
         except Exception:  # pragma: no cover - torch internals vary by build
             logger.debug("empty_cache failed", exc_info=True)
     trimmed = _malloc_trim()
@@ -147,22 +223,43 @@ def over_hard_limit(hard_limit_mb: int) -> bool:
     return hard_limit_mb > 0 and rss_mb() >= hard_limit_mb
 
 
-def vram_stats(torch_module: object | None) -> dict[str, int]:
+def _mps_vram_stats(torch_module: object) -> dict[str, int]:
+    """Unified-memory numbers: this process's tensors, the driver's total, the budget."""
+
+    if not mps_available(torch_module):
+        return {}
+    mps = torch_module.mps  # type: ignore[attr-defined]
+    stats: dict[str, int] = {}
+    for key, name in (
+        ("vram_allocated_mb", "current_allocated_memory"),
+        ("vram_used_mb", "driver_allocated_memory"),
+        ("vram_total_mb", "recommended_max_memory"),
+    ):
+        if hasattr(mps, name):
+            stats[key] = getattr(mps, name)() // _BYTES_PER_MB
+    return stats
+
+
+def vram_stats(torch_module: object | None, device: str | None = None) -> dict[str, int]:
     """Device-wide VRAM use plus this process's allocator numbers, in MB.
 
     ``used``/``total`` come from ``mem_get_info`` (total minus free), so they
-    include other processes on the GPU. Empty when torch or CUDA is unavailable."""
+    include other processes on the GPU. On Apple MPS, ``used`` is the driver allocation and
+    ``total`` the recommended working-set budget. Empty when no GPU backend is available."""
 
-    if torch_module is None:
+    if torch_module is None or device == "cpu":
         return {}
     try:
+        if device == "mps":
+            return _mps_vram_stats(torch_module)
         cuda = torch_module.cuda  # type: ignore[attr-defined]
         if not cuda.is_available():
-            return {}
-        free, total = cuda.mem_get_info()
+            return _mps_vram_stats(torch_module)
+        args = (device,) if device and device.startswith("cuda:") else ()
+        free, total = cuda.mem_get_info(*args)
         return {
-            "vram_allocated_mb": cuda.memory_allocated() // _BYTES_PER_MB,
-            "vram_reserved_mb": cuda.memory_reserved() // _BYTES_PER_MB,
+            "vram_allocated_mb": cuda.memory_allocated(*args) // _BYTES_PER_MB,
+            "vram_reserved_mb": cuda.memory_reserved(*args) // _BYTES_PER_MB,
             "vram_used_mb": (total - free) // _BYTES_PER_MB,
             "vram_total_mb": total // _BYTES_PER_MB,
         }

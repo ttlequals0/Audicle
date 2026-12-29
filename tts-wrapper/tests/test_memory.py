@@ -2,11 +2,17 @@
 
 from __future__ import annotations
 
+import ctypes
+import os
+import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 import memory
+
+_MB = 1024 * 1024
 
 
 def test_rss_mb_reports_a_plausible_size() -> None:
@@ -14,7 +20,7 @@ def test_rss_mb_reports_a_plausible_size() -> None:
     this returns a constant."""
 
     value = memory.rss_mb()
-    if not Path("/proc/self/statm").exists():
+    if sys.platform != "darwin" and not Path("/proc/self/statm").exists():
         assert value == 0
         return
     assert value > 0
@@ -136,3 +142,100 @@ def test_over_vram_limit_requires_growth_past_baseline() -> None:
     assert not memory.over_vram_limit(stats, 90, None)
     assert not memory.over_vram_limit(stats, 0, 500)
     assert not memory.over_vram_limit({}, 90, 500)
+
+
+class _FakeLibproc:
+    """Stands in for libproc: ``proc_pidinfo`` fills the struct like the real call."""
+
+    def __init__(self, resident_bytes: int, returns: int | None = None) -> None:
+        self.calls: list[tuple] = []
+        self._resident = resident_bytes
+        self._returns = returns
+
+        def proc_pidinfo(pid, flavor, arg, buffer, size):
+            self.calls.append((pid, flavor, arg, size))
+            info = ctypes.cast(buffer, ctypes.POINTER(memory._ProcTaskInfo)).contents
+            info.pti_resident_size = self._resident
+            return size if self._returns is None else self._returns
+
+        self.proc_pidinfo = proc_pidinfo
+
+
+def test_proc_taskinfo_layout_matches_the_c_struct() -> None:
+    # 6 x uint64 + 12 x int32 in <sys/proc_info.h>.
+    assert ctypes.sizeof(memory._ProcTaskInfo) == 96
+    assert memory._ProcTaskInfo.pti_resident_size.offset == 8
+
+
+def test_darwin_rss_reads_resident_bytes_from_libproc() -> None:
+    lib = _FakeLibproc(700 * _MB)
+    assert memory._darwin_rss_bytes(lib) == 700 * _MB
+    pid, flavor, arg, size = lib.calls[0]
+    assert (pid, flavor, arg, size) == (os.getpid(), 4, 0, 96)
+
+
+def test_darwin_rss_is_zero_when_libproc_fails() -> None:
+    assert memory._darwin_rss_bytes(_FakeLibproc(700 * _MB, returns=0)) == 0
+
+
+def test_rss_mb_uses_libproc_on_macos(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(memory, "open", _raise_oserror, raising=False)
+    monkeypatch.setattr(memory.sys, "platform", "darwin")
+    monkeypatch.setattr(memory.ctypes, "CDLL", lambda _path: _FakeLibproc(512 * _MB))
+    memory._libproc.cache_clear()
+    try:
+        assert memory.rss_mb() == 512
+    finally:
+        memory._libproc.cache_clear()
+
+
+def test_rss_mb_is_zero_without_proc_off_macos(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(memory, "open", _raise_oserror, raising=False)
+    monkeypatch.setattr(memory.sys, "platform", "freebsd")
+    assert memory.rss_mb() == 0
+
+
+def _raise_oserror(*_a, **_k):
+    raise OSError("no /proc")
+
+
+def _mps_torch(**mps_fns):
+    return SimpleNamespace(
+        cuda=SimpleNamespace(is_available=lambda: False),
+        backends=SimpleNamespace(mps=SimpleNamespace(is_available=lambda: True)),
+        mps=SimpleNamespace(**mps_fns),
+    )
+
+
+def test_cleanup_empties_the_mps_cache() -> None:
+    calls: list[str] = []
+    memory.cleanup(_mps_torch(empty_cache=lambda: calls.append("mps")))
+    assert calls == ["mps"]
+
+
+def test_cleanup_skips_mps_cache_when_backend_unavailable() -> None:
+    calls: list[str] = []
+    torch = _mps_torch(empty_cache=lambda: calls.append("mps"))
+    torch.backends.mps.is_available = lambda: False
+    memory.cleanup(torch)
+    assert calls == []
+
+
+def test_vram_stats_on_mps_uses_unified_memory_counters() -> None:
+    torch = _mps_torch(
+        current_allocated_memory=lambda: 300 * _MB,
+        driver_allocated_memory=lambda: 900 * _MB,
+        recommended_max_memory=lambda: 1000 * _MB,
+    )
+    assert memory.vram_stats(torch) == {
+        "vram_allocated_mb": 300,
+        "vram_used_mb": 900,
+        "vram_total_mb": 1000,
+    }
+    assert memory.over_vram_limit(memory.vram_stats(torch), 90, 500)
+
+
+def test_vram_stats_on_mps_skips_missing_counters() -> None:
+    torch = _mps_torch(current_allocated_memory=lambda: 300 * _MB)
+    assert memory.vram_stats(torch) == {"vram_allocated_mb": 300}
+    assert not memory.over_vram_limit(memory.vram_stats(torch), 90, 0)

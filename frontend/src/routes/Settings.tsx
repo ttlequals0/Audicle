@@ -5,24 +5,28 @@ import {
   api,
   ApiError,
   postForm,
-  readCsrf,
-  LlmConnectionTestResponse,
-  LlmModelsResponse,
-  SettingsPayload,
   SidecarSettingsPayload,
-  VoiceSlot,
 } from "../lib/api";
 import { useAuth } from "../lib/auth";
-import { useHealthLive } from "../lib/useHealthLive";
+import { sectionSlug } from "../lib/settingsSections";
 import { useUnsavedChanges } from "../lib/useUnsavedChanges";
 import CollapsibleSection from "../components/CollapsibleSection";
 import CulvertSettings from "../components/CulvertSettings";
+import EncryptionKeyReveal from "../components/EncryptionKeyReveal";
 import EncryptionNotice from "../components/EncryptionNotice";
 import FeedRulesWidget from "../components/FeedRulesSettings";
 import FeedsWidget from "../components/FeedsSettings";
 import { SettingsSearchContext } from "../components/SettingsSearchContext";
 import StatusMessage from "../components/StatusMessage";
+import { PASSWORD_MANAGER_IGNORE, PROVIDER_FIELDS, PROVIDER_OPTIONS, SECRET_INPUT_TYPE } from "../lib/llmProviders";
+import FinishSetupLink from "../components/setup/FinishSetupLink";
+import ModelField from "../components/ModelField";
+import SecuritySection from "../components/SecuritySection";
 import Toggle from "../components/Toggle";
+import SystemStatusSection from "../components/SystemStatusSection";
+import { useSettings } from "../lib/settings";
+import VoicesWidget from "../components/VoicesWidget";
+import { useConfirm } from "../components/useConfirm";
 
 /**
  * Operator-facing setting groups, plus the prompt
@@ -339,13 +343,13 @@ const SECTION_SUMMARIES: Record<string, string> = {
   Timeouts: "Set request time limits for upstream services.",
   Webhooks: "Send episode notifications to another service.",
   "Sidecar settings": "Configure the browser renderer and speech wrapper.",
-  Culvert: "Reach your feeds from anywhere through a relay, with no open port.",
+  Culvert: "Reach your feeds from anywhere without opening a port",
   "Job timeouts": "Set limits for stalled jobs and total processing time.",
   Operations: "Set how often the worker checks the queue.",
   Logging: "Choose the log level and output format.",
   Security: "Configure login limits, trusted proxies and session cookies.",
   "Admin access": "Set or change the password for the admin interface.",
-  "System info": "View the app version, uptime and API documentation.",
+  "System info": "View the sign-in state and API documentation.",
 };
 
 // A setting that belongs to the rule row above it: indented, tied to it by an accent line.
@@ -472,14 +476,14 @@ const SIDECAR_LABELS: Record<string, string> = {
 
 const WIDGET_SEARCH_TERMS: Record<string, string[]> = {
   "Sidecar settings": SIDECAR_GROUPS.flatMap(group => [group.title, ...group.keys, ...group.keys.map(key => SIDECAR_LABELS[key])]),
-  Culvert: ["relay", "remote feed", "remote URL", "public address", "tunnel", "CULVERT_ENABLED", "CULVERT_SERVER_URL", "relay server"],
+  Culvert: ["relay", "remote feed", "remote URL", "tunnel", "CULVERT_ENABLED", "CULVERT_SERVER_URL", "relay server"],
   "Site overrides": ["domain", "default strategy", "teaser threshold", "proxy template", "cookie jar", "subscriber login", "test URL"],
   Voices: ["reference voice slots", "audition sample text", "upload", "replace", "rename"],
   "End chime": ["CHIME_ENABLED", "upload clip", "preview"],
   Feeds: ["title", "description", "author", "email", "language", "category", "artwork", "explicit", "retention days", "FEED_TITLE", "FEED_AUTH_ENABLED", "FEED_AUTH_KEY", "RETENTION_DAYS", "authenticated feed", "access key", "feed URL", "regenerate key", "recreate", "delete feed", "default feed", "inherit"],
   "Feed rules": ["host", "domain", "website", "assign", "route", "source"],
   "Pronunciation corrections": ["word", "spoken", "override", "spell", "case sensitive", "lexicon", "export"],
-  "Admin access": ["current password", "new password", "change password", "remove password"],
+  "Admin access": ["current password", "new password", "change password", "remove password", "encryption key", "show encryption key", "master passphrase"],
 };
 
 // Runs once at import. An entry that matches neither a GROUPS key nor a widget
@@ -502,7 +506,7 @@ const WIDGET_SEARCH_TERMS: Record<string, string[]> = {
 
 const SIDECAR_NUMERIC_KEYS = new Set(
   SIDECAR_GROUPS.flatMap(({ keys }) => keys).filter((key) =>
-    /_MS$|_SECONDS$|_POLLS$|_ATTEMPTS$|_LIMIT_MB$/.test(key)
+    /_MS$|_SECONDS$|_POLLS$|_ATTEMPTS$|_LIMIT_MB$|_PERCENT$/.test(key)
   )
 );
 const SIDECAR_BOOLEAN_KEYS = new Set(["WHISPER_ENABLED"]);
@@ -510,17 +514,6 @@ const SIDECAR_BOOLEAN_KEYS = new Set(["WHISPER_ENABLED"]);
 // Site-override strategies that drive a real browser, so a subscriber cookie jar applies.
 const acceptsCookies = (proxy: string) => proxy === "flaresolverr" || proxy === "render";
 
-// A masked text field keeps password managers away from the cookie jar. Where the
-// browser can't mask text (no -webkit-text-security), fall back to a password field.
-const SECRET_INPUT_TYPE =
-  typeof CSS !== "undefined" && CSS.supports("-webkit-text-security", "disc") ? "text" : "password";
-// Attributes 1Password, LastPass, and Bitwarden read to skip a field.
-const PASSWORD_MANAGER_IGNORE = {
-  "data-1p-ignore": true,
-  "data-lpignore": "true",
-  "data-bwignore": true,
-  "data-form-type": "other",
-};
 
 // One terse help line per group, rendered above the group's fields.
 const GROUP_NOTES: Record<string, string> = {
@@ -543,7 +536,7 @@ const GROUP_NOTES: Record<string, string> = {
     "Automatic reader and wallhop fallbacks send the article URL to a third-party proxy (Jina and wallhop.io by default). Turn them off to keep URLs local. " +
     "Registration email lets the render service submit your address to free registration forms. Clear it to stop these submissions.",
   Webhooks:
-    "Send episode.processed and episode.failed events to this URL. Leave it blank to disable webhooks. Save before sending a test.",
+    "Send episode.processed, episode.failed, and update.available events to this URL. Leave it blank to disable webhooks. Save before sending a test.",
   TTS:
     "Model and language apply to the next episode and are locked while a job runs. Other controls set chunk sizes and silence between chunks.",
   "TTS generation":
@@ -585,7 +578,6 @@ const ENDPOINT_MANAGED_KEYS = new Set([
   "CULVERT_ENABLED",
   "CULVERT_SERVER_URL",
 ]);
-const PROVIDER_OPTIONS = ["openai-compatible", "anthropic", "openrouter", "ollama"];
 // Keep in sync with the EXTRACTION_ENGINE Literal in backend/app/config.py. The
 // backend rejects any other value on PUT, so this list only drives the dropdown.
 const EXTRACTION_ENGINE_OPTIONS = ["direct", "firecrawl"];
@@ -614,15 +606,6 @@ const WHISPER_REMOTE_KEYS = new Set([
   "WHISPER_API_STRICT",
 ]);
 
-// Which provider-specific keys are relevant per provider. Keys not listed for
-// the selected provider are hidden (openrouter's base URL is fixed server-side;
-// anthropic has no base URL). Provider-agnostic keys (model, tuning) always show.
-const PROVIDER_FIELDS: Record<string, Set<string>> = {
-  "openai-compatible": new Set(["OPENAI_BASE_URL", "OPENAI_API_KEY"]),
-  anthropic: new Set(["ANTHROPIC_API_KEY"]),
-  openrouter: new Set(["OPENROUTER_API_KEY"]),
-  ollama: new Set(["OLLAMA_BASE_URL"]),
-};
 // Union of every provider's keys, derived so it can't drift from PROVIDER_FIELDS.
 const PROVIDER_SPECIFIC_KEYS = new Set(
   Object.values(PROVIDER_FIELDS).flatMap((s) => [...s])
@@ -677,14 +660,16 @@ function WebhookTest() {
 export default function SettingsRoute() {
   const qc = useQueryClient();
   const [params, setParams] = useSearchParams();
-  const activeCategory = CATEGORIES.find((category) => category.name.toLowerCase() === params.get("category")) ?? CATEGORIES[0];
+  const requestedSection = params.get("section");
+  // A deep link to a section outside the chosen category switches to the section's category.
+  const activeCategory =
+    CATEGORIES.find((category) => category.entries.some((name) => sectionSlug(name) === requestedSection)) ??
+    CATEGORIES.find((category) => category.name.toLowerCase() === params.get("category")) ??
+    CATEGORIES[0];
   // Shared app-wide auth status so a password change here also updates the
   // header (a separate query would leave the header's useAuth() stale).
-  const { status: authStatus, refresh: refreshAuth } = useAuth();
-  const settingsQ = useQuery({
-    queryKey: ["settings"],
-    queryFn: () => api<SettingsPayload>("/api/v1/settings"),
-  });
+  const { status: authStatus, loading: authLoading, refresh: refreshAuth } = useAuth();
+  const settingsQ = useSettings();
   const promptQ = useQuery({
     queryKey: ["prompt"],
     queryFn: () => api<PromptBody>("/api/v1/prompt"),
@@ -716,8 +701,10 @@ export default function SettingsRoute() {
     queryFn: () => api<unknown[]>("/api/v1/jobs?status=processing&per_page=1"),
     refetchInterval: 15000,
   });
+  // The key is only shown behind a password, so no reminder before one is set.
+  const encryption = settingsQ.data?.encryption;
+  const keyUnconfirmed = !!authStatus?.password_set && encryption?.key_source === "generated" && !encryption.key_acknowledged;
   const jobRunning = (activeJobsQ.data?.length ?? 0) > 0;
-  const healthQ = useHealthLive();
   const [draft, setDraft] = useState<Record<string, string>>({});
   const [resetKeys, setResetKeys] = useState<Set<string>>(new Set());
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
@@ -736,6 +723,21 @@ export default function SettingsRoute() {
       return next;
     });
   };
+  // CollapsibleSection opens in its own effect, which runs before this one, so the param is spent once seen.
+  // Held back until the sections that depend on loaded data have had their chance to render.
+  const sectionsReady = !authLoading && !settingsQ.isLoading;
+  useEffect(() => {
+    if (!requestedSection || !sectionsReady) return;
+    setParams(
+      (previous) => {
+        const next = new URLSearchParams(previous);
+        next.delete("section");
+        next.set("category", activeCategory.name.toLowerCase());
+        return next;
+      },
+      { replace: true },
+    );
+  }, [requestedSection, sectionsReady, activeCategory, setParams]);
   const clearSearch = () => {
     setQInput("");
     searchInputRef.current?.focus();
@@ -947,23 +949,28 @@ export default function SettingsRoute() {
     Feeds: <FeedsWidget />,
     "Feed rules": <FeedRulesWidget />,
     "Admin access": authStatus ? (
-      <SecuritySection passwordSet={authStatus.password_set} onChanged={refreshAuth} />
+      <>
+        <SecuritySection
+          passwordSet={authStatus.password_set}
+          tokenRequired={authStatus.setup_token_required}
+          onChanged={refreshAuth}
+        />
+        <EncryptionKeyReveal encryption={encryption} passwordSet={authStatus.password_set} isMacApp={!!authStatus.is_mac_app} />
+      </>
     ) : null,
     "Sidecar settings": <SidecarSettingsWidget />,
     Culvert: <CulvertSettings />,
     "System info": (
       <>
-        <ReadOnlyRow label="Version" value={healthQ.data?.version ?? "loading"} />
-        <ReadOnlyRow label="Uptime" value={formatUptime(healthQ.data?.uptime_seconds)} />
         <ReadOnlyRow label="Password set" value={String(authStatus?.password_set ?? "loading")} />
         <ReadOnlyRow label="Authenticated" value={String(authStatus?.authenticated ?? "loading")} />
-        <div className="flex flex-wrap justify-between gap-2 text-sm pt-1">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-sm pt-1">
           <span className="text-dim">API docs</span>
           <a
             href="/api/v1/docs"
             target="_blank"
             rel="noreferrer"
-            className="text-accent hover:underline"
+            className="text-accent hover:underline inline-flex items-center min-h-11"
           >
             /api/v1/docs
           </a>
@@ -1039,7 +1046,9 @@ export default function SettingsRoute() {
         <h1 className="text-2xl font-black tracking-tight">Settings</h1>
         <p className="text-sm text-dim mt-1">Choose a category or search all settings.</p>
       </div>
-      <EncryptionNotice encryption={settingsQ.data?.encryption} />
+      <EncryptionNotice encryption={encryption} keyUnconfirmed={keyUnconfirmed} />
+      <FinishSetupLink />
+      <SystemStatusSection />
       <div className="search-wrap">
         <span className="search-icon" aria-hidden="true" />
         <input
@@ -1088,9 +1097,11 @@ export default function SettingsRoute() {
       <div ref={searchRegionRef} id="settings-sections" className="settings-content space-y-4">
       {q && (
         <div className="settings-search-status" role="status">
-          <p>{matchedGroups.size === 0 ? `No settings match "${qInput.trim()}".` : `${matchedGroups.size} matching section${matchedGroups.size === 1 ? "" : "s"} across all categories`}</p>
-          {matchedGroups.size === 0 && <p className="text-dim mt-1">Try a name such as voice, password or chapters.</p>}
-          <button className="btn-ghost mt-3" type="button" onClick={clearSearch}>Back to {activeCategory.name}</button>
+          <div>
+            <p>{matchedGroups.size === 0 ? `No settings match "${qInput.trim()}".` : `${matchedGroups.size} matching section${matchedGroups.size === 1 ? "" : "s"} across all categories`}</p>
+            {matchedGroups.size === 0 && <p className="text-dim mt-1">Try a name such as voice, password or chapters.</p>}
+          </div>
+          <button className="btn-ghost shrink-0" type="button" onClick={clearSearch}>Back to {activeCategory.name}</button>
         </div>
       )}
       {presentByCategory.map((category) => {
@@ -1110,9 +1121,10 @@ export default function SettingsRoute() {
                     description={SECTION_SUMMARIES[name]}
                     badge={SECTION_BADGES[name]}
                     active={active}
-                    storageKey={name === "Admin access" ? "settings-section-security" : undefined}
+                    legacyStorageKey={name === "Admin access" ? "settings-section-security" : undefined}
                     searchKey={name}
                     defaultOpen={name === "System info"}
+                    openRequested={params.get("section") === sectionSlug(name)}
                   >
                     {widgets[name]}
                   </CollapsibleSection>
@@ -1128,12 +1140,14 @@ export default function SettingsRoute() {
                   active={active}
                   searchKey={group}
                   defaultOpen={group === "LLM"}
+                  openRequested={params.get("section") === sectionSlug(group)}
                 >
                   {GROUP_NOTES[group] && (
                     <p className="text-sm text-dim mb-4 leading-relaxed">{GROUP_NOTES[group]}</p>
                   )}
             {visible.map((key) => {
               const isBool = boolKeys.has(key);
+              const isNum = typeof settingsQ.data?.defaults[key] === "number";
               // Fixed-choice settings render as a dropdown; keys with dynamic
               // options or extra behavior (TTS model/language lock) keep their
               // own branch below.
@@ -1174,7 +1188,7 @@ export default function SettingsRoute() {
                   {key === "TTS_MODEL" || key === "TTS_LANGUAGE" ? (
                     <select
                       id={key}
-                      className="field"
+                      className="field field-select-sm"
                       value={draft[key] ?? ""}
                       disabled={jobRunning}
                       title={
@@ -1206,7 +1220,7 @@ export default function SettingsRoute() {
                   ) : selectOptions ? (
                     <select
                       id={key}
-                      className="field"
+                      className="field field-select-sm"
                       value={draft[key] ?? ""}
                       onChange={(e) =>
                         updateDraft(key, e.target.value)
@@ -1235,8 +1249,15 @@ export default function SettingsRoute() {
                   ) : (
                     <input
                       id={key}
-                      className={MASKED_KEYS.has(key) ? "field field-secret" : "field"}
+                      className={
+                        MASKED_KEYS.has(key)
+                          ? "field field-secret"
+                          : isNum
+                            ? "field field-num"
+                            : "field"
+                      }
                       type={MASKED_KEYS.has(key) ? SECRET_INPUT_TYPE : "text"}
+                      inputMode={isNum ? "decimal" : undefined}
                       autoComplete={MASKED_KEYS.has(key) ? "off" : undefined}
                       {...(MASKED_KEYS.has(key) ? PASSWORD_MANAGER_IGNORE : {})}
                       value={draft[key] ?? ""}
@@ -1300,260 +1321,6 @@ export default function SettingsRoute() {
       )}
     </div>
     </SettingsSearchContext.Provider>
-  );
-}
-
-function formatUptime(seconds: number | undefined): string {
-  if (seconds === undefined) return "loading";
-  const d = Math.floor(seconds / 86400);
-  const h = Math.floor((seconds % 86400) / 3600);
-  const m = Math.floor((seconds % 3600) / 60);
-  const parts = [];
-  if (d) parts.push(`${d}d`);
-  if (h) parts.push(`${h}h`);
-  parts.push(`${m}m`);
-  return parts.join(" ");
-}
-
-function ModelField({
-  value,
-  provider,
-  draft,
-  onChange,
-}: {
-  value: string;
-  provider: string;
-  draft: Record<string, string>;
-  onChange: (v: string) => void;
-}) {
-  const qc = useQueryClient();
-  // The backend lists models for the SAVED provider/base URL (it resolves them
-  // from runtime settings, not the request), so the key is provider-only.
-  // Saving settings invalidates this query; "refresh" flushes the server cache.
-  const modelsQ = useQuery({
-    queryKey: ["llm-models", provider],
-    queryFn: () =>
-      api<LlmModelsResponse>(
-        `/api/v1/llm/models?provider=${encodeURIComponent(provider)}`
-      ),
-    enabled: provider !== "",
-    staleTime: 60_000,
-  });
-  const refreshM = useMutation({
-    mutationFn: () =>
-      api<LlmModelsResponse>(
-        `/api/v1/llm/models/refresh?provider=${encodeURIComponent(provider)}`,
-        { method: "POST" }
-      ),
-    onSuccess: (data) => qc.setQueryData(["llm-models", provider], data),
-  });
-
-  const models = modelsQ.data?.models ?? [];
-  const ids = models.map((m) => m.id);
-  // Stored value not in the live list: keep it selectable (orphan option) so a
-  // saved model that the endpoint no longer reports isn't silently dropped.
-  const isOrphan = value !== "" && !ids.includes(value);
-  const [freeText, setFreeText] = useState(false);
-  const testConfigKey = JSON.stringify({
-    provider,
-    openaiBaseUrl: draft.OPENAI_BASE_URL,
-    ollamaBaseUrl: draft.OLLAMA_BASE_URL,
-    openaiKey: draft.OPENAI_API_KEY,
-    anthropicKey: draft.ANTHROPIC_API_KEY,
-    openrouterKey: draft.OPENROUTER_API_KEY,
-  });
-  const testM = useMutation({
-    mutationFn: (_configKey: string) => {
-      const baseUrl =
-        provider === "ollama" ? draft.OLLAMA_BASE_URL : draft.OPENAI_BASE_URL;
-      const keyName =
-        provider === "anthropic"
-          ? "ANTHROPIC_API_KEY"
-          : provider === "openrouter"
-            ? "OPENROUTER_API_KEY"
-            : "OPENAI_API_KEY";
-      const draftKey = draft[keyName];
-      return api<LlmConnectionTestResponse>("/api/v1/llm/test", {
-        method: "POST",
-        body: JSON.stringify({
-          provider,
-          base_url: baseUrl || null,
-          api_key: draftKey ?? "",
-        }),
-      });
-    },
-  });
-
-  const testControl = (
-    <>
-      <button
-        type="button"
-        className="btn-ghost"
-        disabled={testM.isPending || provider === ""}
-        onClick={() => testM.mutate(testConfigKey)}
-      >
-        {testM.isPending ? "Testing..." : "Test provider"}
-      </button>
-      {testM.data && testM.variables === testConfigKey && (
-        <span className={`text-sm ${testM.data.ok ? "text-accent" : "text-danger"}`} role={testM.data.ok ? "status" : "alert"}>
-          {testM.data.detail}
-        </span>
-      )}
-      {testM.isError && testM.variables === testConfigKey && (
-        <span className="text-sm text-danger" role="alert">Provider test failed.</span>
-      )}
-    </>
-  );
-
-  if (freeText) {
-    return (
-      <div className="flex flex-wrap items-center gap-2">
-        <input
-          id="LLM_MODEL"
-          className="field flex-1 min-w-[12rem]"
-          value={value}
-          placeholder="Model ID"
-          onChange={(e) => onChange(e.target.value)}
-        />
-        <button type="button" className="btn-ghost" onClick={() => setFreeText(false)}>
-          Choose from list
-        </button>
-        {testControl}
-      </div>
-    );
-  }
-
-  return (
-    <div className="flex flex-wrap items-center gap-2">
-      <select
-        id="LLM_MODEL"
-        className="field flex-1 min-w-[12rem]"
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-      >
-        <option value="">(none)</option>
-        {isOrphan && <option value={value}>{value} (saved)</option>}
-        {models.map((m) => (
-          <option key={m.id} value={m.id}>
-            {m.name}
-          </option>
-        ))}
-      </select>
-      <button
-        type="button"
-        className="btn-ghost"
-        disabled={refreshM.isPending || provider === ""}
-        onClick={() => refreshM.mutate()}
-        title="Refresh model list from provider"
-      >
-        {refreshM.isPending ? "..." : "refresh"}
-      </button>
-      <button type="button" className="btn-ghost" onClick={() => setFreeText(true)}>
-        Custom model
-      </button>
-      {testControl}
-    </div>
-  );
-}
-
-function SecuritySection({
-  passwordSet,
-  onChanged,
-}: {
-  passwordSet: boolean;
-  onChanged: () => void;
-}) {
-  const [current, setCurrent] = useState("");
-  const [next, setNext] = useState("");
-  const [msg, setMsg] = useState<string | null>(null);
-
-  const m = useMutation({
-    mutationFn: (clear: boolean) => {
-      const body: Record<string, string> = { new_password: clear ? "" : next };
-      if (passwordSet) body.current_password = current;
-      return api("/api/v1/auth/password", { method: "PUT", body: JSON.stringify(body) });
-    },
-    onSuccess: (_data, clear) => {
-      setMsg(clear ? "Password removed" : "Password saved");
-      setCurrent("");
-      setNext("");
-      onChanged();
-      setTimeout(() => setMsg(null), 2500);
-    },
-    onError: (e) => {
-      if (e instanceof ApiError) {
-        if (e.status === 401) setMsg("Current password is incorrect");
-        else if (e.status === 400)
-          setMsg(
-            typeof e.detail === "object" && e.detail && "detail" in e.detail
-              ? String((e.detail as { detail: unknown }).detail)
-              : "Invalid request"
-          );
-        else setMsg(`error ${e.status}`);
-      } else {
-        setMsg((e as Error).message);
-      }
-    },
-  });
-
-  return (
-    <section className="space-y-3">
-      {!passwordSet && (
-        <p className="text-danger text-sm">
-          No password is set. Set one below to restrict admin access.
-        </p>
-      )}
-      {passwordSet && (
-        <div>
-          <label className="label" htmlFor="cur-pw">
-            Current password
-          </label>
-          <input
-            id="cur-pw"
-            className="field"
-            type="password"
-            autoComplete="current-password"
-            value={current}
-            onChange={(e) => setCurrent(e.target.value)}
-          />
-        </div>
-      )}
-      <div>
-        <label className="label" htmlFor="new-pw">
-          {passwordSet ? "New password (minimum 8 characters)" : "Password (minimum 8 characters)"}
-        </label>
-        <input
-          id="new-pw"
-          className="field"
-          type="password"
-          autoComplete="new-password"
-          value={next}
-          onChange={(e) => setNext(e.target.value)}
-        />
-      </div>
-      <div className="flex items-center gap-3 flex-wrap">
-        <button
-          className="btn-primary"
-          disabled={m.isPending || next.length < 8}
-          onClick={() => m.mutate(false)}
-        >
-          {passwordSet ? "Change password" : "Set password"}
-        </button>
-        {passwordSet && (
-          <button
-            className="btn-ghost btn-danger"
-            disabled={m.isPending}
-            onClick={() => {
-              if (confirm("Remove the password and reopen the admin UI to anyone?"))
-                m.mutate(true);
-            }}
-          >
-            Remove password
-          </button>
-        )}
-      <StatusMessage msg={msg} />
-      </div>
-    </section>
   );
 }
 
@@ -1732,12 +1499,12 @@ function CorrectionsTable({ initial }: { initial: Record<string, CorrectionEntry
         </p>
       </div>
       <LexiconLookup />
-      <div className="space-y-2">
+      <div className="space-y-2.5">
         {rows.map((row) => {
           const patch = (p: Partial<Row>) =>
             setRows((rs) => rs.map((r) => (r.id === row.id ? { ...r, ...p } : r)));
           return (
-            <div key={row.id} className="flex flex-wrap items-center gap-2">
+            <div key={row.id} className="rule-card flex flex-wrap items-center gap-2">
               <input
                 className="field flex-1 min-w-[8rem]"
                 placeholder="word"
@@ -1753,7 +1520,7 @@ function CorrectionsTable({ initial }: { initial: Record<string, CorrectionEntry
                 onChange={(e) => patch({ v: e.target.value })}
               />
               <select
-                className="field w-28"
+                className="field w-[6.75rem] px-2.5"
                 aria-label="Correction type"
                 value={row.mode}
                 onChange={(e) => patch({ mode: e.target.value as Mode })}
@@ -1762,9 +1529,10 @@ function CorrectionsTable({ initial }: { initial: Record<string, CorrectionEntry
                 <option value="word">word</option>
                 <option value="spell">spell</option>
               </select>
-              <label className="text-sm text-mute flex items-center gap-1" title="case-sensitive">
+              <label className="text-sm text-mute inline-flex items-center gap-1.5 min-h-11 px-1 cursor-pointer" title="Case sensitive">
                 <input
                   type="checkbox"
+                  className="w-4 h-4 shrink-0 accent-accent"
                   aria-label="Case sensitive"
                   checked={row.caseSensitive}
                   onChange={(e) => patch({ caseSensitive: e.target.checked })}
@@ -1772,7 +1540,8 @@ function CorrectionsTable({ initial }: { initial: Record<string, CorrectionEntry
                 Aa
               </label>
               <button
-                className="text-mute hover:text-danger flex items-center justify-center w-8"
+                type="button"
+                className="btn-ghost btn-danger ml-auto sm:ml-0"
                 aria-label="Remove pronunciation correction"
                 onClick={() => setRows((rs) => rs.filter((r) => r.id !== row.id))}
               >
@@ -1979,13 +1748,13 @@ function SourceFallbacksTable({ initial }: { initial: SourceFallbacksConfig }) {
       </p>
 
       <div className="flex flex-wrap items-end gap-4">
-        <div>
+        <div className="w-full sm:w-auto sm:flex-1 sm:max-w-sm">
           <label className="label" htmlFor="fb-default-proxy">
             Default strategy
           </label>
           <select
             id="fb-default-proxy"
-            className="field w-56"
+            className="field"
             value={defaultProxy}
             onChange={(e) => setDefaultProxy(e.target.value)}
           >
@@ -2002,7 +1771,7 @@ function SourceFallbacksTable({ initial }: { initial: SourceFallbacksConfig }) {
           </label>
           <input
             id="fb-min-chars"
-            className="field w-36"
+            className="field field-num"
             type="number"
             min={1}
             value={minChars}
@@ -2040,7 +1809,7 @@ function SourceFallbacksTable({ initial }: { initial: SourceFallbacksConfig }) {
                 </p>
               )}
               <select
-                className="field w-full sm:w-96"
+                className="field w-full sm:max-w-lg"
                 aria-label={`Extraction strategy for ${host}`}
                 value={row.proxy}
                 onChange={(e) => patch({ proxy: e.target.value })}
@@ -2168,230 +1937,6 @@ function LexiconLookup() {
   );
 }
 
-const VOICE_ACCEPT = ".wav,.mp3,.m4a,.aac,.flac,.ogg,.oga,.opus,audio/*";
-
-function VoiceUploadButton({
-  replace,
-  onPick,
-}: {
-  replace: boolean;
-  onPick: (file: File) => void;
-}) {
-  return (
-    <label className="btn-ghost cursor-pointer">
-      {replace ? "Replace" : "Upload"}
-      <input
-        type="file"
-        accept={VOICE_ACCEPT}
-        className="sr-only"
-        onChange={(e) => {
-          const f = e.target.files?.[0];
-          if (f) onPick(f);
-          e.target.value = "";
-        }}
-      />
-    </label>
-  );
-}
-
-// One card per voice slot: badge, name (a rename input), duration, an inline player
-// for the stored clip, then Replace / Audition / Clear. Clear is omitted (onClear
-// undefined) for the last filled slot, so at least one voice always stays loaded.
-function VoiceRow({
-  badge,
-  name,
-  filled,
-  durationSecs,
-  previewUrl,
-  onUpload,
-  onAudition,
-  auditioning,
-  onClear,
-}: {
-  badge: string;
-  name: ReactNode;
-  filled: boolean;
-  durationSecs: number | null;
-  previewUrl: string;
-  onUpload: (file: File) => void;
-  onAudition: () => void;
-  auditioning: boolean;
-  onClear?: () => void;
-}) {
-  return (
-    <div className="card p-3 space-y-2">
-      <div className="flex items-center gap-2">
-        <span className="format-badge">{badge}</span>
-        {name}
-        <span className="text-sm text-mute shrink-0">
-          {filled ? `${durationSecs ?? "?"}s` : "empty"}
-        </span>
-      </div>
-      {filled && (
-        <audio controls src={previewUrl} className="w-full" aria-label={`Preview reference voice slot ${badge}`} />
-      )}
-      <div className="flex flex-wrap gap-2">
-        <VoiceUploadButton replace={filled} onPick={onUpload} />
-        {filled && (
-          <button className="btn-ghost" disabled={auditioning} onClick={onAudition}>
-            {auditioning ? "Auditioning..." : "Audition"}
-          </button>
-        )}
-        {filled && onClear && (
-          <button className="btn-ghost btn-danger" onClick={onClear}>
-            Clear
-          </button>
-        )}
-      </div>
-    </div>
-  );
-}
-
-// Voices section: five slots, each with the same controls -- inline preview of the
-// stored clip, audition (a TTS sample), replace, and clear. Uploads accept any common
-// audio format; the backend transcodes non-WAV to WAV with ffmpeg.
-function VoicesWidget() {
-  const qc = useQueryClient();
-  const slotsQ = useQuery({
-    queryKey: ["voice-slots"],
-    queryFn: () => api<VoiceSlot[]>("/api/v1/reference/slots"),
-    staleTime: 60_000,
-  });
-  const [msg, setMsg] = useState<string | null>(null);
-  const [auditionUrl, setAuditionUrl] = useState<string | null>(null);
-  const [auditioning, setAuditioning] = useState<string | null>(null);
-  const [sample, setSample] = useState(
-    "But I must explain to you how all this mistaken idea of denouncing of a pleasure and praising pain was born and I will give you a complete account of the system, and expound the actual teachings of the great explorer of the truth, the master-builder of human happiness.",
-  );
-  // Bumped after any upload/clear so the inline preview <audio> refetches the
-  // changed clip instead of replaying the browser-cached one.
-  const [bust, setBust] = useState(0);
-
-  useEffect(
-    () => () => {
-      if (auditionUrl) URL.revokeObjectURL(auditionUrl);
-    },
-    [auditionUrl]
-  );
-
-  const sendForm = async (path: string, method: string, fd?: FormData): Promise<Response> => {
-    const headers: Record<string, string> = {};
-    const csrf = readCsrf();
-    if (csrf) headers["X-CSRF-Token"] = csrf;
-    return fetch(path, { method, body: fd, credentials: "include", headers });
-  };
-
-  const invalidate = () => {
-    setBust((b) => b + 1);
-    qc.invalidateQueries({ queryKey: ["voice-slots"] });
-  };
-
-  const upload = async (path: string, f: File, ok: string) => {
-    setMsg("Uploading...");
-    const fd = new FormData();
-    fd.append("voice", f);
-    const r = await sendForm(path, "POST", fd);
-    setMsg(r.ok ? ok : `upload failed (${r.status})`);
-    if (r.ok) invalidate();
-  };
-
-  const audition = async (key: string, path: string) => {
-    if (sample.trim().length < 4) {
-      setMsg("Audition sample text must be at least 4 characters");
-      return;
-    }
-    setAuditioning(key);
-    setMsg(null);
-    const fd = new FormData();
-    fd.append("sample_text", sample);
-    const r = await sendForm(path, "POST", fd);
-    setAuditioning(null);
-    if (!r.ok) {
-      setMsg(`audition failed (${r.status})`);
-      return;
-    }
-    setAuditionUrl(URL.createObjectURL(await r.blob()));
-  };
-
-  const clearSlot = async (slot: number) => {
-    if (!confirm(`Clear voice slot ${slot}?`)) return;
-    try {
-      await api(`/api/v1/reference/slots/${slot}`, { method: "DELETE" });
-      invalidate();
-    } catch (e) {
-      const status = e instanceof ApiError ? e.status : 0;
-      setMsg(
-        status === 409
-          ? "cannot clear the only loaded voice; add another slot first"
-          : `slot ${slot} clear failed`,
-      );
-    }
-  };
-
-  const renameSlot = async (slot: number, label: string) => {
-    const fd = new FormData();
-    fd.append("label", label);
-    const r = await sendForm(`/api/v1/reference/slots/${slot}/label`, "PUT", fd);
-    setMsg(r.ok ? `slot ${slot} renamed` : `rename failed (${r.status})`);
-    if (r.ok) qc.invalidateQueries({ queryKey: ["voice-slots"] });
-  };
-
-  const slots = slotsQ.data ?? [];
-  const filledCount = slots.filter((s) => s.filled).length;
-
-  return (
-    <div className="space-y-3">
-      <p className="text-sm text-mute">
-        A random filled slot narrates each episode unless you choose a voice on Home.
-        Keep at least one slot loaded. Upload WAV, MP3, M4A, FLAC or OGG.
-      </p>
-      <div>
-        <label className="label" htmlFor="voice-sample">
-          Audition sample text
-        </label>
-        <textarea
-          id="voice-sample"
-          className="field min-h-[120px] resize-y"
-          value={sample}
-          onChange={(e) => setSample(e.target.value)}
-        />
-      </div>
-      <StatusMessage msg={msg} as="p" />
-      {auditionUrl && (
-        <audio src={auditionUrl} controls autoPlay className="w-full" aria-label="Generated voice audition" />
-      )}
-
-      {slots.map((s) => (
-        <VoiceRow
-          key={s.slot}
-          badge={String(s.slot)}
-          name={
-            <input
-              className="field flex-1"
-              defaultValue={s.label ?? ""}
-              placeholder={`Slot ${s.slot} label`}
-              aria-label={`Name for reference voice slot ${s.slot}`}
-              onBlur={(e) => {
-                if ((e.target.value ?? "") !== (s.label ?? "")) renameSlot(s.slot, e.target.value);
-              }}
-            />
-          }
-          filled={s.filled}
-          durationSecs={s.duration_secs}
-          previewUrl={`/api/v1/reference/slots/${s.slot}/preview?v=${bust}`}
-          onUpload={(f) => upload(`/api/v1/reference/slots/${s.slot}`, f, `slot ${s.slot} saved`)}
-          onAudition={() =>
-            audition(`slot-${s.slot}`, `/api/v1/reference/slots/${s.slot}/audition`)
-          }
-          auditioning={auditioning === `slot-${s.slot}`}
-          // The last filled slot has no Clear -- at least one voice must stay loaded.
-          onClear={s.filled && filledCount > 1 ? () => clearSlot(s.slot) : undefined}
-        />
-      ))}
-    </div>
-  );
-}
-
 // End-of-episode chime: a single uploaded clip appended to every episode when the
 // CHIME_ENABLED toggle below is on. Uploading a clip and enabling it are separate --
 // the toggle and status line make the active state explicit. One slot, like voices.
@@ -2404,12 +1949,10 @@ function ChimeWidget() {
   });
   // Reuses the shared ["settings"] query (deduped by React Query) so the CHIME_ENABLED
   // toggle reflects the same effective value as the generic settings form.
-  const settingsQ = useQuery({
-    queryKey: ["settings"],
-    queryFn: () => api<SettingsPayload>("/api/v1/settings"),
-  });
+  const settingsQ = useSettings();
   const [msg, setMsg] = useState<string | null>(null);
   const [bust, setBust] = useState(0);
+  const { ask, dialog } = useConfirm();
 
   const enabled = Boolean(
     settingsQ.data?.values.CHIME_ENABLED ?? settingsQ.data?.defaults.CHIME_ENABLED
@@ -2440,7 +1983,6 @@ function ChimeWidget() {
   };
 
   const clear = async () => {
-    if (!confirm("Remove the end-of-episode chime?")) return;
     try {
       await api("/api/v1/chime", { method: "DELETE" });
       setMsg("Chime removed");
@@ -2455,7 +1997,7 @@ function ChimeWidget() {
   return (
     <div className="space-y-3">
       <p className="text-sm text-mute">
-        Plays at the end of every episode. Upload WAV, MP3, M4A, FLAC or OGG, trimmed to 15 seconds.
+        Plays at the end of every episode. Upload WAV, MP3, M4A, FLAC, or OGG, trimmed to 15 seconds.
       </p>
       <div className="flex items-center justify-between gap-3 py-1">
         <label className="label mb-0" htmlFor="CHIME_ENABLED">
@@ -2499,12 +2041,26 @@ function ChimeWidget() {
         {data?.present && (
           <>
             <span className="text-sm text-mute">Chime: {data.duration_secs} seconds</span>
-            <button className="btn-ghost btn-danger" onClick={clear}>
+            <button
+              className="btn-ghost btn-danger"
+              onClick={(e) =>
+                ask(
+                  {
+                    title: "Remove the end-of-episode chime?",
+                    confirmLabel: "Remove",
+                    busyLabel: "Removing...",
+                    onConfirm: clear,
+                  },
+                  e
+                )
+              }
+            >
               Clear
             </button>
           </>
         )}
       </div>
+      {dialog}
     </div>
   );
 }
@@ -2703,6 +2259,11 @@ function SidecarSettingsWidget() {
                 Sidecar is offline. Saved overrides can still be edited for when it returns.
               </p>
             )}
+            {state.secret_note && (
+              <p className="text-danger text-sm" role="alert">
+                {state.secret_note}
+              </p>
+            )}
             {state.pending && (
               <p className="text-danger text-sm" role="status">
                 Saved settings have not reached the sidecar yet.
@@ -2733,7 +2294,7 @@ function SidecarSettingsWidget() {
                       {key === "LOG_LEVEL" || key === "LOG_FORMAT" ? (
                         <select
                           id={id}
-                          className="field"
+                          className="field field-select-sm"
                           value={draft[storageKey] ?? ""}
                           onChange={(e) => updateField(group.key, key, e.target.value)}
                         >
@@ -2749,7 +2310,7 @@ function SidecarSettingsWidget() {
                       ) : (
                         <input
                           id={id}
-                          className="field"
+                          className={SIDECAR_NUMERIC_KEYS.has(key) ? "field field-num" : "field"}
                           type={SIDECAR_NUMERIC_KEYS.has(key) ? "number" : "text"}
                           min={SIDECAR_NUMERIC_KEYS.has(key) ? 0 : undefined}
                           step={SIDECAR_NUMERIC_KEYS.has(key) ? "any" : undefined}

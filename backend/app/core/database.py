@@ -31,6 +31,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+from app.core import paths
 from app.services import lexicon
 
 logger = logging.getLogger("app.core.database")
@@ -40,6 +41,18 @@ LOCK_FILENAME = ".migration.lock"
 REFERENCE_LOCK_FILENAME = ".reference.lock"
 LEXICON_SYNC_LOCK_FILENAME = ".lexicon-sync.lock"
 BACKUP_PREFIX = "podcast.db.backup-"
+
+
+@contextmanager
+def write_transaction(conn: sqlite3.Connection) -> Iterator[None]:
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        yield
+        conn.execute("COMMIT")
+    except BaseException:
+        if conn.in_transaction:
+            conn.execute("ROLLBACK")
+        raise
 
 
 def db_path(data_dir: Path) -> Path:
@@ -431,7 +444,7 @@ def _legacy_corrections_path() -> Path:
     """Where the pre-0.12.0 bind-mounted pronunciation dictionary lives, read once
     by the import migration. A function (not a constant) so tests can patch it."""
 
-    return Path(__file__).parent.parent / "corrections" / "pronunciation.json"
+    return paths.corrections_dir() / "pronunciation.json"
 
 
 def _m011_import_corrections_to_db(conn: sqlite3.Connection) -> None:
@@ -1018,6 +1031,18 @@ def _m035_book_m4b(conn: sqlite3.Connection) -> None:
     )
 
 
+def _m036_service_events(conn: sqlite3.Connection) -> None:
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS service_events ("
+        "kind TEXT PRIMARY KEY, "
+        "at TEXT NOT NULL, "
+        "outcome TEXT NOT NULL, "
+        "provider TEXT, "
+        "model TEXT, "
+        "error_class TEXT)"
+    )
+
+
 MIGRATIONS: list[tuple[str, Migration]] = [
     ("001_initial_schema", _m001_initial_schema),
     ("002_settings_kv", _m002_settings_kv),
@@ -1054,6 +1079,7 @@ MIGRATIONS: list[tuple[str, Migration]] = [
     ("033_short_chapters_selectable", _m033_short_chapters_selectable),
     ("034_feeds", _m034_feeds),
     ("035_book_m4b", _m035_book_m4b),
+    ("036_service_events", _m036_service_events),
 ]
 
 

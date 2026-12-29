@@ -1,8 +1,9 @@
-import { KeyboardEvent, useEffect, useId, useRef, useState } from "react";
+import { useId, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError, Book, BookChapter } from "../lib/api";
 import { statusTag } from "../lib/format";
 import { isBookBusy, useBookPollMs } from "../lib/polling";
+import { Modal } from "./Modal";
 
 const LOCKED = ["done", "queued", "processing"];
 
@@ -20,8 +21,6 @@ export default function ChapterPicker({ bookId, voice, onClose }: Props) {
   const qc = useQueryClient();
   const pollMs = useBookPollMs();
   const uid = useId();
-  const headingRef = useRef<HTMLHeadingElement>(null);
-  useEffect(() => headingRef.current?.focus(), []);
   const bookQ = useQuery({
     queryKey: ["books", bookId],
     queryFn: () => api<Book>(`/api/v1/books/${bookId}`),
@@ -61,10 +60,6 @@ export default function ChapterPicker({ bookId, voice, onClose }: Props) {
     setEdited(next);
   };
 
-  const onKeyDown = (e: KeyboardEvent) => {
-    if (e.key === "Escape") onClose();
-  };
-
   const selectAll = () => setEdited(new Set(enabledIndexes));
   const selectDefaults = () => setEdited(defaultTicks(chapters));
   const selectNone = () => setEdited(new Set());
@@ -81,93 +76,95 @@ export default function ChapterPicker({ bookId, voice, onClose }: Props) {
         : `slot ${voice}`;
 
   return (
-    <section
-      role="dialog"
-      aria-label={book?.title ?? "Chapters"}
-      className="card p-4 mt-3"
-      onKeyDown={onKeyDown}
-    >
-      <div className="flex items-center justify-between gap-3 mb-3 flex-wrap">
-        <h3 ref={headingRef} tabIndex={-1} className="text-sm font-bold truncate min-w-0">
-          {book?.title ?? "Loading..."}
-        </h3>
-        <div className="flex items-center gap-2">
-          <button type="button" className="btn-ghost text-xs" onClick={selectAll}>
-            Select all
-          </button>
-          <button type="button" className="btn-ghost text-xs" onClick={selectDefaults}>
-            Defaults
-          </button>
-          <button type="button" className="btn-ghost text-xs" onClick={selectNone}>
-            None
-          </button>
+    <Modal
+      onClose={onClose}
+      ariaLabel={book?.title ?? "Chapters"}
+      panelClassName="max-w-lg"
+      header={
+        <div className="flex items-center justify-between gap-3 flex-wrap min-w-0 flex-1">
+          <h3 className="text-sm font-bold truncate min-w-0">{book?.title ?? "Loading..."}</h3>
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" className="btn-ghost text-xs whitespace-nowrap" onClick={selectAll}>
+              Select all
+            </button>
+            <button type="button" className="btn-ghost text-xs whitespace-nowrap" onClick={selectDefaults}>
+              Defaults
+            </button>
+            <button type="button" className="btn-ghost text-xs whitespace-nowrap" onClick={selectNone}>
+              None
+            </button>
+          </div>
         </div>
-      </div>
-      {bookQ.isError && (
-        <p className="text-danger text-sm" role="alert">
-          Chapters could not be loaded.
-        </p>
-      )}
-      <ul className="space-y-1 max-h-96 overflow-y-auto">
-        {chapters.map((c) => {
-          const enabled = isEnabled(c);
-          const note = !c.selectable
-            ? "no text"
-            : c.status !== "not_queued"
-              ? c.status
-              : c.short
-                ? "short"
-                : null;
-          return (
-            <li key={c.index} className={`flex items-center gap-3 text-sm py-1${enabled ? "" : " text-mute"}`}>
-              <input
-                id={`${uid}-c${c.index}`}
-                type="checkbox"
-                checked={ticked.includes(c.index)}
-                disabled={!enabled}
-                onChange={() => toggle(c.index)}
-                aria-describedby={`${uid}-d${c.index}`}
-              />
-              <span className="text-xs text-mute w-6 shrink-0 text-right">{c.index}</span>
-              <label
-                htmlFor={`${uid}-c${c.index}`}
-                className={`flex-1 min-w-0 truncate${enabled ? " cursor-pointer" : ""}`}
-              >
-                {c.title}
-              </label>
-              <span id={`${uid}-d${c.index}`} className="text-xs text-mute shrink-0">
-                {c.word_count} words
-                {note && (
-                  <span className={`tag ${c.selectable && c.status !== "not_queued" ? statusTag(c.status) : "tag-cancelled"} ml-2`}>
-                    {note}
-                  </span>
-                )}
-              </span>
-            </li>
-          );
-        })}
-      </ul>
-      {error && (
-        <p className="text-danger text-sm mt-2 break-words" role="alert">
-          {error}
-        </p>
-      )}
-      <div className="flex items-center justify-between gap-3 mt-3 flex-wrap">
-        <span className="text-xs text-mute">Voice: {voiceLabel}</span>
-        <div className="flex items-center gap-2">
-          <button type="button" className="btn-ghost text-xs" onClick={onClose}>
+      }
+      footer={
+        <>
+          {error && (
+            <p className="text-danger text-sm break-words w-full" role="alert">
+              {error}
+            </p>
+          )}
+          <span className="text-xs text-mute mr-auto">Voice: {voiceLabel}</span>
+          <button type="button" className="btn-ghost text-xs whitespace-nowrap" onClick={onClose}>
             Close
           </button>
           <button
             type="button"
-            className="btn-primary"
+            className="btn-primary whitespace-nowrap"
             disabled={ticked.length === 0 || queueM.isPending}
             onClick={submitSelection}
           >
             {`Narrate ${ticked.length} chapter${ticked.length === 1 ? "" : "s"}`}
           </button>
-        </div>
+        </>
+      }
+    >
+      <div className="p-4">
+        {bookQ.isError && (
+          <p className="text-danger text-sm" role="alert">
+            Chapters could not be loaded.
+          </p>
+        )}
+        <ul className="space-y-1">
+          {chapters.map((c) => {
+            const enabled = isEnabled(c);
+            const note = !c.selectable
+              ? "no text"
+              : c.status !== "not_queued"
+                ? c.status
+                : c.short
+                  ? "short"
+                  : null;
+            return (
+              <li key={c.index} className={`flex items-center gap-3 text-sm min-h-11${enabled ? "" : " text-mute"}`}>
+                <input
+                  id={`${uid}-c${c.index}`}
+                  type="checkbox"
+                  className="w-4 h-4 shrink-0 accent-accent"
+                  checked={ticked.includes(c.index)}
+                  disabled={!enabled}
+                  onChange={() => toggle(c.index)}
+                  aria-describedby={`${uid}-d${c.index}`}
+                />
+                <span className="text-xs text-mute w-6 shrink-0 text-right">{c.index}</span>
+                <label
+                  htmlFor={`${uid}-c${c.index}`}
+                  className={`flex-1 min-w-0 min-h-11 flex items-center${enabled ? " cursor-pointer" : ""}`}
+                >
+                  <span className="truncate">{c.title}</span>
+                </label>
+                <span id={`${uid}-d${c.index}`} className="text-xs text-mute shrink-0">
+                  {c.word_count} words
+                  {note && (
+                    <span className={`tag ${c.selectable && c.status !== "not_queued" ? statusTag(c.status) : "tag-cancelled"} ml-2`}>
+                      {note}
+                    </span>
+                  )}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
       </div>
-    </section>
+    </Modal>
   );
 }

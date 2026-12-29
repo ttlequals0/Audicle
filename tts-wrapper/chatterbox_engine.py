@@ -47,8 +47,11 @@ from engine import (
     trim_edge_silence,
 )
 from log_setup import capture_stdout
+from memory import empty_device_cache
 
 logger = logging.getLogger("tts.chatterbox")
+
+_MPS_OOM_MESSAGE = "MPS backend out of memory"
 
 
 class ChatterboxEngine:
@@ -107,8 +110,8 @@ class ChatterboxEngine:
             self._model = None
             self.model_loaded = False
             self.reference_loaded = False
-            if self._torch is not None and self._torch.cuda.is_available():
-                self._torch.cuda.empty_cache()
+            if self._torch is not None:
+                empty_device_cache(self._torch)
         finally:
             self._gpu_lock.release()
 
@@ -249,6 +252,12 @@ class ChatterboxEngine:
             wav_array = await asyncio.to_thread(self._run_inference, text, params)
         except self._torch.cuda.OutOfMemoryError as exc:
             self._torch.cuda.empty_cache()
+            raise GPUOutOfMemoryError(str(exc)) from exc
+        except RuntimeError as exc:
+            # MPS reports out-of-memory as a plain RuntimeError.
+            if _MPS_OOM_MESSAGE not in str(exc):
+                raise
+            self._torch.mps.empty_cache()
             raise GPUOutOfMemoryError(str(exc)) from exc
         return pcm16_wav_bytes(wav_array, self.sample_rate)
 

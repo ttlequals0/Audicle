@@ -23,6 +23,7 @@ from urllib.parse import urlsplit
 
 import certifi
 from websockets.exceptions import ConnectionClosed, InvalidHandshake, InvalidStatus
+from websockets.sync.client import ClientConnection
 from websockets.sync.client import connect as ws_connect
 
 from app.culvert import identity as culvert_identity
@@ -31,7 +32,7 @@ from app.culvert.identity import Identity
 from app.culvert.status import CulvertStatus, State, clamp_idle_expiry_days
 from app.culvert.urls import valid_server_url
 from app.services import secrets_crypto
-from app.version import __version__
+from app.version import app_user_agent
 
 logger = logging.getLogger('app.culvert.client')
 
@@ -88,10 +89,6 @@ class DispatchResult(Protocol):
 class Dispatcher(Protocol):
     def __call__(self, method: str, path: str, query: str, headers: dict, client_ip: str,
                  chunk_bytes: int) -> DispatchResult: ...
-
-
-def app_user_agent() -> str:
-    return f'Audicle/{__version__}'
 
 
 class RotationOutcome(StrEnum):
@@ -155,6 +152,17 @@ def connect_uri(server_url: str) -> str:
     parts = urlsplit(server_url)
     scheme = 'wss' if parts.scheme == 'https' else 'ws'
     return f'{scheme}://{parts.netloc}{parts.path.rstrip("/")}{CONNECT_PATH}'
+
+
+class _RelayConnection(ClientConnection):
+    def handshake(self, *args, **kwargs):
+        try:
+            super().handshake(*args, **kwargs)
+        except InvalidStatus as exc:
+            # The WebSocket client forwards custom credentials on redirects.
+            if 300 <= exc.response.status_code < 400:
+                raise InvalidHandshake('Culvert requires a direct relay URL') from exc
+            raise
 
 
 def _tls_context():
@@ -733,6 +741,7 @@ class CulvertClient:
             ping_timeout=PING_TIMEOUT_SECONDS,
             max_size=MAX_FRAME_BYTES,
             logger=ws_logger,
+            create_connection=_RelayConnection,
         )
 
     def _stored_pending(self):
@@ -772,34 +781,35 @@ class CulvertClient:
         """One connect and serve cycle; returns the wait before the next one, or None to stop."""
         if self._ever_connected or self._failures:
             self.status.set(State.RECONNECTING)
-        pending = self._stored_pending()
-        try:
-            ws = self._open(self._identity.instance_secret)
-            if pending:
-                self._clear_pending()
-        except InvalidStatus as exc:
-            if not (pending and _secret_rejected(exc.response)):
-                return self._on_rejected(exc.response)
+        with contextlib.ExitStack() as stack:
+            pending = self._stored_pending()
             try:
-                ws = self._open(pending)
-            except InvalidStatus as retry_exc:
-                return self._on_rejected(retry_exc.response)
-            except (OSError, TimeoutError, InvalidHandshake) as retry_exc:
-                return self._backoff(f'connect_{type(retry_exc).__name__}')
-            self._adopt(pending)
-        except (OSError, TimeoutError, InvalidHandshake) as exc:
-            return self._backoff(f'connect_{type(exc).__name__}')
-        with self._lock:
-            self._ws = ws
-        if self._stop.is_set():
-            _close_normally(ws)
-            return None
-        try:
-            return self._serve(ws)
-        finally:
+                ws = stack.enter_context(self._open(self._identity.instance_secret))
+                if pending:
+                    self._clear_pending()
+            except InvalidStatus as exc:
+                if not (pending and _secret_rejected(exc.response)):
+                    return self._on_rejected(exc.response)
+                try:
+                    ws = stack.enter_context(self._open(pending))
+                except InvalidStatus as retry_exc:
+                    return self._on_rejected(retry_exc.response)
+                except (OSError, TimeoutError, InvalidHandshake) as retry_exc:
+                    return self._backoff(f'connect_{type(retry_exc).__name__}')
+                self._adopt(pending)
+            except (OSError, TimeoutError, InvalidHandshake) as exc:
+                return self._backoff(f'connect_{type(exc).__name__}')
             with self._lock:
-                self._ws = self._session = None
-            _force_close(ws)
+                self._ws = ws
+            try:
+                if self._stop.is_set():
+                    _close_normally(ws)
+                    return None
+                return self._serve(ws)
+            finally:
+                with self._lock:
+                    self._ws = self._session = None
+                _force_close(ws)
 
     def _on_rejected(self, response):
         code = response.status_code

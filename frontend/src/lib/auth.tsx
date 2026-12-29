@@ -1,4 +1,4 @@
-import { createContext, useContext, ReactNode } from "react";
+import { createContext, useCallback, useContext, ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api, AuthStatus } from "./api";
 
@@ -22,13 +22,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     queryFn: () => api<AuthStatus>("/api/v1/auth/status"),
     staleTime: 30_000,
   });
+  const { refetch } = q;
+  const refresh = useCallback(() => refetch(), [refetch]);
   return (
     <AuthContext.Provider
       value={{
         status: q.data ?? null,
         loading: q.isLoading,
         failed: q.isError && !q.data,
-        refresh: () => q.refetch(),
+        refresh,
       }}
     >
       {children}

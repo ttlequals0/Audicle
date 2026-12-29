@@ -209,7 +209,7 @@ def _ensure_ids(conn: sqlite3.Connection) -> None:
 
     if not lacking(secrets_crypto.load_blob(conn)):
         return
-    with secrets_crypto.transaction(conn):
+    with database.write_transaction(conn):
         blob = secrets_crypto.load_blob(conn)
         if blob is None or not lacking(blob):
             return
@@ -321,7 +321,7 @@ def save(conn: sqlite3.Connection, config: dict[str, Any]) -> dict[str, Any]:
     # A salt cannot be created inside the transaction, so derive the key first.
     with contextlib.suppress(secrets_crypto.CryptoUnavailableError):
         secrets_crypto.warm(conn)
-    with secrets_crypto.transaction(conn):
+    with database.write_transaction(conn):
         stored = {**validated, "rules": _seal_rules(conn, validated["rules"])}
         settings_store.set_without_commit(conn, _KEY, json.dumps(stored))
     return stored

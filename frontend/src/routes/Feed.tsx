@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { keepPreviousData, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { api, apiList, Episode, MoveEpisodeResponse, SettingsPayload } from "../lib/api";
-import { errorMessage, EPISODES_KEY, SETTINGS_KEY, useFeeds, useInvalidateFeedData } from "../lib/feeds";
+import { api, apiList, Episode, MoveEpisodeResponse } from "../lib/api";
+import { errorMessage, EPISODES_KEY, useFeeds, useInvalidateFeedData } from "../lib/feeds";
+import { useSettings } from "../lib/settings";
 import { useCopy } from "../lib/useCopy";
 import { fileExt, formatBytes, formatDateTime, formatEpisodeDuration } from "../lib/format";
 import ActionMenu from "../components/ActionMenu";
 import AudioPlayer from "../components/AudioPlayer";
 import FeedUrlActions from "../components/FeedUrlActions";
 import MoveToFeed from "../components/MoveToFeed";
+import { useConfirm } from "../components/useConfirm";
 
 // Cards are tall (artwork, player, action row), so a page is about a screen of
 // scrolling. The endpoint caps per_page at 500.
@@ -47,17 +49,12 @@ export default function Feed() {
   // The subscribe URL is slug-derived from FEED_TITLE and built server-side
   // (against the configured BASE_URL, the public feed host), so the client
   // never reimplements slugify and always shows the real feed URL.
-  const settingsQ = useQuery({
-    queryKey: SETTINGS_KEY,
-    queryFn: () => api<SettingsPayload>("/api/v1/settings"),
-  });
+  const settingsQ = useSettings();
   const feedUrl = settingsQ.data?.feed_url ?? "";
   const feedsQ = useFeeds();
   const feeds = feedsQ.data ?? [];
-  // With one feed the page looks as it always has: no list, no tags, no filter.
+  // With one feed there is no filter and no feed tags on episodes.
   const multiFeed = feeds.length > 1;
-  // A single feed with a Culvert address still needs its Remote row and QR.
-  const remoteFeed = !multiFeed && feeds[0]?.remote_feed_url ? feeds[0] : null;
   // A filtered feed that no longer exists (deleted elsewhere) would show an empty list.
   const feedFilter =
     pickedFeed && feedsQ.data && !feedsQ.data.some((f) => f.id === pickedFeed) ? null : pickedFeed;
@@ -70,12 +67,16 @@ export default function Feed() {
   const onActionError = (verb: string) => (err: unknown) => {
     setActionFailed(true);
     const status = (err as { status?: number })?.status;
-    setActionMsg(
-      status === 409
-        ? "already queued or processing for that URL"
-        : `${verb} failed${status ? ` (HTTP ${status})` : ""}`,
-    );
-    setTimeout(() => setActionMsg(null), 4000);
+    const reason = (err as { reason?: string | null })?.reason ?? null;
+    const label = verb.charAt(0).toUpperCase() + verb.slice(1);
+    // A reprocess 409 means the URL is already in flight; other 409s carry their own reason.
+    let message: string;
+    if (verb === "reprocess" && status === 409) message = "already queued or processing for that URL";
+    else if (reason) message = `${label} failed: ${reason}`;
+    else message = `${label} failed${status ? ` (HTTP ${status})` : ""}`;
+    setActionMsg(message);
+    // A sentence with a reason needs longer to read.
+    setTimeout(() => setActionMsg(null), reason ? 10000 : 4000);
   };
 
   const episodesQ = useQuery({
@@ -90,6 +91,8 @@ export default function Feed() {
     // blanking the list on every click.
     placeholderData: keepPreviousData,
   });
+
+  const { ask, dialog } = useConfirm();
 
   const deleteM = useMutation({
     mutationFn: (id: string) =>
@@ -182,33 +185,49 @@ export default function Feed() {
         </div>
       </div>
 
-      {multiFeed ? (
+      {feeds.length > 0 ? (
         <ul className="space-y-2 mb-5" aria-label="Feeds">
           {feeds.map((f) => (
-            <li key={f.id} className="card p-3 flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                className="flex-1 min-w-0 text-left min-h-11 hover:text-accent"
-                aria-pressed={feedFilter === f.id}
-                aria-label={`Show only ${f.title}`}
-                onClick={() => toggleFeed(f.id)}
-              >
-                <span className={`text-sm font-bold truncate block ${feedFilter === f.id ? "text-accent" : ""}`}>
-                  {f.title}
-                </span>
-                <span className="text-xs text-mute">
-                  {f.episode_count} episode{f.episode_count === 1 ? "" : "s"}
-                  {feedFilter === f.id ? ", showing" : ""}
-                </span>
-              </button>
-              <FeedUrlActions title={f.title} url={f.feed_url} remoteUrl={f.remote_feed_url} />
+            <li key={f.id} className="card p-3 flex flex-wrap sm:flex-nowrap items-center gap-x-3 gap-y-2">
+              {multiFeed ? (
+                <button
+                  type="button"
+                  className="flex-1 min-w-0 flex items-center gap-3 text-left min-h-11 hover:text-accent"
+                  aria-pressed={feedFilter === f.id}
+                  aria-label={`Show only ${f.title}`}
+                  onClick={() => toggleFeed(f.id)}
+                >
+                  <FeedArtwork url={f.artwork_image_url} />
+                  <span className="min-w-0 flex-1">
+                    <span className={`text-sm font-bold truncate block ${feedFilter === f.id ? "text-accent" : ""}`}>
+                      {f.title}
+                    </span>
+                    <span className="text-xs text-mute">
+                      {f.episode_count} episode{f.episode_count === 1 ? "" : "s"}
+                      {feedFilter === f.id ? ", showing" : ""}
+                    </span>
+                  </span>
+                </button>
+              ) : (
+                <div className="flex-1 min-w-0 flex items-center gap-3">
+                  <FeedArtwork url={f.artwork_image_url} />
+                  <div className="min-w-0 flex-1">
+                    <span className="text-sm font-bold truncate block">{f.title}</span>
+                    <span className="text-xs text-mute">
+                      {f.episode_count} episode{f.episode_count === 1 ? "" : "s"}
+                    </span>
+                  </div>
+                </div>
+              )}
+              <FeedUrlActions
+                title={f.title}
+                url={f.feed_url}
+                remoteUrl={f.remote_feed_url}
+                className="w-full sm:w-auto justify-end"
+              />
             </li>
           ))}
         </ul>
-      ) : remoteFeed ? (
-        <div className="mb-5">
-          <FeedUrlActions title={remoteFeed.title} url={remoteFeed.feed_url} remoteUrl={remoteFeed.remote_feed_url} />
-        </div>
       ) : (
         <>
           <button
@@ -281,7 +300,7 @@ export default function Feed() {
             aria-label={`Episode ${ep.title ?? ep.source_filename ?? sourceDomain(ep.original_url)}`}
           >
             <div className="flex gap-3">
-              <EpisodeArtwork ep={ep} />
+              <EpisodeArtwork ep={ep} fallbackUrl={feeds.find((f) => f.id === ep.feed?.id)?.artwork_image_url} />
               <div className="flex-1 min-w-0">
                 <div className="flex flex-wrap items-start gap-2 mb-1">
                   {ep.source_type === "upload" ? (
@@ -302,12 +321,14 @@ export default function Feed() {
                   {multiFeed && ep.feed && (
                     <button
                       type="button"
-                      className="format-badge normal-case hover:text-fg order-last max-w-full min-w-0 truncate text-left sm:order-none sm:max-w-[50%] sm:shrink"
+                      className="feed-pill-btn order-last sm:order-none sm:max-w-[50%] sm:shrink"
                       aria-pressed={feedFilter === ep.feed.id}
                       aria-label={`Feed ${ep.feed.title}: filter by this feed`}
                       onClick={() => toggleFeed(ep.feed!.id)}
                     >
-                      {ep.feed.title}
+                      <span className="format-badge normal-case max-w-full truncate">
+                        {ep.feed.title}
+                      </span>
                     </button>
                   )}
                   <span className="tag tag-done">done</span>
@@ -344,6 +365,7 @@ export default function Feed() {
                 src={ep.audio_url}
                 context={ep.title ?? ep.source_filename ?? sourceDomain(ep.original_url)}
                 persistenceKey={`${ep.id}:${ep.updated_at}`}
+                chaptersUrl={ep.chapters_url ?? undefined}
               />
             </div>
             <div className="flex flex-wrap gap-2 mt-3">
@@ -383,12 +405,17 @@ export default function Feed() {
                   {
                     label: "Reprocess article",
                     hint: "re-runs the whole pipeline",
-                    run: () => {
-                      if (
-                        confirm(`Reprocess "${ep.title ?? ep.source_filename ?? ep.original_url}"?`)
-                      )
-                        reprocessM.mutate(ep);
-                    },
+                    run: (trigger) =>
+                      ask(
+                        {
+                          title: `Reprocess "${ep.title ?? ep.source_filename ?? ep.original_url}"?`,
+                          confirmLabel: "Reprocess",
+                          busyLabel: "Reprocessing...",
+                          destructive: false,
+                          onConfirm: () => reprocessM.mutateAsync(ep),
+                        },
+                        trigger
+                      ),
                   },
                   {
                     label: "Regenerate chapters",
@@ -413,9 +440,17 @@ export default function Feed() {
                 className="btn-ghost btn-danger ml-auto"
                 disabled={deleteM.isPending}
                 aria-label={`Delete ${ep.title ?? ep.source_filename ?? ep.original_url}`}
-                onClick={() => {
-                  if (confirm(`Delete episode ${ep.id}?`)) deleteM.mutate(ep.id);
-                }}
+                onClick={(e) =>
+                  ask(
+                    {
+                      title: `Delete episode "${ep.title ?? ep.source_filename ?? ep.original_url}"?`,
+                      confirmLabel: "Delete",
+                      busyLabel: "Deleting...",
+                      onConfirm: () => deleteM.mutateAsync(ep.id),
+                    },
+                    e
+                  )
+                }
               >
                 Delete
               </button>
@@ -453,26 +488,64 @@ export default function Feed() {
           </button>
         </nav>
       )}
+      {dialog}
     </div>
   );
 }
 
-/**
- * Per-episode artwork, from the URL the API returns (the episode's own JPG, or
- * the seeded default). Falls back to a green tile only if the image fails to
- * load (for example, the default is not seeded yet).
- */
-function EpisodeArtwork({ ep }: { ep: Episode }) {
-  const [failed, setFailed] = useState(false);
-  if (failed) {
-    return (
-      <div
-        className="artwork"
-        style={{ background: "var(--audicle-color-primary)" }}
-      />
-    );
+type ArtworkProps = {
+  src?: string | null;
+  tile: boolean;
+  small?: boolean;
+  onError?: () => void;
+};
+
+/** Cover image, or the green tile when `tile` is set; `small` is the 44 px feed-row size. */
+function Artwork({ src, tile, small, onError }: ArtworkProps) {
+  const className = small ? "artwork artwork-sm" : "artwork";
+  if (tile) {
+    return <div className={className} style={{ background: "var(--audicle-color-primary)" }} />;
   }
-  return <img src={ep.artwork_url} alt="" className="artwork" referrerPolicy="no-referrer" onError={() => setFailed(true)} />;
+  return (
+    <img
+      src={src ?? undefined}
+      alt=""
+      {...(small ? { width: 44, height: 44, loading: "lazy" as const, decoding: "async" as const } : {})}
+      className={className}
+      referrerPolicy="no-referrer"
+      onError={onError}
+    />
+  );
+}
+
+/**
+ * Per-episode artwork, from the URL the API returns (the episode's own JPG, else
+ * the feed's cover or the same fallback podcast apps get). Falls back to a green
+ * tile only if no image loads.
+ */
+function EpisodeArtwork({ ep, fallbackUrl }: { ep: Episode; fallbackUrl: string | undefined }) {
+  const [stage, setStage] = useState<"episode" | "default" | "fallback">("episode");
+  useEffect(() => {
+    setStage("episode");
+  }, [ep.id, ep.artwork_url, fallbackUrl]);
+  return (
+    <Artwork
+      src={stage === "episode" ? ep.artwork_url : fallbackUrl}
+      tile={stage === "fallback"}
+      onError={() =>
+        setStage((s) => (s === "episode" && fallbackUrl && fallbackUrl !== ep.artwork_url ? "default" : "fallback"))
+      }
+    />
+  );
+}
+
+/** Decorative cover beside a feed row's title; the green tile stands in when there is no image. */
+function FeedArtwork({ url }: { url: string | null | undefined }) {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    setFailed(false);
+  }, [url]);
+  return <Artwork small src={url} tile={!url || failed} onError={() => setFailed(true)} />;
 }
 
 function sourceDomain(url: string): string {
