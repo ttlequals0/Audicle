@@ -242,7 +242,7 @@ A pull request build does not use the signing secrets, so it signs ad hoc (`SIGN
 
 To rehearse Developer ID signing and notarization before a release exists, open Actions, select macOS app, choose Run workflow, select the branch, and enable `sign`. The run builds that branch with `tag` empty, signs and notarizes it with the repository secrets, verifies the result, and uploads the DMG as the workflow artifact `Audicle-macos-arm64-dmg`. It attaches nothing to a release. Only people with write access to the repository can start a manual run. A release is a backfill candidate only if its tag contains the Mac packaging scripts.
 
-A release build fails rather than producing an unsigned DMG. If `MACOS_CERT_P12_BASE64` is not set for a tag build or a rehearsal, the job stops before it signs anything. Only those two use the signing secrets, and a pull request run never does. The certificate is imported into a temporary keychain that only `codesign` and Apple tools can use. The keychain is deleted immediately after signing, before the smoke test, and again at the end of the job.
+A release build fails rather than producing an unsigned DMG. If the certificate secret or any of the three notary secrets is not set for a tag build or a rehearsal, the job fails within seconds, before it signs anything, and the error names the missing kind (certificate or notary credentials). Only those two use the signing secrets, and a pull request run never does. The certificate is imported into a temporary keychain that only `codesign` and Apple tools can use. The keychain is deleted immediately after signing, before the smoke test, and again at the end of the job.
 
 | Repository secret | Meaning |
 |---|---|
@@ -252,7 +252,7 @@ A release build fails rather than producing an unsigned DMG. If `MACOS_CERT_P12_
 | `MACOS_NOTARY_ISSUER_ID` | App Store Connect issuer ID, passed as `NOTARY_ISSUER_ID`. |
 | `MACOS_NOTARY_KEY_P8_BASE64` | Base64 of the API key `.p8` file, passed as `NOTARY_KEY_P8_BASE64`. |
 
-If any of the three notary secrets is missing, `sign_and_package.sh` signs the release but prints a warning and skips notarization. The verification step then fails the job, because the DMG has no notarization ticket.
+If any of the three notary secrets is missing, the workflow fails up front. Run alone, `sign_and_package.sh` signs the release but prints a warning and skips notarization.
 
 Hosted runners are virtual machines without a usable Apple GPU, and the TTS wrapper would download a multi-gigabyte model. The workflow therefore runs the smoke test with `SMOKE_NO_GPU=1` and `SMOKE_SKIP_TTS=1`. It still checks the bundle, ffmpeg, the web process, the worker, and the render service, but not the MPS and MLX checks, the wrapper, or `/generate`. Run the full smoke test on a Mac before a release.
 

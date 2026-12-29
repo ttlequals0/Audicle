@@ -198,9 +198,8 @@ PY
 note "fpgen model"
 run_py "$RES/render" fetch_browser.py --model-only || die "the fpgen model could not be installed"
 FPGEN_DATA=$PYLIB/site-packages/fpgen/data
-for f in fingerprint-network.json.zst values.dat.zst values.json.zst .pinned-model; do
-  [ -s "$FPGEN_DATA/$f" ] || die "fpgen model file $f is missing from $FPGEN_DATA"
-done
+# fetch_browser.py --model-only checks the model files against the pin; only the stamp (the pin's SHA-256 plus a newline) is left to check.
+[ -s "$FPGEN_DATA/.pinned-model" ] || die "the fpgen model stamp is missing from $FPGEN_DATA"
 du -sk "$FPGEN_DATA" | awk '{print "fpgen model: " $1 " KiB"}'
 find "$RES/python" "$RES/app" "$RES/tts-wrapper" "$RES/render" -type d -name __pycache__ -prune -exec rm -rf {} +
 

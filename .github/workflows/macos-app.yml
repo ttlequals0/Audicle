@@ -71,10 +71,14 @@ jobs:
                 | .tag_name')
             if [[ "$CANDIDATE" =~ $SHAPE ]]; then
               # A release from before the Mac app existed has no packaging scripts to build.
-              if gh api "repos/$GITHUB_REPOSITORY/contents/packaging/macos/build_app.sh?ref=$CANDIDATE" > /dev/null 2>&1; then
+              # Only a confirmed 404 means no packaging; a rate limit, 5xx, or network error fails the run so a later one retries.
+              if LOOKUP_ERR=$(gh api "repos/$GITHUB_REPOSITORY/contents/packaging/macos/build_app.sh?ref=$CANDIDATE" 2>&1 > /dev/null); then
                 TAG="$CANDIDATE"
+              elif [[ "$LOOKUP_ERR" == *"HTTP 404"* ]]; then
+                echo "Skipping $CANDIDATE: the tag has no Mac packaging (packaging/macos/build_app.sh returned HTTP 404)"
               else
-                echo "Skipping $CANDIDATE: no packaging/macos/build_app.sh at that tag, or the lookup failed" >&2
+                echo "Could not check $CANDIDATE for Mac packaging; failing so a later run retries: $LOOKUP_ERR" >&2
+                exit 1
               fi
             fi
           fi
@@ -171,22 +175,38 @@ jobs:
       - name: Build app bundle
         run: packaging/macos/build_app.sh
 
-      - name: Check for signing certificate
+      - name: Check for signing secrets
         id: cert
         if: github.event_name != 'pull_request' && (needs.resolve.outputs.tag != '' || needs.resolve.outputs.sign == 'true')
         env:
           CERT_P12_BASE64: ${{ secrets.MACOS_CERT_P12_BASE64 }}
+          NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
+          NOTARY_KEY_P8_BASE64: ${{ secrets.MACOS_NOTARY_KEY_P8_BASE64 }}
         run: |
           if [ -n "$CERT_P12_BASE64" ]; then
             echo "present=true" >> "$GITHUB_OUTPUT"
           else
             echo "present=false" >> "$GITHUB_OUTPUT"
           fi
+          if [ -n "$NOTARY_KEY_ID" ] && [ -n "$NOTARY_ISSUER_ID" ] && [ -n "$NOTARY_KEY_P8_BASE64" ]; then
+            echo "notary=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "notary=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Refuse an unsigned signed-build request
-        if: github.event_name != 'pull_request' && (needs.resolve.outputs.tag != '' || needs.resolve.outputs.sign == 'true') && steps.cert.outputs.present != 'true'
+        if: github.event_name != 'pull_request' && (needs.resolve.outputs.tag != '' || needs.resolve.outputs.sign == 'true') && (steps.cert.outputs.present != 'true' || steps.cert.outputs.notary != 'true')
+        env:
+          CERT_PRESENT: ${{ steps.cert.outputs.present }}
+          NOTARY_PRESENT: ${{ steps.cert.outputs.notary }}
         run: |
-          echo "A signed build was requested but the signing secrets are missing" >&2
+          if [ "$CERT_PRESENT" != "true" ]; then
+            echo "A signed build was requested but the signing certificate secret is missing" >&2
+          fi
+          if [ "$NOTARY_PRESENT" != "true" ]; then
+            echo "A signed build was requested but one or more notary credential secrets are missing" >&2
+          fi
           exit 1
 
       - name: Import signing certificate

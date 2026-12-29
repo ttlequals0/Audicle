@@ -159,6 +159,7 @@ def promote(staging: Path, live: Path) -> None:
 
 def install_model() -> None:
     """Install fpgen's pinned model, then confirm every file matches the pin."""
+    # Deferred: camoucore comes with the optional render extra, which the test environment does not install.
     from camoucore.fpgen_model import ensure_fpgen_model, fpgen_data_dir, is_pinned
 
     try:
