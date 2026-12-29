@@ -1920,14 +1920,13 @@ image could not start.
 ### Added
 
 - Webhooks are now configurable and testable from the UI. Settings has a Webhooks
-  section (the `WEBHOOK_URL` field was tunable but previously unlisted, so you could not
-  find it) with a "send test webhook" button that POSTs a sample payload to the saved URL
+  section (the `WEBHOOK_URL` field was tunable but previously unlisted) with a "send test webhook" button that POSTs a sample payload to the saved URL
   and shows the response. A new `POST /api/v1/webhooks/test` does the same from the API.
   The README now documents every payload field with example bodies.
 - US state abbreviations are expanded to full names for narration when they sit in clear
   state context: after a city and comma (`Chicago, IL` -> `Chicago, Illinois`) or in a
   `City, ST ZIP` address. Codes that double as common words or abbreviations (OK, OR, PA,
-  MA, ...) only expand inside a ZIP address, to avoid mangling ordinary prose. Connecticut
+  MA, ...) expand only inside a ZIP address, to avoid mangling ordinary prose. Connecticut
   joins the curated state pronunciations alongside Illinois, Arkansas, Missouri, Oregon,
   and Nevada.
 
@@ -1936,14 +1935,14 @@ image could not start.
 ### Security
 
 - Hardened the voice-slot file operations against path traversal: slot paths now pass a
-  resolve + containment check (the path must stay under the voices directory) before any
+  resolve-and-containment check (the path must stay under the voices directory) before any
   filesystem access, clearing 10 CodeQL `py/path-injection` alerts across `reference.py`
-  and `atomic_write.py`. The slot number was already bounded to 1-5, so this is
+  and `atomic_write.py`. The slot number was already bounded to 1 through 5, so this is
   defense-in-depth and the explicit barrier the analyzer recognizes.
 - Upgraded the frontend build toolchain from Vite 6 to Vite 8, which drops the vulnerable
   `esbuild` dependency (RCE via `NPM_CONFIG_REGISTRY`, Dependabot #18) in favor of Rolldown.
   esbuild was build-time only and never shipped in the runtime image.
-- Reviewed the six PyTorch advisories on the GPU wrapper: four have no patched release, and
+- Of the six PyTorch advisories on the GPU wrapper, four have no patched release, and
   the rest are blocked by `chatterbox-tts` hard-pinning `torch==2.6.0` on Python 3.11. They
   are dismissed as accepted risk with that reason, pending an upstream chatterbox-tts bump.
 
@@ -1962,9 +1961,9 @@ image could not start.
 
 ### Changed
 
-- The Home voice picker always shows (collapsed below Submit) even before any voice
+- The Home voice picker always displays (collapsed below Submit) even before any voice
   slots are filled, with a note that random and last both use the default voice until
-  you add slots in Settings.
+  slots are added in Settings.
 
 ### Fixed
 
@@ -1976,11 +1975,11 @@ image could not start.
 ### Changed
 
 - The per-submission voice picker on the Home screen moved below the Submit button
-  into a collapsed `> // voice:` disclosure that remembers its open state, so it
-  stays out of the way until you want it. It appears once at least one voice slot is
-  filled; with no slots filled every job uses the default voice and the picker stays
+  into a collapsed `> // voice:` disclosure that retains its open state, so it
+  stays out of the way until needed. It appears once at least one voice slot is
+  filled; with no slots filled, every job uses the default voice and the picker remains
   hidden. If the slot you picked is later cleared, the choice falls back to random.
-- The audition sample text in Settings is a multi-line field again, so the whole
+- The audition sample text in Settings is restored as a multi-line field, so the entire
   sample is visible and editable instead of scrolling in a single line.
 
 ## [0.31.1] - 2026-06-13
@@ -1988,26 +1987,26 @@ image could not start.
 ### Changed
 
 - The reference voice and voice slots are now one "voices" section in Settings. The
-  fallback voice sits as a "Default" row alongside the five slots, and every row shares
+  fallback voice appears as a "Default" row alongside the five slots, and every row shares
   the same controls: an inline player for the stored clip, an Audition button that
   synthesizes a TTS sample, and Replace (slots also have Clear). Replacing the Default
-  asks for confirmation, since it is the global fallback and cannot be emptied.
+  prompts for confirmation, since it is the global fallback and cannot be emptied.
 
 ### Added
 
-- Voice uploads accept more formats. Alongside WAV you can upload MP3, M4A/AAC, FLAC,
-  or OGG/Opus for the default voice or any slot; anything that isn't already a WAV is
-  transcoded to a mono WAV with ffmpeg before validation. A new `GET /reference/status`
-  reports the fallback voice (installed, duration) for the merged UI.
+- Voice uploads accept more formats. Alongside WAV, the default voice and any slot accept
+  MP3, M4A/AAC, FLAC, or OGG/Opus uploads; anything that is not already a WAV is
+  transcoded to a mono WAV using ffmpeg before validation. A new `GET /reference/status`
+  returns the fallback voice (installed, duration) for the merged UI.
 
 ## [0.31.0] - 2026-06-13
 
 ### Added
 
-- Multiple reference voices. Five fixed voice slots can be filled, labelled, and
+- Multiple reference voices. Five fixed voice slots can be filled, labeled, and
   auditioned from Settings. Each job picks a voice at submit time: Random (default,
   a random filled slot), Last used, or a specific slot from the Home screen. The
-  legacy `reference/voice.wav` stays the fallback when no slot is filled. The chosen
+  legacy `reference/voice.wav` remains the fallback when no slot is filled. The chosen
   slot is recorded on the job and the wrapper switches to it once, before the first
   chunk, via a new `POST /select-voice` endpoint.
 - Episode webhooks. Set `WEBHOOK_URL` (Settings, runtime-tunable) and Audicle POSTs
@@ -2015,27 +2014,27 @@ image could not start.
   (`episode.failed`): title, source link, time-to-process, the `reprocess` flag, and
   on failure the stage and error. Delivery is fire-and-forget with bounded retries
   and never fails the job; an empty `WEBHOOK_URL` disables it.
-- Reprocess failed jobs from Recents. A failed row on the Home screen gets a reprocess
+- Reprocess failed jobs from Recents. A failed row on the Home screen receives a reprocess
   control that calls the new `POST /api/v1/jobs/{job_id}/requeue`, which re-enqueues the
   job. URL jobs re-fetch (behind the same SSRF guard as submit); upload jobs re-run from
   the stored original. A swept upload original returns a clear 409.
 - Arc XP / Fusion static body extractor. Some publishers ship a short teaser in the
   visible DOM while the full article sits in the page's `content_elements` JSON.
-  When `EXTRACTION_ARC_ENABLED` is on (default), Audicle reads the body straight out
-  of the static HTML ahead of the browser fallbacks, gated on the Arc signature so
-  non-Arc pages are untouched.
+  When `EXTRACTION_ARC_ENABLED` is enabled (default), Audicle reads the body straight out
+  of the static HTML ahead of the browser fallbacks, gated on the Arc signature, so
+  non-Arc pages remain unchanged.
 
 ### Changed
 
 - The upload size limit is now configured in megabytes. `UPLOAD_MAX_BYTES` is renamed
   to `UPLOAD_MAX_MB` (default 50) across config, the Settings UI, and the uploader.
   Migration `015` converts a stored byte override to MB, and the old `UPLOAD_MAX_BYTES`
-  env var is still read as a fallback so existing installs keep working.
+  env var is still read as a fallback, so existing installs continue to work.
 
 ### Fixed
 
 - Long documents no longer fail at the TTS stage with a fixed 30-minute job timeout.
-  A 136-chunk PDF upload was cancelled mid-synthesis at 84% because the whole-job
+  A 136-chunk PDF upload was canceled mid-synthesis at 84% because the whole-job
   ceiling (`JOB_TIMEOUT_SECONDS=1800`) was sized for short web articles, not long-form
   uploads.
 
@@ -2044,10 +2043,10 @@ image could not start.
 - The base `JOB_TIMEOUT_SECONDS` default is raised from 1800 to 3600 s, and the per-job
   timeout now scales with the document: `max(JOB_TIMEOUT_SECONDS, chunks x
   JOB_TIMEOUT_PER_CHUNK_SECONDS)`, applied once the chunk count is known (via an
-  `asyncio.timeout` reschedule). A long document gets proportionally more time.
+  `asyncio.timeout` reschedule). A long document receives proportionally more time.
 - Both `JOB_TIMEOUT_SECONDS` and the new `JOB_TIMEOUT_PER_CHUNK_SECONDS` (default 30 s)
   are operator-tunable from the Settings UI (Pipeline section), so a slower GPU or CPU can
-  be accommodated without a redeploy. The timeout error now reports the effective timeout
+  be accommodated without a redeploy. The timeout error now includes the effective timeout
   and chunk count.
 
 ## [0.30.1] - 2026-06-11
@@ -2055,27 +2054,27 @@ image could not start.
 ### Changed
 
 - The direct-upload size limit (`UPLOAD_MAX_BYTES`) is now editable in the Settings
-  UI under an Uploads section, with the megabyte equivalent shown next to the raw
+  UI under an Uploads section, with the megabyte equivalent shown alongside the raw
   byte field. The limit was already operator-tunable through the settings API; it
-  was just missing from the UI, which only renders grouped keys.
+  was missing from the UI, which renders only grouped keys.
 - The Home uploader honors the configured limit: the client-side size guard and the
-  dropzone copy track `UPLOAD_MAX_BYTES` instead of a hardcoded 50 MB, so raising or
+  dropzone copy track `UPLOAD_MAX_BYTES` rather than a hardcoded 50 MB, so raising or
   lowering it in Settings changes what the uploader accepts and shows.
-- Boolean settings (e.g. `FEED_EXPLICIT`, `WHISPER_VERIFY_ENABLED`) render as switches
-  in the Settings UI instead of a text field holding the literal `true`/`false`.
+- Boolean settings (e.g., `FEED_EXPLICIT`, `WHISPER_VERIFY_ENABLED`) render as switches
+  in the Settings UI rather than a text field holding the literal `true`/`false`.
 
 ## [0.30.0] - 2026-06-11
 
 ### Added
 
-- Direct file upload. Alongside pasting a URL, you can now upload a document
-  (PDF, DOCX, Markdown, plain text, or HTML) and it runs through the same pipeline
+- Direct file upload. Alongside pasting a URL, a document
+  (PDF, DOCX, Markdown, plain text, or HTML) can now be uploaded and runs through the same pipeline
   as a URL: extract text, LLM cleanup, narration, artwork, transcript, episode. The
   Home screen gains a Link/File toggle with a drag-and-drop dropzone; the new
   `POST /api/v1/upload` endpoint accepts the file (50 MB cap, operator-tunable via
   `UPLOAD_MAX_BYTES`).
 - The original uploaded document is stored on disk at `{episode_id}.source.{ext}`
-  so an episode can be reprocessed from it later with no re-upload. The Feed
+  so an episode can be reprocessed from it later without a re-upload. The Feed
   reprocess button works for uploads via `POST /api/v1/upload/{id}/reprocess`,
   re-running the pipeline from the stored file. Stored originals follow the same
   retention sweep, orphan sweep, and per-episode delete as audio and artwork.
@@ -2084,20 +2083,20 @@ image could not start.
 
 - An episode now records its source: a `source_type` of `url` or `upload` plus the
   original `source_filename` for uploads (migration 013, additive; existing
-  episodes default to `url`). The RSS feed and Feed UI render an uploaded episode's
-  filename instead of treating its synthetic `upload://` identifier as a hyperlink.
+  episodes default to `url`). The RSS feed and Feed UI display an uploaded episode's
+  filename rather than treating its synthetic `upload://` identifier as a hyperlink.
 - Episode identity for an upload is derived from the file's content and name, so
   re-uploading the same document maps to the same episode (HTTP 409 unless
-  `reprocess` is set), the same dedupe behavior URL submits already had.
+  `reprocess` is set), the same dedupe behavior that URL submits already had.
 
 ## [0.29.1] - 2026-06-10
 
 ### Security
 
 - The `/source-fallbacks/test` admin endpoint no longer returns the extraction exception
-  text in its response. The failure reason is logged server-side and the response carries
-  a fixed message, so internal detail can't reach the client (CodeQL py/stack-trace-exposure).
-- The runtime image now runs `apt-get upgrade` at build so the base image picks up Debian
+  text in its response. The failure reason is logged server-side, and the response contains
+  a fixed message, so internal detail cannot reach the client (CodeQL py/stack-trace-exposure).
+- The runtime image now runs `apt-get upgrade` at build, so the base image receives Debian
   security patches, clearing the patchable openssl/libssl advisory (CVE-2026-45447) and any
   other base package with an available fix.
 
@@ -2107,7 +2106,7 @@ image could not start.
 
 ### Notes
 
-- Reviewed the open dependency advisories. The tts-wrapper ones (diffusers, torch, starlette)
+- Of the open dependency advisories, the tts-wrapper ones (diffusers, torch, starlette)
   are transitively pinned by `chatterbox-tts` or constrained to the GPU stack and are not
   reachable as deployed (the wrapper runs on the internal network with no exposed ports); the
   backend torch advisory has no patched release. These remain documented rather than force-bumped.
@@ -2120,11 +2119,11 @@ Security and code-audit fixes.
 
 - SSRF guard on the submitted article URL. A URL whose host resolves to a private,
   loopback, link-local, multicast, or reserved address is now rejected before enqueue
-  (HTTP 400) and again at the extraction chokepoint, so the fetcher can't be pointed at
+  (HTTP 400) and at the extraction chokepoint, so the fetcher cannot be pointed at
   internal services or cloud metadata endpoints. The host-resolution logic is shared with
   the artwork download path via a new `services/ssrf.py`; the resolved internal IP is never
-  echoed back. The artwork path keeps its stricter IP-pinning since it fetches in-process.
-- Proxy-aware client IP for the login rate-limit and IP lockout. New `TRUST_PROXY_HEADERS`
+  echoed. The artwork path retains its stricter IP-pinning because it fetches in-process.
+- Proxy-aware client IP for the login rate limit and IP lockout. New `TRUST_PROXY_HEADERS`
   and `TRUSTED_PROXY_HOPS` settings: when enabled, the client IP is taken from the
   `X-Forwarded-For` entry your own proxy appended (counted from the right), not the
   spoofable leftmost value. Off by default, so the socket peer is used unless you opt in.
@@ -2136,16 +2135,16 @@ Security and code-audit fixes.
 
 - `LOGIN_RATE_LIMIT` now drives the login limiter. It was a dead config field while
   the limit was hardcoded in the decorator; the limit is now resolved per request from the
-  setting (env / .env), so a change takes effect without a restart.
+  setting (env or .env), so a change takes effect without a restart.
 - Admin requests open a single request-scoped SQLite connection. The auth gate and the
-  handler now share one connection via a FastAPI dependency, instead of opening one each.
+  handler now share one connection via a FastAPI dependency, rather than opening one each.
 
 ### Fixed
 
 - LLM cleanup output now slices to the first end marker after the begin marker (was the last),
   matching the documented "first begin, first subsequent end" contract.
-- Startup/readiness reachability probes decode at most 120 bytes of a failed-probe body with
-  replacement, so an invalid-UTF-8 error body can't raise during a probe.
+- Startup and readiness reachability probes decode at most 120 bytes of a failed-probe body with
+  replacement, so an invalid-UTF-8 error body cannot raise during a probe.
 
 ## [0.28.1] - 2026-06-08
 
@@ -2161,94 +2160,94 @@ Security and code-audit fixes.
 ### Fixed
 
 - A paywall teaser padded with related-article chrome no longer slips through as a real
-  article. Some sites (e.g. Crain's Chicago Business) serve a one-paragraph lede plus a
+  article. Some sites (e.g., Crain's Chicago Business) serve a one-paragraph lede plus a
   "Recommended For You" / "Latest News" rail, and the scraped markdown clears the teaser
   threshold on chrome alone, so the bypass never fired and the episode was the lede read
   aloud followed by unrelated headlines. For a host with a bypass rule, the floor decision
-  now uses the page's own JSON-LD `articleBody` length when it declares one, so the lede is
+  now uses the page's JSON-LD `articleBody` length when it declares one, so the lede is
   seen for what it is and routes to the bypass. Hosts with no rule are untouched.
 
 ### Added
 
 - `archive` is a new bypass strategy and an automatic last resort. It pulls a saved copy of
-  the article from the Wayback Machine (a clean API, no bot wall, no cookies), and, as an
-  opt-in per-host fallback, from archive.today through FlareSolverr. When a scrape is a
+  the article from the Wayback Machine (a clean API, no bot wall, no cookies) and, as an
+  opt-in per-host fallback, from archive.today via FlareSolverr. When a scrape is a
   hard block and nothing else recovered the article, a Wayback capture is tried before the
-  job fails (`ARCHIVE_FALLBACK_ENABLED`, on by default). This helps metered, soft, and older
+  job fails (`ARCHIVE_FALLBACK_ENABLED`, enabled by default). This helps metered, soft, and older
   articles that were archived while free; it is not a fix for a hard subscriber wall, which
-  still needs your own cookies.
-- A "test a URL" control in the paywall settings runs the saved rules against one link and
-  reports what came back: the character count and the strategy that matched, so you can
-  confirm a rule (and its cookie jar) fetches the full article. It never echoes the
+  still requires your own cookies.
+- A "test a URL" control in the paywall settings runs the saved rules against a single link and
+  displays what came back: the character count and the strategy that matched, to
+  confirm that a rule (and its cookie jar) fetches the full article. It never echoes the
   cookie value.
 
 ### Changed
 
 - A failed bypass now distinguishes an expired cookie jar from a missing one: when the
-  browser solver ran with saved cookies and still got a teaser, the job says the cookies
+  browser solver ran with saved cookies and still received a teaser, the job indicates the cookies
   look expired or invalid and to re-paste them, rather than the generic "needs a login".
 
 ## [0.27.0] - 2026-06-08
 
 ### Added
 
-- Per-host cookie jar for subscriber paywalls. A `flaresolverr` rule can now carry
-  your own logged-in session cookies (`name=value; name2=value2`), and the solver
-  sends them to the target so it fetches the full article as you. This is the only
+- Per-host cookie jar for subscriber paywalls. A `flaresolverr` rule can now include
+  your logged-in session cookies (`name=value; name2=value2`), and the solver
+  sends them to the target, so it fetches the full article as you. This is the only
   way past a hard subscriber wall that never serves the body to a logged-out request
-  (e.g. Crain's / Chicago Business), where a fresh solver session still just gets the
+  (e.g., Crain's Chicago Business), where a fresh solver session still receives only the
   teaser. Set it per host in Settings under the `flaresolverr` strategy. The value is
-  a session secret: it is held with the other secrets, never logged, and reads back
+  a session secret: it is held with the other secrets, never logged, and is displayed
   masked once saved.
 
 ### Fixed
 
-- A `flaresolverr` host rule no longer gets swallowed by its own teaser. The rule's
+- A `flaresolverr` host rule is no longer swallowed by its teaser. The rule's
   teaser floor (`min_chars`, default 3000) now gates the decision to escalate, so a
   ~1 KB stub drops below it and the solver fires; previously the stub cleared the
   hard 500-char floor and was accepted before the browser fetch ever ran.
 - Reprocess and config changes now take effect on the next run. Firecrawl caches a
-  scrape by URL, so reprocessing an article (or flipping its bypass rule) could return
-  the same stale teaser; the scrape now asks for a fresh fetch (`maxAge=0`) every time.
+  scrape by URL, so reprocessing an article (or flipping its bypass rule) may return
+  the same stale teaser; the scrape now requests a fresh fetch (`maxAge=0`) every time.
 
 ### Changed
 
 - Internal: the bypass strategies (Googlebot, Freedium, custom, FlareSolverr) now run
-  through one `Attempt` abstraction and a single dispatch loop instead of FlareSolverr
-  being a hand-coded special case. The FlareSolverr engine moved to its own
+  through a single `Attempt` abstraction and a single dispatch loop rather than FlareSolverr
+  being a hand-coded special case. The FlareSolverr engine moved to a
   `flaresolverr.py` module. No behavior change (the existing test suite passes
-  untouched), but the cookie jar above is built cleanly on top rather than bolted on.
+  unchanged). The cookie jar above is built on this abstraction.
 
 ## [0.26.0] - 2026-06-08
 
 ### Changed
 
-- FlareSolverr now escalates automatically on a hard block, not just on a detected
+- FlareSolverr now escalates automatically on a hard block, as well as on a detected
   Cloudflare challenge. When a scrape comes back near-empty (below
-  `MIN_EXTRACTION_CHARS`, the signature of a 403/IP block like the NYT, where the
-  site served almost nothing), Audicle retries through the solver for any host with
-  `FLARESOLVERR_URL` set, no per-host rule needed. It stays bounded: a real article
+  `MIN_EXTRACTION_CHARS`), Audicle retries through the solver for any host with
+  `FLARESOLVERR_URL` set, and no per-host rule is needed. A near-empty scrape is the
+  signature of a 403/IP block like the NYT, where the site served almost nothing. It stays bounded: a real article
   or a partial teaser (which returns actual text) never pays for a browser solve. The
   per-host `flaresolverr` strategy (0.25.0) remains as an explicit override.
 - Extraction failures now explain themselves. Instead of "Extracted markdown is 0
-  chars, below MIN_EXTRACTION_CHARS=500", a failed job says what kind of block it hit
-  and the fix: a hard block with no solver configured points at `FLARESOLVERR_URL`; a
-  hard block the solver couldn't clear says the site likely needs a login; a short
-  teaser suggests adding a per-host bypass. The message shows in the Home job list.
+  chars, below MIN_EXTRACTION_CHARS=500", a failed job states what type of block it hit
+  and the fix. A hard block with no solver configured points to `FLARESOLVERR_URL`. A
+  hard block the solver could not clear indicates the site likely requires a login. A short
+  teaser suggests adding a per-host bypass. The message appears in the Home job list.
 
 ## [0.25.0] - 2026-06-08
 
 ### Added
 
 - `flaresolverr` is now a selectable per-host bypass strategy. Some publishers
-  hard-block the scraper's datacenter IP outright (e.g. the NYT returns a 403 to
-  datacenter IPs, so Firecrawl gets nothing and the Googlebot header trick can't
-  help). Pointing such a host at the `flaresolverr` strategy routes it through the
-  operator's FlareSolverr, which fetches the page with a real browser from a
+  hard-block the scraper's datacenter IP outright (e.g., the NYT returns a 403 to
+  datacenter IPs, so Firecrawl receives nothing and the Googlebot header trick cannot
+  help). Pointing such a host to the `flaresolverr` strategy routes it through the
+  operator's FlareSolverr. FlareSolverr fetches the page with a real browser from a
   residential IP, where the publisher serves the article normally. This is in
   addition to the automatic challenge-gated FlareSolverr escalation (0.22.0); the
   per-host strategy fires regardless of challenge detection, so it covers plain
-  403/IP blocks that aren't a Cloudflare interstitial. Needs `FLARESOLVERR_URL` set.
+  403/IP blocks that are not a Cloudflare interstitial. Requires `FLARESOLVERR_URL` set.
 
 ## [0.24.0] - 2026-06-08
 
@@ -2257,9 +2256,9 @@ Security and code-audit fixes.
 - The global default bypass proxy now applies to every article, not only to hosts
   with an explicit rule. When a direct scrape comes back near-empty (below
   `MIN_EXTRACTION_CHARS`) and no per-host rule matches, Audicle retries through the
-  configured default proxy (e.g. the built-in Googlebot fetch) for any host, so a
-  hard-blocked paywall no longer fails silently just because it had no rule. Per-host
-  rules are overrides: they win on host match, keep their higher teaser floor (to
+  configured default proxy (e.g., the built-in Googlebot fetch) for any host, so a
+  hard-blocked paywall no longer fails silently because it had no rule. Per-host
+  rules are overrides: they take precedence on a host match, retain their higher teaser floor (to
   catch partial teasers), and a rule with `proxy=none` opts a host out. A
   legitimately short article (at or above the floor) is returned as-is, so the global
   proxy never fires on normal content. The FlareSolverr challenge escalation (0.22.0)
@@ -2270,12 +2269,12 @@ Security and code-audit fixes.
 ### Changed
 
 - **BREAKING:** the TTS wrapper is now Chatterbox-only. The XTTS-v2 and StyleTTS2
-  engines and all of their wiring are removed: the `XTTSEngine` class, the
+  engines and all of their wiring are removed. The removal covers the `XTTSEngine` class, the
   `style_engine.py` module, the `xtts`/`styletts2` install extras, and the
-  `TTS_ENGINE`, `XTTS_*`, and `STYLETTS2_*` environment variables no longer exist.
-  Operators must run the Chatterbox image (the published default); a stack pinned
+  `TTS_ENGINE`, `XTTS_*`, and `STYLETTS2_*` environment variables.
+  Operators must run the Chatterbox image (the published default). A stack pinned
   to an XTTS or StyleTTS2 image and setting `TTS_ENGINE`/`XTTS_*`/`STYLETTS2_*` must
-  drop those vars and switch to the Chatterbox image. The wrapper no longer accepts
+  drop those variables and switch to the Chatterbox image. The wrapper no longer accepts
   the `pronunciations` field on `/generate`, and `coqui_tts` is gone from its
   `/health` response. Text-level lexicon corrections (the respelling path) are
   unchanged and still applied upstream in the backend pipeline.
@@ -2284,11 +2283,11 @@ Security and code-audit fixes.
 
 ### Added
 
-- Automatic Cloudflare/bot-challenge bypass via FlareSolverr. When a scrape comes
-  back as a challenge page (Firecrawl couldn't clear it: "Just a moment...",
+- Automatic Cloudflare and bot-challenge bypass via FlareSolverr. When a scrape comes
+  back as a challenge page (Firecrawl could not clear it: "Just a moment...",
   "Checking your browser", a Cloudflare Ray ID, etc.), Audicle re-fetches the URL
   through an operator-run FlareSolverr and extracts the article from the solved HTML
-  with trafilatura, for any host, no per-site rule needed. It is gated on challenge
+  with trafilatura. This works for any host, and no per-site rule is needed. It is gated on challenge
   detection, so a plain paywall teaser never triggers an expensive browser solve. Set
   `FLARESOLVERR_URL` via env or live from Settings (`PUT /api/v1/settings`); unset
   disables it. Audicle does not bundle a solver. Paywalls remain the job of the
@@ -2298,34 +2297,33 @@ Security and code-audit fixes.
 ### Changed
 
 - The extraction fallback path is now fully traceable in logs. It records which
-  bypass strategy ran for a matched host (`extraction_fallback_start`), when a
+  bypass strategy ran for a matched host (`extraction_fallback_start`). It also records when a
   fallback ran but still came back below the floor (`extraction_fallback_short`,
   previously silent: a hard subscription paywall that ignores the Googlebot
-  fetch looked like nothing happened), and when a short scrape had no matching
-  rule (`extraction_no_fallback_rule`). "Why did the proxy not help" is now
-  answerable from logs alone.
+  fetch looked as if nothing had happened), and when a short scrape had no matching
+  rule (`extraction_no_fallback_rule`). The logs alone now show why the proxy did not help.
 
 ## [0.21.2] - 2026-06-07
 
 ### Changed
 
 - Raised the default `WHISPER_DIVERGENCE_THRESHOLD` from 0.20 to 0.35. On
-  code-heavy articles the ASR mishears technical jargon (syscalls, hex, paths),
+  code-heavy articles, the ASR mishears technical jargon (syscalls, hex, paths),
   which inflates divergence and over-regenerates even when the audio is fine;
-  0.35 still catches gross dropout and hallucination. Tunable live via Settings.
-- `/health/ready` now surfaces the wrapper's `whisper_enabled`, `whisper_model`,
+  0.35 still catches gross dropout and hallucination. It is tunable live via Settings.
+- `/health/ready` now includes the wrapper's `whisper_enabled`, `whisper_model`,
   and `whisper_loaded` under `components.tts_wrapper`, so an operator can confirm
-  ASR verification is loaded from the API instead of the wrapper logs.
+  ASR verification is loaded from the API rather than the wrapper logs.
 
 ## [0.21.1] - 2026-06-07
 
 ### Changed
 
 - The ASR verification policy is now operator-tunable at runtime from the Settings
-  page (and `PUT /api/v1/settings`), no redeploy needed: `WHISPER_VERIFY_ENABLED`,
+  page (and `PUT /api/v1/settings`), without a redeploy: `WHISPER_VERIFY_ENABLED`,
   `WHISPER_DIVERGENCE_THRESHOLD`, and `WHISPER_VERIFY_MIN_WORDS` join the
   runtime-settings allowlist alongside the audio-QA thresholds. The wrapper's
-  `WHISPER_ENABLED` (which loads the model) stays env-only: it is a
+  `WHISPER_ENABLED` (which loads the model) remains env-only: it is a
   separate-container startup capability, not a per-job policy.
 
 ## [0.21.0] - 2026-06-07
@@ -2333,23 +2331,23 @@ Security and code-audit fixes.
 ### Added
 
 - Optional post-TTS ASR verification. When enabled, the GPU wrapper transcribes
-  each produced chunk with faster-whisper and the backend compares that transcript
+  each produced chunk with faster-whisper, and the backend compares that transcript
   to the text it asked the wrapper to speak. A high word-level divergence (dropped
   content, a hallucinated run, a leaked preamble) regenerates the chunk on the same
   budget as the existing audio analysis. The transcription is blind: the expected
-  text is never used as a Whisper prompt, so the prompt cannot bias the comparison. Off by
-  default; it takes both `WHISPER_ENABLED` on the wrapper (loads the model) and
+  text is never used as a Whisper prompt, so the prompt cannot bias the comparison. It is disabled by
+  default and requires both `WHISPER_ENABLED` on the wrapper (loads the model) and
   `WHISPER_VERIFY_ENABLED` on the backend, with `WHISPER_MODEL` and
-  `WHISPER_DIVERGENCE_THRESHOLD` to tune the speed/strictness trade. faster-whisper
-  (CTranslate2) ships in the wrapper image but loads the model only when enabled.
+  `WHISPER_DIVERGENCE_THRESHOLD` to tune the speed and strictness trade. faster-whisper
+  (CTranslate2) is included in the wrapper image but loads the model only when enabled.
 
 ### Changed
 
 - The chunker now self-heals two cases that previously failed an article. A run-on
-  where two sentences are glued with no space (`end.Next`) gets a boundary inserted
+  where two sentences are joined without a space (`end.Next`) has a boundary inserted
   before splitting, sparing decimals and all-caps abbreviations. A long sentence
-  with no comma or semicolon to break on falls back to a whitespace split instead
-  of raising; only a single word longer than the character cap is still treated as
+  with no comma or semicolon to break on falls back to a whitespace split rather
+  than raising; only a single word longer than the character cap is still treated as
   unsplittable. No content is ever truncated.
 - Bumped react-router 6.30.3 -> 6.30.4 (and `@remix-run/router` 1.23.2 -> 1.23.3),
   clearing GHSA-2j2x-hqr9-3h42. The advisory is an open redirect via `redirect()`,
@@ -2361,17 +2359,17 @@ Security and code-audit fixes.
 ### Fixed
 
 - The LLM pronunciation pass no longer narrates a conversational preamble. Some
-  models prepend a note ("...here is the text reproduced in full:") instead of
-  just respelling, and it was ending up in the audio. The pass now uses the same
-  begin/end marker contract as the cleanup stage, with one retry when the model
-  ignores it; if it still won't comply, the window is kept verbatim rather than
+  models prepend a note ("...here is the text reproduced in full:") rather than
+  respelling, and it was appearing in the audio. The pass now uses the same
+  begin and end marker contract as the cleanup stage, with one retry when the model
+  ignores it; if it still does not comply, the window is kept verbatim rather than
   risk dropping a real paragraph or leaking the note.
-- Re-processing an article now reliably forces podcast apps to re-download. The
-  episode GUID carries a version token from the audio's last-write time (the same
-  value the enclosure already uses), so a regenerated episode always gets a fresh
-  GUID. Before, deleting an episode and re-submitting the URL reused the old GUID
+- Reprocessing an article now reliably forces podcast apps to re-download. The
+  episode GUID includes a version token from the audio's last-write time (the same
+  value the enclosure already uses), so a regenerated episode always receives a fresh
+  GUID. Previously, deleting an episode and re-submitting the URL reused the old GUID
   (the per-episode revision counter resets on a fresh insert), so apps that key
-  "already downloaded" on the GUID kept the stale audio. Note: shipping this
+  "already downloaded" on the GUID retained the stale audio. Shipping this
   changes every episode's GUID once, so clients re-download all episodes the first
   time they refresh after the upgrade.
 
@@ -2385,34 +2383,34 @@ Security and code-audit fixes.
 ### Added
 
 - Operator-configurable paywall fallbacks. The Settings page has a new "article
-  proxy / paywall sites" section: pick a default bypass strategy, set the teaser
+  proxy / paywall sites" section: select a default bypass strategy, set the teaser
   threshold (the character count below which a matched host is treated as a
-  paywall stub), and list per-site rules with their own strategy. Backed by
+  paywall stub), and list per-site rules, each with a strategy. Backed by
   `GET`/`PUT /api/v1/source-fallbacks`.
 - Four bypass strategies. `googlebot` re-scrapes the same URL with a Googlebot
   user agent and crawler `X-Forwarded-For`, so SEO-metered paywalls serve the
   full article. `freedium` rewrites the URL to a Freedium reader proxy (Medium).
-  `custom` rewrites to an operator template containing `{url}`. `none` makes a
-  matched host fail cleanly instead of narrating the teaser. The Googlebot fetch
+  `custom` rewrites to an operator template containing `{url}`. `none` causes a
+  matched host to fail cleanly rather than narrate the teaser. The Googlebot fetch
   is built in natively (via the scrape headers), not a separate service.
 
 ### Changed
 
 - The hardcoded Medium to Freedium rule is now the built-in seed; operator rules
-  layer on top and win on a host collision. Built-in rules still apply and are
-  shown in the Settings section.
+  layer on top and take precedence on a host collision. Built-in rules still apply and are
+  displayed in the Settings section.
 
 ## [0.19.3] - 2026-06-06
 
 ### Fixed
 
-- RSS feed and `/media/*` endpoints now answer `HEAD` requests instead of
+- RSS feed and `/media/*` endpoints now respond to `HEAD` requests rather than
   returning `405`. Apple Podcasts treats a feed that rejects HEAD as a fatal
-  error, and artwork/enclosure fetchers that issue a HEAD before GET would abort,
+  error, and artwork and enclosure fetchers that issue a HEAD before GET would abort,
   which is why custom episode artwork was not appearing in some apps. Both the
-  feed route and the audio/image/transcript routes accept `GET` and `HEAD`; HEAD
-  returns the same headers with no body.
-- RSS feed now sends an `ETag` (weak validator derived from the build time, feed
+  feed route and the audio, image, and transcript routes accept `GET` and `HEAD`; HEAD
+  returns the same headers without a body.
+- RSS feed now sends an `ETag` (a weak validator derived from the build time, feed
   GUID epoch, and episode count) and honors `If-None-Match`, alongside the
   existing `Last-Modified`/`If-Modified-Since` conditional handling.
 
