@@ -886,187 +886,186 @@ image could not start.
 ### Fixed
 
 - The TTS wrapper no longer grows until the kernel kills it. It served every
-  chunk from one process with no cleanup between them, and on long jobs its
-  resident memory climbed to about 20 GB until the host OOM killer took it out
+  chunk from one process with no cleanup between chunks, and on long jobs its
+  resident memory climbed to about 20 GB until the host OOM killer terminated it
   mid-chunk. That happened three times in one day, each time destroying a job
-  that had already run 84 to 91 minutes. Above a soft limit it now collects
-  garbage, empties the CUDA cache, and returns freed allocator arenas to the
-  kernel; still above a hard limit it restarts itself between chunks, which
-  costs a pause instead of an episode. Per-chunk resident size is logged, so the
-  curve is visible rather than something you reconstruct from a kernel log.
-- A wrapper that is not listening gets its own retry budget. Restarting it takes
-  60 to 99 seconds while the models reload, and the old budget of seven attempts
-  covered 61 seconds of backoff, so jobs died a few seconds before the wrapper
-  could have answered. Connection failures are now bounded by elapsed time
-  instead of attempts. A comment claiming that budget was 90 seconds was wrong;
-  the arithmetic gives 61.
-- Wrapper logs are no longer all errors. uvicorn's lifecycle logger is named
-  `uvicorn.error` and carries ordinary INFO lines like "Application startup
-  complete", and a shipper that reads a level by scanning the text matched the
-  word "error" in that name. The whole stream arrived in Loki as errors, which
-  made an error-rate panel useless.
+  that had already run 84 to 91 minutes. Above a soft limit, the wrapper now
+  collects garbage, empties the CUDA cache, and returns freed allocator arenas
+  to the kernel. If memory is still above a hard limit, the wrapper restarts
+  between chunks, which costs a pause instead of an episode. Per-chunk resident
+  size is logged, so the memory curve is visible without reconstructing it from
+  a kernel log.
+- A wrapper that is not listening has its own retry budget. Restarting the
+  wrapper takes 60 to 99 seconds while the models reload, and the old budget of
+  seven attempts covered 61 seconds of backoff, so jobs failed a few seconds
+  before the wrapper could have answered. Connection failures are now bounded by
+  elapsed time rather than attempts. The old budget was 61 seconds, not the 90
+  seconds that a comment claimed.
+- Wrapper logs are no longer all errors. The uvicorn lifecycle logger is named
+  `uvicorn.error` and emits ordinary INFO lines, such as "Application startup complete", and
+  a shipper that reads a level by scanning the text matched the word "error" in
+  that name. The whole stream arrived in Loki as errors, which made an
+  error-rate panel useless.
 
 ### Added
 
-- A search box at the top of Settings filters as you type and paints the matching
-  words. Matches open themselves, so nothing is buried behind a collapsed header,
-  and clearing the box restores whatever was open before.
+- A search box at the top of Settings filters as text is typed and highlights
+  the matching words. Matches open automatically, so nothing is buried behind a
+  collapsed header, and clearing the box restores whatever was open before.
 - Settings are grouped into Content, Voice, Integrations, and Operations. TTS
   settings had been split across three groups with Webhooks in between, and the
-  sections below the save button belonged to no group at all.
-- Chatterbox can run on another host (#117). `TTS_BACKEND=openai-api` points at
-  any OpenAI-compatible speech endpoint; because a remote host shares no volume
-  with this app, the client writes the audio it returns to the path the pipeline
-  expects, and the rest of the pipeline neither knows nor cares which backend
-  ran. A remote server returns no transcript, so `WHISPER_BACKEND` selects where
-  verification happens: the bundled wrapper, a remote OpenAI-compatible
-  transcriber, or nowhere. The two switches are independent, so local synthesis
-  with remote transcription works. Asking the local wrapper to verify audio made
-  elsewhere is refused at startup rather than silently returning no transcripts.
-- 42 settings that previously needed a redeploy are now editable in the UI and
-  the API, including the TTS retry and timeout knobs that were unreachable
-  during the incident above. Settings that guard the login path stay env-only on
-  purpose: reaching the Settings UI must not confer the ability to switch off the
-  defences protecting it.
+  sections below the save button belonged to no group.
+- Chatterbox can run on another host (#117). `TTS_BACKEND=openai-api` points to any OpenAI-compatible
+  speech endpoint. Because a remote host shares no volume with this app, the
+  client writes the audio it returns to the path that the pipeline expects, so
+  the rest of the pipeline does not depend on which backend ran. A remote server
+  returns no transcript, so `WHISPER_BACKEND` selects where verification happens: the bundled
+  wrapper, a remote OpenAI-compatible transcriber, or nowhere. The two switches
+  are independent, so local synthesis with remote transcription works. Asking
+  the local wrapper to verify audio made elsewhere is refused at startup rather
+  than silently returning no transcripts.
+- 42 settings that previously required a redeploy are now editable in the UI and
+  the API, including the TTS retry and timeout settings that were unreachable
+  during the incident above. Settings that guard the login path remain env-only
+  on purpose: reaching the Settings UI must not confer the ability to disable
+  the defenses protecting it.
 
 ### Changed
 
-- The Settings save button sits at the end of the page. It saves the grouped
+- The Settings save button is at the end of the page. It saves the grouped
   fields, and the eight sections that used to sit below it each save themselves,
-  which is exactly why its old position read as the middle of the page.
+  which is why its old position read as the middle of the page.
 
 ## [0.54.0] - 2026-08-11
 
 ### Added
 
-- The feed shows 25 episodes at a time. Past 50 the rest were unreachable from
-  the UI: it asked the API for the first 50 and rendered whatever came back.
-  Prev and next appear only when there is more than one page, and deleting the
-  last episode on the last page drops you back a page instead of showing an
-  empty list.
+- The feed shows 25 episodes at a time. Beyond 50, the remaining episodes were
+  unreachable from the UI, because it asked the API for the first 50 and
+  rendered whatever came back. Prev and next appear only when there is more than
+  one page, and if the last episode on the last page is deleted, the view moves
+  to the previous page rather than showing an empty list.
 - A search box on the feed page matches episode titles, source URLs, and
   uploaded filenames. It runs on the server, so it searches the whole feed
   rather than the page on screen. A typed `%` or `_` is literal text, not a
   wildcard.
-- The upload form takes several files at once, up to 20, and each becomes its
-  own queued job. Files upload one at a time because the server holds each one
-  in memory while it reads it. One bad file no longer sinks the batch: a
-  duplicate or an oversized document is reported against its own filename and
-  stays in the picker for a retry while the rest go through.
+- The upload form accepts up to 20 files in a single upload, and each becomes a
+  separate queued job. Files upload individually because the server holds each
+  file in memory while it reads the file. One bad file no longer fails the
+  batch: a duplicate or an oversized document is reported against its filename
+  and stays in the picker for a retry while the rest proceed.
 
 ### Changed
 
-- `GET /api/v1/episodes` returns 25 per page by default instead of 50 and
-  accepts `q`. `X-Total-Count` reports the filtered total.
+- `GET /api/v1/episodes` returns 25 per page by default rather than 50 and accepts `q`. `X-Total-Count` returns
+  the filtered total.
 
 ## [0.53.1] - 2026-08-11
 
 ### Changed
 
-- The pitch-drift gate now allows 2.0 semitones instead of 1.25. Production ran
-  the tighter bound and regenerated 26 of 108 chunks in a single job, 48 extra
+- The pitch-drift gate now allows 2.0 semitones rather than 1.25. The tighter
+  bound regenerated 26 of 108 chunks in a single production job, 48 extra
   generations, while the corpus sweep put p99 at 1.83 semitones. The gate still
-  catches the episode the bound was built for, which peaked at 1.35 above its
-  own running median.
-- `AUDIO_ANALYSIS_MAX_F0_SEMITONES` is tunable at runtime, in Settings under
-  Audio analysis, like every other threshold in that group. It was the one knob
-  that still needed a redeploy to change.
+  catches the episode that the bound was built for, which peaked at 1.35 above
+  the episode's running median.
+- `AUDIO_ANALYSIS_MAX_F0_SEMITONES` is tunable at runtime, in Settings under Audio analysis, like every other
+  threshold in that group. It was the only setting in that group that still
+  required a redeploy to change.
 
 ### Fixed
 
-- The render sidecar logs JSON, so `extra={...}` fields reach the log
-  aggregator. Every structured field was being dropped: "registration gate
-  result" arrived without the `unlocked` flag it exists to report, which is why
-  diagnosing a wall meant driving a browser by hand instead of running one
-  query. Set `LOG_FORMAT=text` for readable local output. uvicorn's access lines
-  share the format.
+- The render sidecar logs JSON, so `extra={...}` fields reach the log aggregator. Every
+  structured field was being dropped: "registration gate result" arrived without
+  the `unlocked` flag that it exists to report, so diagnosing a wall required driving a
+  browser by hand rather than running one query. Set `LOG_FORMAT=text` for readable local
+  output. uvicorn's access lines share the format.
 
 ## [0.53.0] - 2026-08-11
 
 ### Added
 
-- `REGISTRATION_EMAIL` answers the free "give us an email to keep reading"
-  walls. When a gated article would otherwise be lost, the render sidecar
-  fills the publisher's signup form with the configured address in its own
-  browser and re-reads the unlocked page. It runs only on a detected wall and
-  only after the ordinary bypasses came up short; blank means nothing is ever
-  submitted. The sidecar picks the form by shape, requiring an email field, no
-  password field, and registration wording, so a login, a comment box, or a
-  footer newsletter signup can never receive the address, and it submits once
-  per article however many times the render retries. Needs `RENDER_URL`.
-  Settable in Settings under Extraction or by env, validated for shape, and
-  logged per host when it fires.
+- `REGISTRATION_EMAIL` answers the free "give us an email to keep reading" walls. When a gated
+  article would otherwise be lost, the render sidecar fills the publisher's
+  signup form with the configured address in its browser and re-reads the
+  unlocked page. It runs only on a detected wall and only after the ordinary
+  bypasses have failed. If the value is blank, nothing is submitted. The sidecar
+  selects the form by shape, requiring an email field, no password field, and
+  registration wording. A login, a comment box, or a footer newsletter signup
+  therefore cannot receive the address. The sidecar submits once per article,
+  however many times the render retries. Requires `RENDER_URL`. It can be set in Settings
+  under Extraction or by env, is validated for shape, and is logged per host
+  when it fires.
 
 ### Changed
 
-- Clearing a settings field now removes the override instead of being ignored,
-  so a key can be returned to its env value from the UI. Previously only
-  secrets could be cleared, and blanking anything else silently did nothing.
+- Clearing a settings field now removes the override rather than being ignored,
+  so a key can be restored to its env value from the UI. Previously, only
+  secrets could be cleared, and blanking any other field silently did nothing.
 - A render rescue is held to the same doubled floor as every other candidate
-  when the page is gated. The floor was read after the gate marker had already
-  been trimmed away, so it always came out as the ordinary floor, and a
-  render-rule host could publish a teaser between 500 and 1000 characters.
-- The render sidecar's `/render` endpoint accepts an optional `email`. Without
-  one its behavior is unchanged.
+  when the page is gated. The floor was read after the gate marker had been
+  trimmed away, so it was always the ordinary floor, and a render-rule host
+  could publish a teaser between 500 and 1000 characters.
+- The render sidecar's `/render` endpoint accepts an optional `email`. Without one, its
+  behavior is unchanged.
 
 ## [0.52.6] - 2026-08-11
 
 ### Fixed
 
-- The sign-up wall guard added in 0.52.5 only covered the first fetch, so the
+- The sign-up wall guard added in 0.52.5 covered only the first fetch, so the
   walled article still shipped as a 37-second episode. The primary scrape was
-  correctly cut to 487 characters and rejected, then a bypass fetched the same
-  walled page and handed back the untrimmed 1202, whose signup form and author
-  bio carried it over the floor. Every candidate now gets the same treatment,
-  including the ones the render sidecar returns, and a page that is gated
-  anywhere in the cascade is judged against the gated bar.
+  correctly cut to 487 characters and rejected. Then a bypass fetched the same
+  walled page and returned the untrimmed 1202 characters. The signup form and
+  author bio in that text pushed it over the floor. Every candidate now receives
+  the same treatment, including the ones the render sidecar returns. A page that
+  is gated anywhere in the cascade is judged against the gated bar.
 
 ## [0.52.5] - 2026-08-11
 
 ### Fixed
 
-- Articles behind a sign-up wall shipped as 40-second episodes. w42st.com
-  serves two paragraphs, then "Continue Reading This Story for FREE!", then a
-  signup form and the author's bio; of 1202 scraped characters only 487 were
-  article, and the furniture carried the total past the 500-character floor so
-  it published. Extraction now cuts the body at the gate, which both keeps the
-  signup text out of the narration and lets the length floor judge what was
-  really recovered. A gated page must also clear twice the floor to be
-  accepted, and when nothing gets past the wall the job fails naming it,
-  rather than publishing a stub that reads out the publisher's biography.
-  The rest of that article is not in the page HTML, so no browser or archive
-  hop can recover it, so the job fails.
-- Episodes announced their title twice. The intro read added in 0.51.0
-  prepends the headline, and the article body often opens with the same
-  headline (Substack renders title then subtitle), so cue 1 and cue 2 said the
-  same sentence. A leading line that just restates the title is now dropped
-  before the intro is added, comparing with punctuation and case normalized
-  because the metadata title and the body disagree on curly versus straight
-  apostrophes. Only a heading-shaped line is removed, so an opening paragraph
-  that happens to begin with the headline survives.
+- Articles behind a sign-up wall shipped as 40-second episodes. w42st.com serves
+  two paragraphs, then "Continue Reading This Story for FREE!", then a signup
+  form and the author's bio. Of 1202 scraped characters, only 487 were article,
+  and the furniture pushed the total past the 500-character floor, so the
+  episode was published. Extraction now cuts the body at the gate, which both
+  keeps the signup text out of the narration and lets the length floor judge
+  what was recovered. A gated page must also clear twice the floor to be
+  accepted. When nothing gets past the wall, the job fails, naming the wall,
+  rather than publishing a stub that reads out the publisher's biography. The
+  rest of that article is not in the page HTML, so no browser or archive hop can
+  recover it, and the job fails.
+- Episodes announced their title twice. The intro read added in 0.51.0 prepends
+  the headline, and the article body often opens with the same headline
+  (Substack renders title then subtitle), so cue 1 and cue 2 said the same
+  sentence. A leading line that restates the title is now dropped before the
+  intro is added. The comparison normalizes punctuation and case because the
+  metadata title and the body disagree on curly versus straight apostrophes.
+  Only a heading-shaped line is removed, so an opening paragraph that begins
+  with the headline survives.
 
 ## [0.52.4] - 2026-08-10
 
 ### Added
 
 - A View menu on each Feed episode gathers Transcript, Chapters, and Cleaned
-  text in one place, replacing the separate Transcript and Cleaned text
-  buttons. Chapters had no way to read them from the interface at all. The
-  rows are real links, so middle-click and copy-address still work.
-- The episode list reports `has_chapters`, so the Feed offers the chapters
-  link only for episodes that have one, the same way it already gates the
-  cleaned-text link.
+  text in one place, replacing the separate Transcript and Cleaned text buttons.
+  Chapters could not previously be read from the interface. The rows are real
+  links, so middle-click and copy-address still work.
+- The episode list returns `has_chapters`, so the Feed displays the chapters link only for
+  episodes that have chapters, the same way it gates the cleaned-text link.
 
 ## [0.52.3] - 2026-08-10
 
 ### Fixed
 
-- The Redo menu was clipped by its own row. Recents rows and Feed cards use
-  `.card`, which sets `overflow: hidden`, so the menu was cut off at the row's
-  edge and appeared to open behind the next one. It now renders through a
-  portal with fixed coordinates taken from the button, which escapes both the
-  overflow and any stacking context, and it flips above the button near the
-  bottom of the viewport instead of running off screen.
+- The Redo menu was clipped by its row. Recents rows and Feed cards use `.card`,
+  which sets `overflow: hidden`, so the menu was cut off at the row's edge and appeared to open
+  behind the next one. It now renders through a portal with fixed coordinates
+  taken from the button, which escapes both the overflow and any stacking
+  context. Near the bottom of the viewport, the menu flips above the button
+  rather than running off screen.
 
 ### Added
 
@@ -1077,95 +1076,92 @@ image could not start.
 
 ### Fixed
 
-- Chapter generation still returned nothing, and the reply preview added in
-  0.52.0 showed why: the model summarized the transcript and asked what to do
-  with it. The instructions were in the system prompt while the user turn
-  carried only the transcript, so the user turn had nothing to act on. The
-  instructions now lead the user message with the transcript after them, which
-  is how MinusPod sends it.
+- Chapter generation still returned nothing because the model summarized the
+  transcript and asked what to do with it. The instructions were in the system
+  prompt while the user turn contained only the transcript, so the user turn had
+  nothing to act on. The user message now begins with the instructions, followed
+  by the transcript, which is how MinusPod sends it.
 
 ## [0.52.1] - 2026-08-10
 
 ### Fixed
 
 - Chapter regeneration failed on a configured server with "LLM base URL is not
-  configured". The endpoint read env-only settings, while the LLM connection
-  is normally stored as runtime settings in the DB. It now applies the same
-  overlay the worker applies per job.
+  configured". The endpoint read env-only settings, while the LLM connection is
+  normally stored as runtime settings in the DB. It now applies the same overlay
+  that the worker applies per job.
 
 ## [0.52.0] - 2026-08-10
 
 ### Fixed
 
 - Chapter generation produced nothing on real episodes. The prompt asked the
-  model to return chunk indices against a numbered list, and the first
-  30-minute article came back with no parseable line at all. Following
-  MinusPod, the model now reads the narration as a timestamped transcript
-  (`[MM:SS] text`) and answers with `MM:SS Title` lines, so the timestamps
-  come from the text it is reading rather than an index it has to track.
-  Parsing tolerates the things models actually do: preamble sentences, list
-  numbering, bullets, `H:MM:SS`, minutes past 59, and quoted or
+  model to return chunk indices against a numbered list, and the response to the
+  first 30-minute article contained no parseable line. As in MinusPod, the model
+  now reads the narration as a timestamped transcript (`[MM:SS] text`) and responds with
+  `MM:SS Title` lines, so the timestamps come from the text it is reading rather than an
+  index it has to track. Parsing tolerates common model output: preamble
+  sentences, list numbering, bullets, `H:MM:SS`, minutes past 59, and quoted or
   punctuated titles.
-- A chunk-to-duration desync failed the whole job at the chapters stage.
-  Chapters are supposed to be unable to fail an episode; the transcript stage
-  is what reports that desync loudly.
+- A chunk-to-duration desync failed the entire job at the chapters stage.
+  Chapters must not be able to fail an episode; the transcript stage reports
+  that desync loudly.
 
 ### Added
 
-- `POST /api/v1/episodes/{id}/chapters` regenerates chapters for a finished
-  episode from its stored transcript. The transcript carries one cue per TTS
-  chunk, which is the same timeline the chapter stage uses, so this needs no
-  TTS and no re-encode: one LLM call and a few seconds. It rewrites the
-  chapters JSON and re-embeds the ID3 frames in place. A failed run keeps the
-  chapters the episode already had, and the episode GUID is left alone so
-  subscribers do not re-download unchanged audio.
-- Recents rows have a Redo menu with "Reprocess article" and, for finished
-  episodes, "Regenerate chapters". Previously only failed jobs offered a
+- `POST /api/v1/episodes/{id}/chapters` regenerates chapters for a finished episode from its stored transcript.
+  The transcript contains one cue per TTS chunk, the same timeline that the
+  chapter stage uses, so regeneration requires no TTS and no re-encode: one LLM
+  call and a few seconds. It rewrites the chapters JSON and re-embeds the ID3
+  frames in place. A failed run retains the chapters that the episode already
+  had, and the episode GUID remains unchanged so subscribers do not re-download
+  unchanged audio.
+- Recents rows include a Redo menu with "Reprocess article" and, for finished
+  episodes, "Regenerate chapters". Previously, only failed jobs offered a
   reprocess button.
 
 ### Changed
 
-- `startTime` in the chapters document is now whole seconds rather than a
-  float, matching the Podcasting 2.0 documents MinusPod publishes.
+- `startTime` in the chapters document is now whole seconds rather than a float,
+  matching the Podcasting 2.0 documents that MinusPod publishes.
 
 ## [0.51.2] - 2026-08-10
 
 ### Fixed
 
-- A 429 from the LLM provider was treated as a permanent error, so the call
-  was dropped instead of retried and that chunk silently lost its
-  pronunciation pass. Rate limits now raise a retryable error and the backoff
-  waits for the interval the provider asks for (`Retry-After` header or a
-  `retry_after` field in the body), capped at 90 seconds, rather than the
-  exponential 1 to 4 seconds that could never outlast a 60-second window.
-  Latent before 0.51.0; the per-chunk pronunciation pass made it reachable by
-  turning two calls per episode into one per chunk.
+- A 429 from the LLM provider was treated as a permanent error, so the call was
+  dropped rather than retried and that chunk silently lost its pronunciation
+  pass. Rate limits now raise a retryable error. The backoff waits for the
+  interval that the provider requests (a `Retry-After` header or a `retry_after` field in the body)
+  and is capped at 90 seconds. The previous exponential backoff of 1 to 4
+  seconds could never outlast a 60-second window. The bug was latent before
+  0.51.0, and the per-chunk pronunciation pass made it reachable by replacing
+  two calls per episode with one call per chunk.
 
 ### Added
 
 - `LLM_PRONUNCIATION_CONCURRENCY` (default 4, runtime-tunable) caps concurrent
   per-chunk pronunciation calls, so a provider with a tight rate limit can be
   accommodated without editing code.
-- Chapter generation logs a preview of the reply when it parses no chapters.
-  The first real episode produced none and the logs recorded only the count,
-  which left nothing to diagnose.
+- Chapter generation logs a preview of the reply when it parses no chapters,
+  where previously the logs recorded only the count.
 
 ## [0.51.1] - 2026-08-10
 
 ### Fixed
 
-- The Settings page rendered blank. The TTS language list was computed above
-  the `draft` state it reads, so as soon as the model list arrived the lookup
-  ran during render and hit the temporal dead zone. It only broke when the
-  wrapper answered: with the wrapper down the optional chain short-circuited
-  and the lookup never ran, which is why the page worked in a local test and
-  failed in production. The lookup now lives where the value is used.
+- The Settings page rendered blank. The TTS language list was computed above the
+  `draft` state it reads, so as soon as the model list arrived, the lookup ran
+  during render and hit the temporal dead zone. It broke only when the wrapper
+  answered: if the wrapper was down, the optional chain short-circuited and the
+  lookup never ran, which is why the page worked in a local test and failed in
+  production. The lookup now occurs where the value is used.
 
 ### Changed
 
-- Settings help text is shorter. The per-group notes had grown into
-  paragraphs; each is now one or two lines saying what the operator needs,
-  with the double-hyphen dashes removed throughout the interface.
+- Settings help text is shorter. The per-group notes had grown into paragraphs;
+  each is now one or two lines that state what the operator requires.
+  Double-hyphen dashes are removed throughout the interface.
 - The upload area lists image formats and no longer claims documents only,
   matching the OCR support added in 0.51.0.
 - The open-mode banner, the reprocess and copy failure messages, and the
@@ -1175,87 +1171,77 @@ image could not start.
 
 ### Added
 
-- Chapters. Episodes 10 minutes and over get 3 to 7 chapters: one LLM call
-  over the numbered chunk list picks start points and short titles, and chunk
-  indices convert to exact timestamps from the measured per-chunk durations.
-  Emitted twice, because some clients (Castro) read only embedded frames:
-  as `podcast:chapters` JSON served at `/media/{id}.chapters.json`, and as
-  ID3 CHAP/CTOC frames in the MP3. The prompt is editable via
-  `/api/v1/prompt?kind=chapters`. `CHAPTERS_ENABLED` and
-  `CHAPTERS_MIN_DURATION_SECS` control it; a failed LLM call ships the
-  episode without chapters rather than failing the job.
+- Chapters. Episodes of 10 minutes or longer receive 3 to 7 chapters: one LLM
+  call over the numbered chunk list picks start points and short titles, and
+  chunk indices convert to exact timestamps from the measured per-chunk
+  durations. Chapters are emitted twice, because some clients (Castro) read only
+  embedded frames: as `podcast:chapters` JSON served at `/media/{id}.chapters.json`, and as ID3 CHAP/CTOC frames in the
+  MP3. The prompt is editable via `/api/v1/prompt?kind=chapters`. `CHAPTERS_ENABLED` and `CHAPTERS_MIN_DURATION_SECS` control it; a failed LLM call
+  results in an episode without chapters rather than a failed job.
 - Intro read. Each episode opens with "{title}. By {author}." The line is
   prepended to the cleaned text before chunking, so it flows through
-  corrections, TTS, the transcript, and chapter timing like any other
-  sentence. `INTRO_READ_ENABLED` turns it off; the author clause is omitted
-  when extraction found none.
-- OCR for uploads. Scanned PDFs fall back to RapidOCR (CPU, ONNX models
-  bundled in the wheel) when pypdf finds less text than
-  `MIN_EXTRACTION_CHARS`; text PDFs never pay for it. Image uploads (`.png`,
-  `.jpg`, `.jpeg`, `.webp`, `.tiff`) are accepted and routed straight to OCR.
-  Pages rasterize via pypdfium2 (bundled pdfium, no system deps), each page
-  beats the job watchdog, and a sweep whose mean confidence is under
-  `OCR_MIN_CONFIDENCE` fails the job with a clear error instead of narrating
-  noise. All five `OCR_*` settings are tunable live; the language dropdown is
-  served by `GET /api/v1/settings/ocr/languages` and lists only languages the
-  shipped models cover (English, for now).
-- TTS model and language switching. The wrapper gains an engine registry
-  (`chatterbox`, `chatterbox-multilingual`), `POST /select-model`,
-  `GET /models`, and a per-request `language` field; a monolingual engine
-  rejects a language it cannot speak with a 422 instead of ignoring it. The
-  backend applies `TTS_MODEL` at the start of each job and sends
-  `TTS_LANGUAGE` on every generate call, so switching either from Settings
-  needs no restart. Both dropdowns lock while a job is running so an episode
-  never switches voice mid-way.
+  corrections, TTS, the transcript, and chapter timing like any other sentence.
+  `INTRO_READ_ENABLED` disables it; the author clause is omitted when extraction finds no author.
+- OCR for uploads. Scanned PDFs fall back to RapidOCR (CPU, ONNX models bundled
+  in the wheel) when pypdf finds less text than `MIN_EXTRACTION_CHARS`; text PDFs do not incur the
+  cost. Image uploads (`.png`, `.jpg`, `.jpeg`, `.webp`, `.tiff`) are accepted and routed directly
+  to OCR. Pages rasterize via pypdfium2 (bundled pdfium, no system
+  dependencies), and each page beats the job watchdog. A sweep whose mean
+  confidence is below `OCR_MIN_CONFIDENCE` fails the job with a clear error rather than narrating
+  noise. All five `OCR_*` settings are tunable live; the language dropdown is served
+  by `GET /api/v1/settings/ocr/languages` and lists only languages the shipped models cover (English, for now).
+- TTS model and language switching. The wrapper now includes an engine registry
+  (`chatterbox`, `chatterbox-multilingual`), `POST /select-model`, `GET /models`, and a per-request `language` field; a monolingual engine
+  rejects a language it cannot speak with a 422 rather than ignoring it. The
+  backend applies `TTS_MODEL` at the start of each job and sends `TTS_LANGUAGE` on every generate
+  call, so switching either from Settings requires no restart. Both dropdowns
+  lock while a job is running, so an episode cannot switch voice partway.
 - The pitch gate metrics (`median_f0_hz`, worst-window envelope values) are
   logged with every `chunk_quality_bad` event for threshold tuning in Loki.
 
 ### Fixed
 
-- Localized drones now fail the audio quality gate. The gate averaged
-  `rms_cv`/crest over the whole chunk, so a 5 s tone inside a 28 s chunk
-  was diluted below every threshold (heard at 0:53 in one production
-  episode; that exact window now trips). The three envelope metrics are also
-  computed over sliding 3 s windows at 50 percent overlap, and one bad
-  window fails the chunk. A 149-episode corpus sweep found zero false
-  positives at the existing thresholds.
-- Audible pitch wander inside an episode is now bounded. Each chunk's median
-  F0 (autocorrelation over voiced frames) is compared against the running
-  median of the episode's accepted chunks; a deviation over
-  `AUDIO_ANALYSIS_MAX_F0_SEMITONES` (1.25, set from the corpus sweep: p95 of
-  bucket deviations was 1.21 while the complaint episode peaked at 1.35)
-  regenerates the chunk on the existing regen budget. When every attempt
-  drifts, the take closest to the reference pitch is kept, not the last one.
-  The gate arms after `AUDIO_ANALYSIS_F0_WARMUP_CHUNKS` accepted chunks so a
+- Localized drones now fail the audio quality gate. The gate averaged `rms_cv` and
+  crest over the entire chunk, so a 5 s tone inside a 28 s chunk was diluted
+  below every threshold (heard at 0:53 in one production episode; that exact
+  window now trips). The three envelope metrics are also computed over sliding 3
+  s windows at 50 percent overlap, and one bad window fails the chunk. A
+  149-episode corpus sweep produced zero false positives at the existing
+  thresholds.
+- Audible pitch wander within an episode is now bounded. Each chunk's median F0
+  (autocorrelation over voiced frames) is compared with the running median of
+  the episode's accepted chunks. A deviation above `AUDIO_ANALYSIS_MAX_F0_SEMITONES` regenerates the chunk on
+  the existing regen budget. The limit is 1.25, set from the corpus sweep, where
+  the p95 of bucket deviations was 1.21 while the complaint episode peaked at
+  1.35. When every attempt drifts, the take closest to the reference pitch is
+  kept rather than the last one. The gate arms after `AUDIO_ANALYSIS_F0_WARMUP_CHUNKS` accepted chunks, so a
   bad first chunk cannot anchor the reference.
-- Episodes now reach `LOUDNORM_TARGET_LUFS` instead of 2 to 4 LU under it.
-  Single-pass dynamic loudnorm undershoots on peaky TTS speech because the
-  true-peak ceiling clamps its gain. The encode now runs a measurement pass
-  first, applies the measured constant gain, and caps peaks with a limiter at
-  the end of the filter chain (after the EQ boosts, which previously pushed
-  peaks past the ceiling). Measured on synthetic peaky speech: dynamic was
-  2.3 LU under target, the new chain 0.3 LU. Falls back to the old
-  single-pass behavior if the measurement pass fails.
-- Hyphenated acronym compounds are pronounced correctly. `anti-AI`, `pre-AI`,
-  `pro-AI`, `AI-ridden`, `AI-generated`, and `AI-critical` were skipped by
-  the corrections regex because its word boundary treated `-` as a word
-  character. All-caps alphanumeric keys of 2+ characters now match across
-  hyphens; `kubectl` still does not match inside `kubectl-helper`. No schema
-  change: the policy derives from the key's shape.
-- The transcript reads as English again. The served VTT carried TTS
-  respellings ("the major A-eye corporations"). Chunking now splits the
-  cleaned text and normalization runs per chunk afterward, so the transcript
-  and stored article text keep the original words while TTS receives the
-  respelled narration, 1:1 by construction. The per-chunk pronunciation call
-  sends only the reference terms present in that chunk, and chunks with no
-  matching terms skip the LLM call entirely, which makes the pass cheaper
-  than the old whole-document windows despite more calls.
+- Episodes now reach `LOUDNORM_TARGET_LUFS` rather than falling 2 to 4 LU below it. Single-pass
+  dynamic loudnorm undershoots on peaky TTS speech because the true-peak ceiling
+  clamps its gain. The encode now runs a measurement pass first, applies the
+  measured constant gain, and caps peaks with a limiter at the end of the filter
+  chain (after the EQ boosts, which previously pushed peaks past the ceiling).
+  On synthetic peaky speech, dynamic loudnorm measured 2.3 LU below target and
+  the new chain 0.3 LU below. The encode falls back to the old single-pass
+  behavior if the measurement pass fails.
+- Hyphenated acronym compounds are pronounced correctly. `anti-AI`, `pre-AI`, `pro-AI`, `AI-ridden`,
+  `AI-generated`, and `AI-critical` were skipped by the corrections regex because its word boundary
+  treated `-` as a word character. All-caps alphanumeric keys of 2+ characters
+  now match across hyphens; `kubectl` still does not match inside `kubectl-helper`. There is no
+  schema change, because the policy derives from the key's shape.
+- The transcript reads as English. The served VTT contained TTS respellings
+  ("the major A-eye corporations"). Chunking now splits the cleaned text, and
+  normalization runs per chunk afterward. The transcript and stored article text
+  therefore retain the original words, while TTS receives the respelled
+  narration, 1:1 by construction. The per-chunk pronunciation call sends only
+  the reference terms present in that chunk. Chunks with no matching terms skip
+  the LLM call entirely, which makes the pass cheaper than the old
+  whole-document windows despite more calls.
 
 ### Changed
 
-- `pypdf` 6.15.0, `fast-uri` 3.1.5, `react-router-dom` 7.18.2, `astral-sh/uv`
-  image 0.12.2, plus `npm audit` fixes for `brace-expansion` and `nanoid`.
-  Clears all four open Dependabot alerts.
+- `pypdf` 6.15.0, `fast-uri` 3.1.5, `react-router-dom` 7.18.2, `astral-sh/uv` image 0.12.2, plus `npm audit` fixes for `brace-expansion`
+  and `nanoid`. These changes clear all four open Dependabot alerts.
 - Deploy note: the backend now sends `language` on every `/generate` call and
   the wrapper rejects unknown fields, so the 0.51.0 app image requires the
   0.51.0 wrapper image. Push both before redeploying, per the standard
