@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { api } from "./api";
+import { api, SettingsPayload, VoiceSlot } from "./api";
 
 export const SETUP_STATE_KEY = ["setup-state"] as const;
 
@@ -31,4 +31,34 @@ export function useSetupState(enabled = true) {
 export function firstUndoneIndex(s: SetupState): number {
   const i = SETUP_STEP_IDS.findIndex((id) => !s.steps[id]);
   return i === -1 ? SETUP_STEP_IDS.length : i;
+}
+
+export function useVoiceSlots() {
+  return useQuery({
+    queryKey: ["voice-slots"],
+    queryFn: () => api<VoiceSlot[]>("/api/v1/reference/slots"),
+    staleTime: 60_000,
+  });
+}
+
+// Same key and fetcher as Home, so the settings request is shared.
+function useRemoteSpeechBackend(): boolean {
+  const q = useQuery({
+    queryKey: ["settings"],
+    queryFn: () => api<SettingsPayload>("/api/v1/settings"),
+    staleTime: 60_000,
+  });
+  return (q.data?.values?.TTS_BACKEND ?? q.data?.defaults?.TTS_BACKEND) === "openai-api";
+}
+
+// The voice step needs a clip and a name, unless a remote backend supplies its own voices.
+export function useVoiceStepStatus(serverDone: boolean) {
+  const remote = useRemoteSpeechBackend();
+  const slots = useVoiceSlots().data ?? [];
+  const hasClip = slots.some((s) => s.filled);
+  const hasName = slots.some((s) => s.filled && !!s.label?.trim());
+  return {
+    done: serverDone && (remote || hasName),
+    needsName: !remote && hasClip && !hasName,
+  };
 }

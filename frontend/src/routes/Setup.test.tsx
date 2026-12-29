@@ -9,7 +9,7 @@ import { feedRow } from "../test/feedFixtures";
 import Setup from "./Setup";
 import KeyStep from "../components/setup/KeyStep";
 
-const { refreshMock, apiMock, ApiErrorMock } = vi.hoisted(() => {
+const { refreshMock, apiMock, postFormMock, ApiErrorMock } = vi.hoisted(() => {
   class ApiErrorMock extends Error {
     status: number;
     detail: unknown;
@@ -21,10 +21,10 @@ const { refreshMock, apiMock, ApiErrorMock } = vi.hoisted(() => {
       this.detail = reason;
     }
   }
-  return { apiMock: vi.fn(), refreshMock: vi.fn(), ApiErrorMock };
+  return { apiMock: vi.fn(), postFormMock: vi.fn(), refreshMock: vi.fn(), ApiErrorMock };
 });
 
-vi.mock("../lib/api", () => ({ api: apiMock, ApiError: ApiErrorMock, readCsrf: () => null }));
+vi.mock("../lib/api", () => ({ api: apiMock, postForm: postFormMock, ApiError: ApiErrorMock, readCsrf: () => null }));
 vi.mock("../components/QrCode", () => ({ default: ({ label }: { label: string }) => <div role="img" aria-label={label} /> }));
 vi.mock("../components/ModelField", () => ({ default: () => <div>model field</div> }));
 vi.mock("../components/VoicesWidget", () => ({ default: () => <div>voices widget</div> }));
@@ -33,6 +33,8 @@ vi.mock("../lib/auth", () => ({ useAuth: () => ({ refresh: refreshMock }) }));
 const allUndone = { password: false, ai_provider: false, voice: false, feed: false, feed_access: false };
 let state: Record<string, unknown>;
 let culvertOn = false;
+let slots: Record<string, unknown>[] = [];
+let settingsBody: Record<string, unknown> = { values: {}, defaults: {}, allowlist: [], feed_url: "" };
 let feedAccessError: Error | null = null;
 let keyError: Error | null = null;
 const SECRET = "k3y-Zm9vYmFyYmF6cXV4LXRlc3Qta2V5LXZhbHVlLTAxMjM0NTY3ODk";
@@ -75,6 +77,8 @@ const culvertBody = () => ({
 beforeEach(() => {
   setState({});
   culvertOn = false;
+  slots = [];
+  settingsBody = { values: {}, defaults: {}, allowlist: [], feed_url: "" };
   feedAccessError = null;
   keyError = null;
   apiMock.mockImplementation((path: string, init?: { method?: string; body?: string }) => {
@@ -88,7 +92,8 @@ beforeEach(() => {
     if (path === "/api/v1/setup/encryption-key/acknowledge") return Promise.resolve({ key_acknowledged: true });
     if (path === "/api/v1/setup/state") return Promise.resolve(state);
     if (path === "/api/v1/feeds") return Promise.resolve([feedRow("default", "My Feed", { is_default: true })]);
-    if (path === "/api/v1/settings") return Promise.resolve({ values: {}, defaults: {}, allowlist: [], feed_url: "" });
+    if (path === "/api/v1/settings") return Promise.resolve(settingsBody);
+    if (path === "/api/v1/reference/slots") return Promise.resolve(slots);
     return Promise.resolve({});
   });
 });
@@ -128,6 +133,7 @@ describe("Setup", () => {
     renderSetup();
     await user.type(await screen.findByLabelText("Setup token"), "tok123");
     await user.type(screen.getByLabelText(/Password \(minimum/), "longpassword");
+    await user.type(screen.getByLabelText("Confirm password"), "longpassword");
     await user.click(screen.getByRole("button", { name: "Set password" }));
     await waitFor(() => expect(callsTo("/api/v1/auth/password")).toHaveLength(1));
     expect(callsTo("/api/v1/auth/password")[0][1].headers).toEqual({ "X-Audicle-Setup-Token": "tok123" });
@@ -138,6 +144,7 @@ describe("Setup", () => {
     const user = userEvent.setup();
     renderSetup();
     await user.type(await screen.findByLabelText(/Password \(minimum/), "longpassword");
+    await user.type(screen.getByLabelText("Confirm password"), "longpassword");
     await user.type(screen.getByLabelText("Setup token"), "tok123{Enter}");
     await waitFor(() => expect(callsTo("/api/v1/auth/password")).toHaveLength(1));
     expect(callsTo("/api/v1/auth/password")[0][1].headers).toEqual({ "X-Audicle-Setup-Token": "tok123" });
@@ -146,8 +153,87 @@ describe("Setup", () => {
   it("submits the password with Enter", async () => {
     const user = userEvent.setup();
     renderSetup();
-    await user.type(await screen.findByLabelText(/Password \(minimum/), "longpassword{Enter}");
+    await user.type(await screen.findByLabelText(/Password \(minimum/), "longpassword");
+    await user.type(screen.getByLabelText("Confirm password"), "longpassword{Enter}");
     await waitFor(() => expect(callsTo("/api/v1/auth/password")).toHaveLength(1));
+  });
+
+  it("keeps Set password disabled while the confirm field differs and shows the mismatch", async () => {
+    const user = userEvent.setup();
+    renderSetup();
+    await user.type(await screen.findByLabelText(/Password \(minimum/), "longpassword");
+    const confirm = screen.getByLabelText("Confirm password");
+    expect(confirm).toHaveAttribute("autocomplete", "new-password");
+    expect(screen.queryByText("Passwords do not match.")).not.toBeInTheDocument();
+    await user.type(confirm, "longpass");
+    const msg = screen.getByText("Passwords do not match.");
+    expect(confirm).toHaveAttribute("aria-invalid", "true");
+    expect(confirm).toHaveAttribute("aria-describedby", msg.id);
+    expect(screen.getByRole("button", { name: "Set password" })).toBeDisabled();
+    await user.type(confirm, "word");
+    expect(screen.queryByText("Passwords do not match.")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Set password" })).toBeEnabled();
+  });
+
+  describe("voice step", () => {
+    const voiceState = (voice: boolean) =>
+      setState({ password_set: true, steps: { ...allUndone, password: true, ai_provider: true, voice } });
+    const slot = (label: string | null) => ({ slot: 1, filled: true, label, duration_secs: 5 });
+    const hint = "Give the voice a name to continue.";
+    const user = userEvent.setup();
+
+    it("reads Continue only once a filled slot has a name", async () => {
+      voiceState(true);
+      slots = [slot(null)];
+      renderSetup();
+      await user.click(await screen.findByRole("button", { name: /3\. Voice/ }));
+      expect(await screen.findByText(hint)).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Do this later in Settings" })).toBeInTheDocument();
+      await act(() => lastClient.invalidateQueries({ queryKey: ["voice-slots"] }));
+      slots = [slot("Narrator")];
+      await act(() => lastClient.invalidateQueries({ queryKey: ["voice-slots"] }));
+      expect(await screen.findByRole("button", { name: "Continue" })).toBeInTheDocument();
+      expect(screen.queryByText(hint)).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /3\. Voice \(done\)/ })).toBeInTheDocument();
+    });
+
+    it("needs no name with a remote speech backend", async () => {
+      voiceState(true);
+      settingsBody = { values: { TTS_BACKEND: "openai-api" }, defaults: { TTS_BACKEND: "wrapper" }, allowlist: [], feed_url: "" };
+      renderSetup();
+      await user.click(await screen.findByRole("button", { name: /3\. Voice/ }));
+      expect(await screen.findByRole("button", { name: "Continue" })).toBeInTheDocument();
+      expect(screen.queryByText(hint)).not.toBeInTheDocument();
+    });
+
+    it("shows no hint and offers to skip while no clip is loaded", async () => {
+      voiceState(false);
+      renderSetup();
+      expect(await screen.findByRole("button", { name: "Do this later in Settings" })).toBeInTheDocument();
+      expect(screen.queryByText(hint)).not.toBeInTheDocument();
+    });
+
+    it("keeps a named clip not yet accepted by the server as undone", async () => {
+      voiceState(false);
+      slots = [slot("Narrator")];
+      renderSetup();
+      expect(await screen.findByRole("button", { name: "Do this later in Settings" })).toBeInTheDocument();
+    });
+  });
+
+  it("offers the artwork upload in the feed step and sends the file to the default feed", async () => {
+    setState({ password_set: true, steps: { ...allUndone, password: true, ai_provider: true, voice: true } });
+    postFormMock.mockResolvedValue(feedRow("default", "My Feed", { is_default: true }));
+    const user = userEvent.setup();
+    renderSetup();
+    await screen.findByLabelText("Artwork URL (optional)");
+    const input = await screen.findByLabelText("Upload image");
+    expect(input).toHaveAttribute("accept", "image/jpeg,image/png");
+    expect(screen.getByText(/JPEG or PNG, at least 600 px/)).toBeInTheDocument();
+    await user.upload(input, new File(["x"], "cover.png", { type: "image/png" }));
+    await waitFor(() => expect(postFormMock).toHaveBeenCalledTimes(1));
+    expect(postFormMock.mock.calls[0][0]).toBe("/api/v1/feeds/default/artwork");
+    expect(await screen.findByText("Image uploaded")).toBeInTheDocument();
   });
 
   it("saves the AI provider with Enter in a text field", async () => {
@@ -244,11 +330,13 @@ describe("Setup", () => {
     apiMock.mockImplementation((path: string) => {
       if (path === "/api/v1/setup/state") return Promise.resolve(state);
       if (path === "/api/v1/auth/password") return Promise.reject(new ApiErrorMock(status, message));
+      if (path === "/api/v1/reference/slots") return Promise.resolve([]);
       return Promise.resolve({});
     });
     const user = userEvent.setup();
     renderSetup();
     await user.type(await screen.findByLabelText(/Password \(minimum/), "longpassword");
+    await user.type(screen.getByLabelText("Confirm password"), "longpassword");
     expect(screen.getByRole("button", { name: "Set password" })).toBeDisabled();
     await user.type(screen.getByLabelText("Setup token"), "tok123");
     await user.click(screen.getByRole("button", { name: "Set password" }));
@@ -361,6 +449,7 @@ describe("Setup", () => {
       if (path === "/api/v1/culvert")
         return Promise.resolve({ ...culvertBody(), server_url: "https://other.test", feed_auth_enabled: true });
       if (path === "/api/v1/setup/state") return Promise.resolve(state);
+      if (path === "/api/v1/reference/slots") return Promise.resolve([]);
       return Promise.resolve({});
     });
     const user = userEvent.setup();
