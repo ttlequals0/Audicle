@@ -2,7 +2,7 @@
 
 A Swift package that builds the `Audicle` executable, the menu bar and Dock app that runs Audicle on an Apple Silicon Mac. It starts up to four bundled Python processes, displays the web UI in a window, and stops everything when you quit.
 
-This is the first version. On December 28, 2026, on an Apple M4 Mac with macOS 26.7.1, Xcode 27.3, and Swift 6.4.4, at commit 89d4f81, `swift build -c release` finished with 0 errors and 0 warnings, and `swift test` passed 101 tests. The smoke test passed 20 of 20 runs under the system bash 3.2.57 with the render process included. The app window has not yet been launched by hand. The optional render process, the verified browser fetch, and the `prefetchedBrowser` and `failedBrowser` settings were added after that run and have not been built or tested. The bundle and signing scripts are in `packaging/macos`.
+This is the first version. On December 28, 2026, on an Apple M4 Mac with macOS 26.7.1, Xcode 27.3, and Swift 6.4.4, at commit 595e2d7, `swift build -c release` finished with 0 errors and 0 warnings. The same run passed 118 tests with `swift test`. The smoke test passed 20 of 20 runs under the system bash 3.2.57 with the render process included. The app window has not yet been launched by hand. The optional render process, the verified browser fetch, and the `prefetchedBrowser` and `failedBrowser` settings were added after that run and have not been built or tested. The bundle and signing scripts are in `packaging/macos`.
 
 The launcher sets `APP_PORT`, `TTS_PORT`, and `RENDER_PORT`, which the `listen` modules read. A module that ignored them would bind port 8000. The launcher would then stop with a message because its listener check finds no listener of its own on the chosen port.
 
@@ -16,7 +16,7 @@ swift build -c release
 swift test
 ```
 
-The tests cover everything that does not require AppKit: environment construction, the process plan, port selection, the restart policy, settings, update parsing, the exposure rule, the server gate, the first-run bridge's pure parts, and the parent-death guard. `.github/workflows/macos-tests.yml` runs the same two commands on a macOS runner when files in this directory change.
+The tests cover everything that does not require AppKit. The areas are environment construction, the process plan, port selection, the restart policy, settings, update parsing, the password state, the server gate, the first-run bridge's pure parts, and the parent-death guard. `.github/workflows/macos-tests.yml` runs the same two commands on a macOS runner when files in this directory change.
 
 ## Bundle layout the launcher expects
 
@@ -77,7 +77,7 @@ The app works without the render process: it falls back to its extraction cascad
   - No free port exists for it at a start.
   - Its exit is the third stack restart within 60 s. The count then starts again for the other processes.
 - The new start has no render process: the plan has three processes, and the environment of web and worker has no `RENDER_URL` and no `RENDER_SERVICE_SECRET`. The relaunch reads the network setting like any other start. A newer stop or restart cancels it.
-- The flag lasts until the user starts or restarts the server. The Restart menu item resets it, so the next start tries the render process again. A restart after the network setting changes also resets it.
+- The flag lasts until the user starts or restarts the server. A restart from the menu resets it and both restart counters, so the next start tries the render process again and earlier crashes do not count against it. A restart after the network setting changes follows the same path.
 - A fallback after the web process is already running restarts the web process and the worker, which interrupts a running job.
 - The other processes are unchanged: the same readiness gates, the same give-up rules, and the same alerts.
 
@@ -98,12 +98,12 @@ Root: `~/Library/Application Support/Audicle`.
 | `logs` | `launcher.log`, `tts-wrapper.log`, `render.log`, `web.log`, `worker.log` |
 | `cache/numba` | `NUMBA_CACHE_DIR` |
 | `cache/matplotlib` | `MPLCONFIGDIR` |
-| `cache/browser` | `XDG_CACHE_HOME` for the render service. Camoufox keeps the browser in `camoufox` within it. It receives only a verified build |
+| `cache/browser` | `XDG_CACHE_HOME` for the render service. Camoufox retains the browser in `camoufox` within it. It receives only a verified build |
 | `cache/browser-staging` | `XDG_CACHE_HOME` for the browser download only. The render service never reads it |
 
 Folders are created with mode 0700 and log files with mode 0600. A log file over 10 MB moves to `<name>.log.1` the next time its process starts; `launcher.log` follows the same rule when the app starts. Model files go to the Hugging Face cache in the home folder (`~/.cache/huggingface`) because the launcher does not set `HF_HOME`.
 
-`launcher.log` is the launcher's own log. Each line is one event: a local ISO 8601 timestamp with milliseconds and UTC offset, a level (`INFO`, `WARNING`, or `ERROR`), and the message. Events include the app start with its version and commit, each process start, the time each process takes to become ready, each process exit, and every stack restart with its cause. Further events are the network setting and bind address at each start, the download steps, and the app quit. Every line also goes to the system log, where macOS masks the text as `<private>`. The file contains no secrets, tokens, URLs, or host names. Lines in the four process logs start with an `HH:MM:SS` time, except text that third-party code prints directly to standard output or standard error.
+`launcher.log` is the launcher's own log. Each line is one event: a local ISO 8601 timestamp with milliseconds and UTC offset, a level (`INFO`, `WARNING`, or `ERROR`), and the message. Events include the app start with its version and commit, each process start and exit, the time each process takes to become ready, and every stack restart with its cause. Further events are the bind host and ports at each start, the download steps, and the app quit. A network change logs the restart with its cause, then the start. If a write fails, the launcher logs to the system log only. Every line also goes to the system log, where macOS masks the text as `<private>`. The file has mode 0600 and contains no secrets, environment values, paths, or addresses; messages hold process names, process IDs, ports, exit codes, and fixed text. Lines in the four process logs start with an `HH:MM:SS` time, except text that third-party code prints directly to standard output or standard error.
 
 ## Environment the launcher sets
 
@@ -150,9 +150,9 @@ The web process binds from the first launch according to Allow other devices on 
 | Off | `127.0.0.1` |
 | On | `0.0.0.0` |
 
-- Every start reads the setting when it begins: the launch of the app, the Restart menu item, the restart of the stack after a process exits, and the relaunch without the render process. The web process does not change address between those starts. If the web process alone exits, it restarts with the same address.
+- Every start reads the setting when it begins. The starts are the launch of the app, the Restart menu item, the restart of the stack after a process exits, and the relaunch without the render process. The web process does not change address between those starts. If the web process alone exits, it restarts with the same address.
 - The menu item changes the setting and restarts the stack, with the same confirmation as the Restart item when jobs are running. Cancel leaves the setting as it was. Enabling the item with no admin password set is allowed. The restart covers the worker as well because both share `BASE_URL`.
-- While no admin password is set, the server is in open mode. The backend refuses every admin route in that mode, with a 403 and the code `mac_open_mode_remote`, unless the caller is the app's own window: a loopback peer, a local Host header, no proxy header, and no cross-site signal. A setup token does not change that. A device on the network therefore cannot use admin routes before a password exists.
+- While no admin password is set, the server is in open mode. In that mode, the backend refuses every admin route, with a 403 and the code `mac_open_mode_remote`, unless the caller is the app's own window: a loopback peer, a local Host header, no proxy header, and no cross-site signal. A setup token does not change that. A device on the network therefore cannot use admin routes before a password exists.
 - In open mode, the network can still reach the feeds and the media files. Each feed's own key setting applies, as in a Docker install.
 - After a restart, the window loads the page it showed before, including the path and query. It loads the main page only when no page of the app was open.
 - `ServerController` reads the setting at each start, and `ServerControllerTests` cover the bind host. Anything that watches the network, such as the address-change warning, does not restart the server.
@@ -170,8 +170,8 @@ Every action that sends credentials goes through a single gate, `ServerGate`. Th
 
 With `AUDICLE_SETUP_TOKEN_REQUIRED=true`, the backend requires a setup token from every caller unless the request includes the launcher secret and comes from a loopback address. The window never puts that secret in page JavaScript. When the server indicates that no password is set, the window installs a first-run bridge:
 
-- A page-world script wraps `fetch`. It holds no secret. It intercepts only `GET /api/v1/setup/state` and `PUT /api/v1/auth/password` on `http://127.0.0.1:<port>`. For those requests, it sends the method, the path, a short list of headers (`content-type`, `accept`, `x-csrf-token`), and the body to a native message handler, then builds a `Response` from the reply. Any other request passes through unchanged.
-- The native handler accepts a call only under three conditions. It must come from the main frame of the main web view at the exact origin, the gate must be open, and the request must match one of those two method and path pairs. The handler sends the request with `URLSession` to the fixed origin and adds `X-Audicle-Launcher-Secret` and the web view's cookies for that origin. It rejects redirects and replies with the status, the content type, and the body.
+- A page-world script wraps `fetch`. It holds no secret. It intercepts only `GET /api/v1/setup/state` and `PUT /api/v1/auth/password` on `http://127.0.0.1:<port>`. For those requests, it sends the method, the path, a short list of headers (`content-type`, `accept`, `x-csrf-token`), and the body to a native message handler. It then builds a `Response` from the reply. Any other request passes through unchanged.
+- The native handler accepts a call only under three conditions. It must come from the main frame of the main web view at the exact origin. The gate must be open, and the request must match one of those two method and path pairs. The handler sends the request with `URLSession` to the fixed origin and adds `X-Audicle-Launcher-Secret` and the web view's cookies for that origin. It rejects redirects and replies with the status, the content type, and the body.
 - `PUT /api/v1/auth/password` stores the session in the `audicle_session` cookie and the CSRF token in the `audicle_csrf` cookie via `Set-Cookie`. The native handler copies those two cookies into the web view's cookie store, so the page's session is the session that the route created. The route has no CSRF check of its own, so the forwarded CSRF header does not matter for it.
 - The handler is registered only when `password_set` is false. It is removed once the password is set and whenever the gate closes.
 - A script in the page can still call the handler for those two requests when it is registered. It cannot read the secret, and the capability ends when a password exists. The launcher secret changes at every web process start. The web child and the bridge read the same current value.
@@ -217,7 +217,7 @@ The browser counts as done only if `prefetchedBrowser` equals the current pin, s
 - The menu item clears `failedBrowser` and tries once more. A successful fetch sets `prefetchedBrowser` and clears `failedBrowser`.
 - Any other failure, such as a network error, is retried at the next launch and by the menu item.
 
-The browser is not part of the app bundle. The app's signature and notarization do not cover it, and it runs with the ad-hoc signature it has when downloaded. Until the download completes, render requests fail and the app uses its extraction cascade. macOS displays a small system panel for about 1 s on the first render after each browser download, and Camoufox downloads the uBlock Origin add-on (16 MB) into the cache on the first render attempt.
+The browser is not part of the app bundle. The app's signature and notarization do not cover it, and it runs with the ad-hoc signature it has when downloaded. Until the download completes, render requests fail and the app uses its extraction cascade. macOS displays a small system panel for about 1 s on the first render after each browser download. Camoufox downloads the uBlock Origin add-on (16 MB) into the cache on the first render attempt.
 
 ## Not implemented yet
 
