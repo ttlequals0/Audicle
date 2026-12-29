@@ -155,7 +155,7 @@ The web process binds from the first launch according to Allow other devices on 
 - While no admin password is set, the server is in open mode. The backend refuses every admin route in that mode, with a 403 and the code `mac_open_mode_remote`, unless the caller is the app's own window: a loopback peer, a local Host header, no proxy header, and no cross-site signal. A setup token does not change that. A device on the network therefore cannot use admin routes before a password exists.
 - In open mode, the network can still reach the feeds and the media files. Each feed's own key setting applies, as in a Docker install.
 - After a restart, the window loads the page it showed before, including the path and query. It loads the main page only when no page of the app was open.
-- `ServerController` holds the decision as a pure function with tests. Anything that watches the network, such as the address-change warning, does not restart the server.
+- `ServerController` reads the setting at each start, and `ServerControllerTests` cover the bind host. Anything that watches the network, such as the address-change warning, does not restart the server.
 
 ## Credentials reach only the launcher's own server
 
