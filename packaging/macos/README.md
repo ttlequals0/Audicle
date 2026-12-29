@@ -237,7 +237,7 @@ The render process is optional. If it cannot start, does not respond within 30 s
 
 A pull request build has no access to the signing secrets, so it signs ad hoc (`SIGN_IDENTITY=-`) and skips notarization. Its DMG is uploaded as the workflow artifact `Audicle-macos-arm64-dmg` and is retained for 14 days. Download it from the run summary page, or run `gh run download <run-id> --name Audicle-macos-arm64-dmg`. Gatekeeper rejects an ad hoc build on other Macs.
 
-A release build fails instead of producing an unsigned DMG. If `MACOS_CERT_P12_BASE64` is not set when a tag is built, the job stops before it signs anything. The certificate is imported into a temporary keychain, which is deleted at the end of the job even when a step fails.
+A release build fails instead of producing an unsigned DMG. If `MACOS_CERT_P12_BASE64` is not set when a tag is built, the job stops before it signs anything. A pull request build never receives the signing secrets, and only a release tag outside a pull request uses them. The certificate is imported into a temporary keychain that only `codesign` may use, and the keychain is deleted immediately after signing, before the smoke test, and again at the end of the job.
 
 | Repository secret | Meaning |
 |---|---|
