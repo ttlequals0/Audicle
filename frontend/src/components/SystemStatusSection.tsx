@@ -1,5 +1,4 @@
 import { useState, type ReactNode } from "react";
-import { useQueryClient } from "@tanstack/react-query";
 import { stateText } from "../lib/culvert";
 import { formatTimeAgo, formatUptime } from "../lib/format";
 import {
@@ -17,9 +16,11 @@ import {
   type SystemStatus,
 } from "../lib/systemStatus";
 import { DANGER_TONE, WARNING_TONE } from "../lib/tones";
+import { useForcedRefresh } from "../lib/useForcedRefresh";
 import CollapsibleSection from "./CollapsibleSection";
 import ExpandChevron from "./ExpandChevron";
 import { SettingsSearchContext } from "./SettingsSearchContext";
+import UpdateStatusPanel from "./UpdateStatusPanel";
 
 const PILL: Record<Rollup, string> = {
   checking: "border-line text-dim",
@@ -119,20 +120,11 @@ function CulvertRow({ c }: { c: SystemStatus["culvert"] }) {
 }
 
 function TtsRow({ tts }: { tts: SystemStatus["tts"] }) {
-  const qc = useQueryClient();
-  const [checking, setChecking] = useState(false);
+  const { checking, check: refresh } = useForcedRefresh(SYSTEM_STATUS_KEY, () => fetchSystemStatus(true));
   const [failed, setFailed] = useState(false);
   const check = async () => {
-    setChecking(true);
     setFailed(false);
-    try {
-      await qc.cancelQueries({ queryKey: SYSTEM_STATUS_KEY });
-      qc.setQueryData(SYSTEM_STATUS_KEY, await fetchSystemStatus(true));
-    } catch {
-      setFailed(true);
-    } finally {
-      setChecking(false);
-    }
+    setFailed(!(await refresh()).ok);
   };
   const detailLines = [
     tts.checked_at ? `Checked ${formatTimeAgo(tts.checked_at)}` : "Not checked yet",
@@ -240,6 +232,7 @@ export default function SystemStatusSection() {
               <Stat label="Uptime" value={formatUptime(q.data.uptime_seconds)} />
             </div>
             <SystemHealthPanel status={q.data} />
+            <UpdateStatusPanel />
           </>
         )}
       </CollapsibleSection>

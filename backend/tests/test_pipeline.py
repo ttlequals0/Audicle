@@ -3960,3 +3960,23 @@ async def test_non_tts_failure_in_the_stage_is_not_a_tts_failure(
     with pytest.raises(OSError):
         await _run_observed(env)
     assert _tts_outcome(env) is None
+
+
+def test_chapters_skip_reason(env: Path) -> None:
+    settings = get_settings()
+    floor = settings.CHAPTERS_MIN_DURATION_SECS
+    assert pipeline.chapters_skip_reason(floor, settings) is None
+    assert pipeline.chapters_skip_reason(floor - 1, settings) == "too_short"
+    off = settings.model_copy(update={"CHAPTERS_ENABLED": False})
+    assert pipeline.chapters_skip_reason(floor, off) == "disabled"
+
+
+async def test_chapters_skipped_log_states_reason_and_minimum(
+    env: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    settings = get_settings()
+    with caplog.at_level("INFO", logger="app.services.pipeline"):
+        assert await pipeline.generate_chapters_document([], 10.0, None, settings) is None
+    rec = next(r for r in caplog.records if r.getMessage() == "Chapters skipped")
+    assert rec.reason == "too_short"
+    assert rec.min_duration_secs == settings.CHAPTERS_MIN_DURATION_SECS

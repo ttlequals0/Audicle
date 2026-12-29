@@ -535,7 +535,7 @@ const GROUP_NOTES: Record<string, string> = {
     "Automatic reader and wallhop fallbacks send the article URL to a third-party proxy (Jina and wallhop.io by default). Turn them off to keep URLs local. " +
     "Registration email lets the render service submit your address to free registration forms. Clear it to stop these submissions.",
   Webhooks:
-    "Send episode.processed and episode.failed events to this URL. Leave it blank to disable webhooks. Save before sending a test.",
+    "Send episode.processed, episode.failed, and update.available events to this URL. Leave it blank to disable webhooks. Save before sending a test.",
   TTS:
     "Model and language apply to the next episode and are locked while a job runs. Other controls set chunk sizes and silence between chunks.",
   "TTS generation":

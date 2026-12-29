@@ -48,7 +48,10 @@ def register(app: FastAPI) -> None:
             details = exc.detail.get("details")
         else:
             error = str(exc.detail) if exc.detail else "HTTP error"
-        return envelope(status=exc.status_code, error=error, details=details)
+        response = envelope(status=exc.status_code, error=error, details=details)
+        if exc.headers:
+            response.headers.update(exc.headers)
+        return response
 
     @app.exception_handler(SecretWriteRejected)
     async def _secret_write_handler(request: Request, exc: SecretWriteRejected) -> JSONResponse:

@@ -120,7 +120,7 @@ def mac_open_mode_untrusted(request: Request, settings: Settings, password_set: 
     if peer is None or not peer.is_loopback:
         return True
     headers = request.headers
-    if setup_token.is_proxied(headers.keys()):
+    if setup_token.has_proxy_headers(headers.keys()):
         return True
     # A rebound hostile domain reaches loopback with its own name in Host.
     host = headers.get("host")

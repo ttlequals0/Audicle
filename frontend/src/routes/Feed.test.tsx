@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
 import Feed from "./Feed";
+import { ApiError } from "../lib/api";
 import { feedRow, ref, renderWithClient } from "../test/feedFixtures";
 
 const { apiMock, apiListMock } = vi.hoisted(() => ({ apiMock: vi.fn(), apiListMock: vi.fn() }));
@@ -191,6 +192,50 @@ describe("Feed page with several feeds", () => {
   });
 });
 
+describe("Feed row artwork", () => {
+  const thumbs = () => document.querySelectorAll("ul[aria-label='Feeds'] .artwork-sm");
+
+  it("shows each feed's artwork with empty alt, inside the single filter button", async () => {
+    feedList = [
+      { ...feedRowWith("f1", "Audicle", 1, true), artwork_image_url: "/media/feed-art/f1.jpg" },
+      { ...feedRowWith("f2", "Tech Reads", 1), artwork_image_url: null as unknown as string },
+    ];
+    renderFeed();
+    const btn = await screen.findByRole("button", { name: "Show only Audicle" });
+    const img = btn.querySelector("img.artwork-sm") as HTMLImageElement;
+    expect(img).toHaveAttribute("src", "/media/feed-art/f1.jpg");
+    expect(img).toHaveAttribute("alt", "");
+    expect(img).toHaveAttribute("width", "44");
+    expect(img).toHaveAttribute("loading", "lazy");
+    expect(screen.getAllByRole("button", { name: /^Show only / })).toHaveLength(2);
+    expect(screen.getByRole("button", { name: "Show only Tech Reads" })).toBeInTheDocument();
+  });
+
+  it("shows the placeholder for a missing URL and after an image error", async () => {
+    feedList = [
+      { ...feedRowWith("f1", "Audicle", 1, true), artwork_image_url: "/media/feed-art/f1.jpg" },
+      { ...feedRowWith("f2", "Tech Reads", 1), artwork_image_url: null as unknown as string },
+    ];
+    renderFeed();
+    await screen.findByRole("button", { name: "Show only Audicle" });
+    expect(thumbs()).toHaveLength(2);
+    expect(document.querySelectorAll("ul[aria-label='Feeds'] img.artwork-sm")).toHaveLength(1);
+    expect(document.querySelectorAll("ul[aria-label='Feeds'] div.artwork-sm")).toHaveLength(1);
+    fireEvent.error(document.querySelector("ul[aria-label='Feeds'] img.artwork-sm")!);
+    expect(document.querySelectorAll("ul[aria-label='Feeds'] img.artwork-sm")).toHaveLength(0);
+    expect(document.querySelectorAll("ul[aria-label='Feeds'] div.artwork-sm")).toHaveLength(2);
+  });
+
+  it("shows the thumbnail in the single-feed row", async () => {
+    feedList = [{ ...feedRowWith("f1", "Audicle", 2, true), artwork_image_url: "/media/feed-art/f1.jpg" }];
+    renderFeed();
+    await screen.findByText("First story");
+    await waitFor(() => expect(thumbs()).toHaveLength(1));
+    expect(thumbs()[0]).toHaveAttribute("src", "/media/feed-art/f1.jpg");
+    expect(screen.queryByRole("button", { name: /Show only/ })).not.toBeInTheDocument();
+  });
+});
+
 describe("Feed page media links", () => {
   it("loads the URLs the API returns, keys included, and builds none itself", async () => {
     const user = userEvent.setup();
@@ -204,8 +249,8 @@ describe("Feed page media links", () => {
     renderFeed();
     expect(await screen.findByText("First story")).toBeInTheDocument();
     expect(screen.getByTestId("player")).toHaveAttribute("data-src", "/media/e1.mp3?key=k1");
-    expect(document.querySelector("img.artwork")).toHaveAttribute("src", "/media/e1-k1.jpg");
-    expect(document.querySelector("img.artwork")).toHaveAttribute("referrerpolicy", "no-referrer");
+    expect(document.querySelector("img.artwork:not(.artwork-sm)")).toHaveAttribute("src", "/media/e1-k1.jpg");
+    expect(document.querySelector("img.artwork:not(.artwork-sm)")).toHaveAttribute("referrerpolicy", "no-referrer");
     await user.click(screen.getByRole("button", { name: /View/ }));
     const hrefs = screen.getAllByRole("menuitem").map((el) => el.getAttribute("href"));
     expect(hrefs).toEqual([
@@ -268,13 +313,13 @@ describe("Feed page with one feed", () => {
     episodes = [episode("e1", "With cover", ref("f1", "Audicle"), { artwork_path: "/data/media/e1.jpg", artwork_url: "/media/e1-k1.jpg" })];
     renderFeed();
     await screen.findByText("With cover");
-    const img = document.querySelector("img.artwork") as HTMLImageElement;
+    const img = document.querySelector("img.artwork:not(.artwork-sm)") as HTMLImageElement;
     expect(img).toHaveAttribute("src", "/media/e1-k1.jpg");
     fireEvent.error(img);
-    expect(document.querySelector("img.artwork")).toHaveAttribute("src", "/media/default.jpg");
-    fireEvent.error(document.querySelector("img.artwork")!);
-    expect(document.querySelector("img.artwork")).toBeNull();
-    expect(document.querySelector("div.artwork")).not.toBeNull();
+    expect(document.querySelector("img.artwork:not(.artwork-sm)")).toHaveAttribute("src", "/media/default.jpg");
+    fireEvent.error(document.querySelector("img.artwork:not(.artwork-sm)")!);
+    expect(document.querySelector("img.artwork:not(.artwork-sm)")).toBeNull();
+    expect(document.querySelector("div.artwork:not(.artwork-sm)")).not.toBeNull();
   });
 
   it("retries the feed cover when feeds resolve after the episode cover already failed", async () => {
@@ -286,14 +331,64 @@ describe("Feed page with one feed", () => {
     episodes = [episode("e1", "With cover", ref("f1", "Audicle"), { artwork_path: "/data/media/e1.jpg", artwork_url: "/media/e1-k1.jpg" })];
     renderFeed();
     await screen.findByText("With cover");
-    fireEvent.error(document.querySelector("img.artwork")!);
-    expect(document.querySelector("img.artwork")).toBeNull();
-    expect(document.querySelector("div.artwork")).not.toBeNull();
+    fireEvent.error(document.querySelector("img.artwork:not(.artwork-sm)")!);
+    expect(document.querySelector("img.artwork:not(.artwork-sm)")).toBeNull();
+    expect(document.querySelector("div.artwork:not(.artwork-sm)")).not.toBeNull();
     resolveFeeds([{ ...feedRowWith("f1", "Audicle", 1, true), artwork_image_url: "/media/feed-art/f1.jpg" }]);
     await waitFor(() =>
-      expect(document.querySelector("img.artwork")).toHaveAttribute("src", "/media/e1-k1.jpg"),
+      expect(document.querySelector("img.artwork:not(.artwork-sm)")).toHaveAttribute("src", "/media/e1-k1.jpg"),
     );
-    fireEvent.error(document.querySelector("img.artwork")!);
-    expect(document.querySelector("img.artwork")).toHaveAttribute("src", "/media/feed-art/f1.jpg");
+    fireEvent.error(document.querySelector("img.artwork:not(.artwork-sm)")!);
+    expect(document.querySelector("img.artwork:not(.artwork-sm)")).toHaveAttribute("src", "/media/feed-art/f1.jpg");
+  });
+  describe("action errors", () => {
+    const failWith = (match: string, err: ApiError) => {
+      const base = apiMock.getMockImplementation()!;
+      apiMock.mockImplementation((path: string, init?: { method?: string }) =>
+        path.includes(match) && init?.method === "POST" ? Promise.reject(err) : base(path, init)
+      );
+    };
+    const run = async (item: RegExp) => {
+      const user = userEvent.setup();
+      renderFeed();
+      await screen.findByText("First story");
+      await user.click(screen.getByRole("button", { name: "Redo actions for First story" }));
+      await user.click(await screen.findByRole("menuitem", { name: item }));
+    };
+
+    it("shows the server reason for a chapters 422", async () => {
+      const reason =
+        "This episode is 1:40 long. Chapters are generated for episodes of at least 3:00 (CHAPTERS_MIN_DURATION_SECS).";
+      failWith(
+        "/chapters",
+        new ApiError(422, { error: reason, status: 422, details: { code: "episode_too_short" } })
+      );
+      await run(/Regenerate chapters/);
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent(`Chapter regeneration failed: ${reason}`);
+    });
+
+    it("falls back to the HTTP status when the server gave no reason", async () => {
+      failWith("/chapters", new ApiError(500, ""));
+      await run(/Regenerate chapters/);
+      expect(await screen.findByRole("alert")).toHaveTextContent("Chapter regeneration failed (HTTP 500)");
+    });
+
+    it("keeps the already-queued text for a reprocess 409", async () => {
+      vi.spyOn(window, "confirm").mockReturnValue(true);
+      failWith("/submit", new ApiError(409, { error: "duplicate", status: 409 }));
+      await run(/Reprocess article/);
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "already queued or processing for that URL"
+      );
+    });
+
+    it("shows the server reason for a chapters 409, not already queued", async () => {
+      failWith("/chapters", new ApiError(409, { error: "transcript has no cues", status: 409 }));
+      await run(/Regenerate chapters/);
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent("Chapter regeneration failed: transcript has no cues");
+      expect(alert).not.toHaveTextContent("already queued");
+    });
   });
 });

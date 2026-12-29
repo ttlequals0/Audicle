@@ -423,7 +423,7 @@ describe("Setup", () => {
     });
   });
 
-  it("shows the URL and QR on the last screen and completes setup", async () => {
+  it("shows the first-episode guidance on the last screen and completes setup", async () => {
     setState({
       password_set: true,
       steps: { password: true, ai_provider: true, voice: true, feed: true, feed_access: true },
@@ -431,30 +431,19 @@ describe("Setup", () => {
     const user = userEvent.setup();
     renderSetup();
     await screen.findByRole("heading", { name: "All set" });
-    expect(await screen.findByText("https://feeds.test/default.xml")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Show QR code for the feed" }));
-    expect(screen.getByRole("dialog", { name: "Add to your phone" })).toBeInTheDocument();
-    expect(screen.getByRole("img", { name: /QR code of the feed URL/ })).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Close dialog" }));
+    expect(screen.getByText("Setup is finished. Create your first episode on the Home page.")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Most podcast apps reject a feed that has no episodes. After the first episode is ready, add the feed to your podcast app from the Feed page."
+      )
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Copy URL/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /QR code/ })).not.toBeInTheDocument();
+    expect(callsTo("/api/v1/feeds")).toHaveLength(0);
     await user.click(screen.getByRole("button", { name: "Open Audicle" }));
     await waitFor(() => expect(callsTo("/api/v1/setup/complete")).toHaveLength(1));
     expect(callsTo("/api/v1/setup/complete")[0][1]).toMatchObject({ method: "POST" });
-  });
-
-  it("shows the copy menu and remote QR button on the last screen", async () => {
-    setState({ password_set: true, steps: { password: true, ai_provider: true, voice: true, feed: true, feed_access: true } });
-    const base = apiMock.getMockImplementation()!;
-    apiMock.mockImplementation((path: string, init?: unknown) =>
-      path === "/api/v1/feeds"
-        ? Promise.resolve([feedRow("default", "My Feed", { is_default: true, remote_feed_url: "https://remote.test/default.xml" })])
-        : base(path, init)
-    );
-    renderSetup();
-    expect(await screen.findByRole("button", { name: "Copy URL for My Feed" })).toHaveAttribute("aria-haspopup", "menu");
-    expect(screen.getByRole("button", { name: "Show QR code for the remote feed" })).toBeInTheDocument();
-    expect(screen.getByText("https://feeds.test/default.xml")).toBeInTheDocument();
-    expect(screen.queryByText("Local")).not.toBeInTheDocument();
-    expect(screen.queryByText("Remote")).not.toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Home" })).toBeInTheDocument();
   });
 
   it("lets open mode continue without a password and finish", async () => {

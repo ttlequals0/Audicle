@@ -736,6 +736,11 @@
     border-radius: inherit;
   }
 
+  .artwork-sm {
+    width: 44px;
+    height: 44px;
+  }
+
   .artwork-preview {
     width: 96px;
     height: 96px;

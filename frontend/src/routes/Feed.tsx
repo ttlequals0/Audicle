@@ -68,12 +68,16 @@ export default function Feed() {
   const onActionError = (verb: string) => (err: unknown) => {
     setActionFailed(true);
     const status = (err as { status?: number })?.status;
-    setActionMsg(
-      status === 409
-        ? "already queued or processing for that URL"
-        : `${verb} failed${status ? ` (HTTP ${status})` : ""}`,
-    );
-    setTimeout(() => setActionMsg(null), 4000);
+    const reason = (err as { reason?: string | null })?.reason ?? null;
+    const label = verb.charAt(0).toUpperCase() + verb.slice(1);
+    // A reprocess 409 means the URL is already in flight; other 409s carry their own reason.
+    let message: string;
+    if (verb === "reprocess" && status === 409) message = "already queued or processing for that URL";
+    else if (reason) message = `${label} failed: ${reason}`;
+    else message = `${label} failed${status ? ` (HTTP ${status})` : ""}`;
+    setActionMsg(message);
+    // A sentence with a reason needs longer to read.
+    setTimeout(() => setActionMsg(null), reason ? 10000 : 4000);
   };
 
   const episodesQ = useQuery({
@@ -187,25 +191,31 @@ export default function Feed() {
               {multiFeed ? (
                 <button
                   type="button"
-                  className="flex-1 min-w-0 text-left min-h-11 hover:text-accent"
+                  className="flex-1 min-w-0 flex items-center gap-3 text-left min-h-11 hover:text-accent"
                   aria-pressed={feedFilter === f.id}
                   aria-label={`Show only ${f.title}`}
                   onClick={() => toggleFeed(f.id)}
                 >
-                  <span className={`text-sm font-bold truncate block ${feedFilter === f.id ? "text-accent" : ""}`}>
-                    {f.title}
-                  </span>
-                  <span className="text-xs text-mute">
-                    {f.episode_count} episode{f.episode_count === 1 ? "" : "s"}
-                    {feedFilter === f.id ? ", showing" : ""}
+                  <FeedArtwork url={f.artwork_image_url} />
+                  <span className="min-w-0 flex-1">
+                    <span className={`text-sm font-bold truncate block ${feedFilter === f.id ? "text-accent" : ""}`}>
+                      {f.title}
+                    </span>
+                    <span className="text-xs text-mute">
+                      {f.episode_count} episode{f.episode_count === 1 ? "" : "s"}
+                      {feedFilter === f.id ? ", showing" : ""}
+                    </span>
                   </span>
                 </button>
               ) : (
-                <div className="flex-1 min-w-0">
-                  <span className="text-sm font-bold truncate block">{f.title}</span>
-                  <span className="text-xs text-mute">
-                    {f.episode_count} episode{f.episode_count === 1 ? "" : "s"}
-                  </span>
+                <div className="flex-1 min-w-0 flex items-center gap-3">
+                  <FeedArtwork url={f.artwork_image_url} />
+                  <div className="min-w-0 flex-1">
+                    <span className="text-sm font-bold truncate block">{f.title}</span>
+                    <span className="text-xs text-mute">
+                      {f.episode_count} episode{f.episode_count === 1 ? "" : "s"}
+                    </span>
+                  </div>
                 </div>
               )}
               <FeedUrlActions
@@ -468,6 +478,31 @@ export default function Feed() {
   );
 }
 
+type ArtworkProps = {
+  src?: string | null;
+  tile: boolean;
+  small?: boolean;
+  onError?: () => void;
+};
+
+/** Cover image, or the green tile when `tile` is set; `small` is the 44 px feed-row size. */
+function Artwork({ src, tile, small, onError }: ArtworkProps) {
+  const className = small ? "artwork artwork-sm" : "artwork";
+  if (tile) {
+    return <div className={className} style={{ background: "var(--audicle-color-primary)" }} />;
+  }
+  return (
+    <img
+      src={src ?? undefined}
+      alt=""
+      {...(small ? { width: 44, height: 44, loading: "lazy" as const, decoding: "async" as const } : {})}
+      className={className}
+      referrerPolicy="no-referrer"
+      onError={onError}
+    />
+  );
+}
+
 /**
  * Per-episode artwork, from the URL the API returns (the episode's own JPG, else
  * the feed's cover or the same fallback podcast apps get). Falls back to a green
@@ -478,26 +513,24 @@ function EpisodeArtwork({ ep, fallbackUrl }: { ep: Episode; fallbackUrl: string 
   useEffect(() => {
     setStage("episode");
   }, [ep.id, ep.artwork_url, fallbackUrl]);
-  if (stage === "fallback") {
-    return (
-      <div
-        className="artwork"
-        style={{ background: "var(--audicle-color-primary)" }}
-      />
-    );
-  }
-  const src = stage === "episode" ? ep.artwork_url : fallbackUrl;
   return (
-    <img
-      src={src}
-      alt=""
-      className="artwork"
-      referrerPolicy="no-referrer"
+    <Artwork
+      src={stage === "episode" ? ep.artwork_url : fallbackUrl}
+      tile={stage === "fallback"}
       onError={() =>
         setStage((s) => (s === "episode" && fallbackUrl && fallbackUrl !== ep.artwork_url ? "default" : "fallback"))
       }
     />
   );
+}
+
+/** Decorative cover beside a feed row's title; the green tile stands in when there is no image. */
+function FeedArtwork({ url }: { url: string | null | undefined }) {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    setFailed(false);
+  }, [url]);
+  return <Artwork small src={url} tile={!url || failed} onError={() => setFailed(true)} />;
 }
 
 function sourceDomain(url: string): string {

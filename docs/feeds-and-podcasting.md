@@ -111,7 +111,7 @@ Each episode's cover goes into the feed (`itunes:image`) and is embedded in the 
 
 ## Chapters
 
-Episodes at least 10 minutes long (`CHAPTERS_MIN_DURATION_SECS`, default 600 seconds) are eligible for chapters by default. The episode player on the Feed page displays them in a chapter bar; see [Web interface > Feed](web-interface.md#feed). The LLM reads the full transcript text in 45-minute windows and marks topic changes, aiming for chapters about 10 minutes long. A 3-hour episode uses 4 windows, so its chapter count can grow with its length. A window continues the previous topic rather than adding a chapter because a new window starts. Empty windows and windows shorter than the target are skipped, including a short final window. An eligible episode shorter than the target produces no chapters.
+Episodes at least 3 minutes long (`CHAPTERS_MIN_DURATION_SECS`, default 180 seconds) are eligible for chapters by default. The episode player on the Feed page displays them in a chapter bar; see [Web interface > Feed](web-interface.md#feed). The LLM reads the full transcript text in 45-minute windows and marks topic changes, aiming for chapters about 2 minutes long. A 3-hour episode uses 4 windows, so its chapter count can grow with its length. A window continues the previous topic rather than adding a chapter because a new window starts. Empty windows and windows shorter than the target are skipped, including a short final window. An eligible episode shorter than the target produces no chapters.
 
 Chapter timestamps come from the measured audio timeline used by the transcript. Boundaries less than 60 seconds apart are deduplicated, and chapters shorter than the configured minimum merge into the previous chapter. The opening chapter at zero is always retained; a missing opening title becomes "Introduction". All eligible windows are analyzed before the boundary cap is applied. If the cap removes boundaries, the remaining changes are spread across the analyzed topics. An episode with fewer topic changes can have fewer chapters than the target implies.
 
@@ -122,13 +122,13 @@ Settings > Publishing > Chapters exposes these controls:
 | Setting | Default | Purpose |
 |---------|---------|---------|
 | `CHAPTERS_ENABLED` | `True` | Enable chapter generation |
-| `CHAPTERS_MIN_DURATION_SECS` | 600 seconds | Minimum episode length eligible for chapters |
-| `CHAPTERS_TARGET_SECONDS` | 600 seconds | Target chapter length |
+| `CHAPTERS_MIN_DURATION_SECS` | 180 seconds | Minimum episode length eligible for chapters |
+| `CHAPTERS_TARGET_SECONDS` | 120 seconds | Target chapter length |
 | `CHAPTERS_WINDOW_SECONDS` | 2700 seconds | Analysis window: transcript span per LLM call |
 | `CHAPTERS_MAX_BOUNDARIES` | 40 boundaries | Maximum topic changes, excluding the opening chapter |
-| `CHAPTERS_MIN_CHAPTER_SECONDS` | 180 seconds | Minimum chapter length |
+| `CHAPTERS_MIN_CHAPTER_SECONDS` | 60 seconds | Minimum chapter length |
 
-These values also work through `/api/v1/settings` and environment variables. The API accepts targets from 120 to 3600 seconds and windows from 600 to 10800 seconds. Caps are 1 to 200 boundaries; minimum chapter lengths are 30 to 900 seconds. The target cannot exceed the window, and the minimum cannot exceed the target. Generation clamps environment values to these ranges and relationships. Resetting a setting with `null` restores its environment or code default.
+These values also work through `/api/v1/settings` and environment variables. The API accepts targets from 120 to 3600 seconds and windows from 600 to 10800 seconds. Caps are 1 to 200 boundaries; minimum chapter lengths are 30 to 900 seconds. The target cannot exceed the window, and the minimum cannot exceed the target. Generation clamps environment values to these ranges and relationships. Resetting a setting with `null` restores its environment or code default. To keep the former behavior of chapters only for longer episodes, set `CHAPTERS_MIN_DURATION_SECS` and `CHAPTERS_TARGET_SECONDS` to 600 and `CHAPTERS_MIN_CHAPTER_SECONDS` to 180.
 
 The chapter prompt is editable via `/api/v1/prompt?kind=chapters`; existing custom prompts remain in use. Reset it with `DELETE /api/v1/prompt?kind=chapters` to use the current default. Window-specific instructions supply the time range, boundary allowance, and previous topic. They take precedence over count and opening rules in custom prompts. Each analyzed window makes a separate LLM call. Larger windows require more model context.
 

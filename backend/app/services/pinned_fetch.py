@@ -73,6 +73,7 @@ async def get_text(
     headers: dict[str, str],
     max_bytes: int,
     timeout_seconds: float,
+    follow_redirects: bool = True,
 ) -> str:
     """One SSRF-pinned GET of ``url`` -> decoded body text, capped at ``max_bytes``.
 
@@ -80,6 +81,7 @@ async def get_text(
     transient, ``BLOCKED_STATUS_CODES`` -> blocked, other 4xx -> permanent, and caps the
     body. ``Host`` is set to the URL host so the IP-pinned request still carries the right
     name. Raises the typed extraction errors; the caller's retry loop handles transients.
+    With ``follow_redirects=False`` a redirect response is a permanent error.
     """
 
     host = urlsplit(url).hostname or ""
@@ -101,13 +103,15 @@ async def get_text(
         async with (
             httpx.AsyncClient(
                 timeout=timeout,
-                follow_redirects=True,
+                follow_redirects=follow_redirects,
                 event_hooks={"request": [ssrf.build_redirect_pin_hook(pinned_ip)]},
             ) as client,
             client.stream(
                 "GET", pinned_url, headers=req_headers, extensions={"sni_hostname": host}
             ) as response,
         ):
+            if response.is_redirect:
+                raise ExtractionPermanentError("The host answered with a redirect.")
             if response.is_server_error:
                 raise ExtractionTransientError(f"Upstream host returned {response.status_code}")
             if response.status_code in BLOCKED_STATUS_CODES:

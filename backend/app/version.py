@@ -21,3 +21,7 @@ def _read_version() -> str:
 
 
 __version__ = _read_version()
+
+
+def app_user_agent() -> str:
+    return f"Audicle/{__version__}"

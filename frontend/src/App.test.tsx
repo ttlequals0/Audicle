@@ -95,6 +95,29 @@ describe("App setup gate", () => {
     expect(screen.queryByTestId("open-mode-banner")).not.toBeInTheDocument();
   });
 
+  it("shows the release banner under the reload banner everywhere but /setup", async () => {
+    const release = { version: "9.0.0", release_date: null, url: null, notes: "" };
+    const answer = (status: Record<string, unknown>) => (path: string) => {
+      if (path === "/api/v1/auth/status") return Promise.resolve({ authenticated: true, ...status });
+      if (path === "/api/v1/settings/update-check") return Promise.resolve({ enabled: true, channel: "stable" });
+      if (path === "/api/v1/system/updates") {
+        return Promise.resolve({ current: { version: "1.0.0" }, stable: release, edge: release, channel: "stable", update_available: true });
+      }
+      return Promise.resolve({});
+    };
+    apiMock.mockImplementation(answer({ password_set: true }));
+    renderApp();
+    expect(await screen.findByText(/Audicle 9\.0\.0 is available/)).toBeInTheDocument();
+    cleanup();
+    apiMock.mockClear();
+
+    apiMock.mockImplementation(answer({ password_set: false, setup_needed: true }));
+    renderApp();
+    expect(await screen.findByRole("heading", { name: "Setup page" })).toBeInTheDocument();
+    expect(apiMock).not.toHaveBeenCalledWith("/api/v1/system/updates");
+    expect(screen.queryByText(/is available/)).not.toBeInTheDocument();
+  });
+
   it("leaves an existing open-mode install alone and never fetches the setup state", async () => {
     withStatus({ password_set: false, setup_complete: false, setup_needed: false });
     renderApp();

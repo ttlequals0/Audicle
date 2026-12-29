@@ -72,6 +72,11 @@ class SetupDecision:
     source: str | None
 
 
+def has_proxy_headers(header_names: Iterable[str]) -> bool:
+    names = {h.lower() for h in header_names}
+    return bool(names & _PROXY_MARKER_HEADERS) or any(h.startswith("x-forwarded-") for h in names)
+
+
 def is_tokenless_peer(value: str | None) -> bool:
     peer = parse_ip(value or "")
     return peer is not None and any(
@@ -114,15 +119,6 @@ def secrets_match(supplied: str | None, expected: str | None) -> bool:
     return hmac.compare_digest(supplied.encode(), expected.encode())
 
 
-def is_proxied(header_names: Iterable[str]) -> bool:
-    """True when any header marks the request as forwarded by a proxy."""
-
-    return any(
-        (name := h.lower()) in _PROXY_MARKER_HEADERS or name.startswith("x-forwarded-")
-        for h in header_names
-    )
-
-
 def launcher_secret_valid(peer: str | None, supplied: str | None, settings: Settings) -> bool:
     """The Mac launcher's per-launch secret, accepted from a loopback peer only."""
 
@@ -148,7 +144,7 @@ def decide(
 
     if launcher_ok:
         return SetupDecision(SETUP_NONE, token, source)
-    direct = not is_proxied(header_names) and host_is_local(host)
+    direct = not has_proxy_headers(header_names) and host_is_local(host)
     parsed = parse_ip(peer or "")
     if direct and parsed is not None and not required:
         if parsed.is_loopback:

@@ -7,6 +7,7 @@ import { useHealthLive } from "./lib/useHealthLive";
 import PullToRefresh from "./components/PullToRefresh";
 import OpenModeBanner from "./components/OpenModeBanner";
 import UpdateBanner from "./components/UpdateBanner";
+import ReleaseBanner from "./components/ReleaseBanner";
 import Home from "./routes/Home";
 import Feed from "./routes/Feed";
 import SettingsRoute from "./routes/Settings";
@@ -165,6 +166,7 @@ function Shell() {
       </header>
 
       <UpdateBanner pageWidth={pageWidth} />
+      {location.pathname !== "/setup" && <ReleaseBanner pageWidth={pageWidth} />}
       {location.pathname !== "/setup" && <OpenModeBanner pageWidth={pageWidth} />}
 
       <main

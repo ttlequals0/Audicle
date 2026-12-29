@@ -36,6 +36,22 @@ logger = logging.getLogger("app.api.episodes")
 # Episode ids are hex; the id lands in a filesystem path below.
 _EPISODE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
+
+def _clock(secs: float) -> str:
+    """m:ss, or h:mm:ss from one hour."""
+
+    total = int(secs + 0.5)
+    hours, rest = divmod(total, 3600)
+    minutes, seconds = divmod(rest, 60)
+    return f"{hours}:{minutes:02d}:{seconds:02d}" if hours else f"{minutes}:{seconds:02d}"
+
+
+def _chapters_422(message: str, code: str, **details: object) -> HTTPException:
+    return HTTPException(
+        status_code=422, detail={"error": message, "details": {"code": code, **details}}
+    )
+
+
 router = APIRouter(tags=["episodes"])
 
 
@@ -248,6 +264,18 @@ async def regenerate_chapters(
     if not cues:
         raise HTTPException(status_code=409, detail="transcript has no cues")
     duration = float(episode.duration_secs or 0) or (cues[-1][0] + 1)
+    skip = pipeline.chapters_skip_reason(duration, settings)
+    if skip == "disabled":
+        raise _chapters_422("Chapters are disabled (CHAPTERS_ENABLED).", "chapters_disabled")
+    if skip == "too_short":
+        minimum = settings.CHAPTERS_MIN_DURATION_SECS
+        raise _chapters_422(
+            f"This episode is {_clock(duration)} long. Chapters are generated for "
+            f"episodes of at least {_clock(minimum)} (CHAPTERS_MIN_DURATION_SECS).",
+            "episode_too_short",
+            duration_secs=duration,
+            min_duration_secs=minimum,
+        )
     # Resolve the MP3 the same way the media route serves it, rather than
     # trusting the stored path. None when retention already pruned the audio;
     # the feed JSON still updates.
@@ -265,9 +293,10 @@ async def regenerate_chapters(
             mp3_path = None
         document = await pipeline.generate_chapters_document(cues, duration, mp3_path, settings)
         if document is None:
-            raise HTTPException(
-                status_code=422,
-                detail="chapter generation produced no chapters; existing chapters kept",
+            raise _chapters_422(
+                "Chapter generation produced fewer than 2 chapters. "
+                "The existing chapters were kept.",
+                "no_chapters",
             )
         values: dict[str, object] = {"chapters_json": document}
         if mp3_path is not None:
