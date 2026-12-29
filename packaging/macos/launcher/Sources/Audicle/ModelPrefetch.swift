@@ -164,7 +164,7 @@ final class ModelPrefetch {
                 onFinish?(false)
                 return
             }
-            // Camoufox fetches into XDG_CACHE_HOME, a staging folder the render service never reads. The script moves the
+            // Camoucat fetches into XDG_CACHE_HOME, a staging folder the render service never reads. The script moves the
             // verified build into the folder the render service uses.
             env["XDG_CACHE_HOME"] = paths.browserStaging.path
             arguments = [layout.renderDir.appendingPathComponent("fetch_browser.py").path, build, sha256,

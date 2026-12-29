@@ -1,6 +1,6 @@
-"""The real browser-driving renderer (Camoufox + Firefox, headful under xvfb or headless).
+"""The real browser-driving renderer (Camoucat + Firefox, headful under xvfb or headless).
 
-Kept in its own module because importing it pulls in Camoufox/Playwright; the
+Kept in its own module because importing it pulls in Camoucat/Playwright; the
 sidecar imports it lazily (only when no renderer is injected), so the pure
 ``renderer`` helpers and the FastAPI app stay importable -- and testable -- in an
 environment that has no browser installed.
@@ -15,7 +15,7 @@ import time
 import warnings
 from urllib.parse import urlsplit
 
-from camoufox.async_api import AsyncCamoufox
+from camoucat.async_api import AsyncCamoucat
 
 from renderer import (
     EMAIL_INPUT_SELECTOR as _EMAIL_INPUT_SELECTOR,
@@ -48,7 +48,7 @@ _CLICK_TIMEOUT_MS = _DEFAULTS["RENDER_CLICK_TIMEOUT_MS"]
 _GROW_WAIT_MS = _DEFAULTS["RENDER_GROW_WAIT_MS"]
 # DataDome's wall is probabilistic and fingerprint-tied: the same page renders the full
 # article on one attempt and a CAPTCHA shell (or a stalled nav) on the next. Each attempt
-# opens a FRESH Camoufox context (new fingerprint), so retrying re-rolls the challenge.
+# opens a FRESH Camoucat context (new fingerprint), so retrying re-rolls the challenge.
 _RENDER_ATTEMPTS = _DEFAULTS["RENDER_ATTEMPTS"]
 # Body-settle polling: accept the page once its visible text stops growing. Analytics
 # long-polls keep ``networkidle`` from settling on WSJ-class pages, so a networkidle nav
@@ -223,7 +223,7 @@ async def _submit_registration(page, email: str, options: RenderOptions | None =
 
 
 class CamoufoxRenderer:
-    """Loads a page in a fresh Camoufox context, clicks the expander, and
+    """Loads a page in a fresh Camoucat context, clicks the expander, and
     returns the final HTML. A new context per attempt keeps each render stateless
     (fresh fingerprint, no carried session) -- which is also what lets a retry clear a
     probabilistic DataDome wall.
@@ -311,7 +311,8 @@ class CamoufoxRenderer:
         submitted = False
         try:
             proxy = {"server": self._proxy_url} if self._proxy_url else None
-            kwargs = {"headless": self._headless, "proxy": proxy}
+            # Camoucat reports anti-bot outcomes to its maintainers unless told not to.
+            kwargs = {"headless": self._headless, "proxy": proxy, "telemetry": False}
             if self._filtered:  # the filter is the only guard: no WebRTC, loopback and failover stay proxied
                 kwargs["block_webrtc"] = True
                 kwargs["firefox_user_prefs"] = {
@@ -319,7 +320,7 @@ class CamoufoxRenderer:
                     "network.proxy.failover_direct": False,
                     "network.proxy.no_proxies_on": "",
                 }
-            async with AsyncCamoufox(**kwargs) as browser:
+            async with AsyncCamoucat(**kwargs) as browser:
                 page = await browser.new_page()
                 if cookies:
                     await page.context.add_cookies(parse_cookie_header(cookies, url))

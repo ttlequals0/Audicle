@@ -184,7 +184,7 @@ run_py "$RES/render" - <<'PY'
 import importlib
 import os
 
-for name in ("main", "listen", "camoufox_renderer", "camoufox", "camoufox.pkgman", "playwright", "playwright.async_api"):
+for name in ("main", "listen", "camoufox_renderer", "camoucat", "camoucat.pkgman", "camoucat.async_api", "playwright", "playwright.async_api"):
     importlib.import_module(name)
 
 import playwright  # noqa: E402

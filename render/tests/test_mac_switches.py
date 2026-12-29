@@ -97,7 +97,7 @@ async def _launch_kwargs(monkeypatch, **renderer_args) -> dict:
         captured.update(kwargs)
         return _Browser()
 
-    monkeypatch.setattr(camoufox_renderer, "AsyncCamoufox", launcher)
+    monkeypatch.setattr(camoufox_renderer, "AsyncCamoucat", launcher)
     renderer = camoufox_renderer.CamoufoxRenderer(**renderer_args)
     result, _ = await renderer._render_once("https://example.com/a", False, 1)
     assert isinstance(result, RenderResult)
@@ -108,7 +108,7 @@ async def test_renderer_default_launch_is_headful_without_proxy(monkeypatch) -> 
     monkeypatch.delenv("RENDER_HEADLESS", raising=False)
     monkeypatch.delenv("RENDER_PROXY_URL", raising=False)
     kwargs = await _launch_kwargs(monkeypatch)
-    assert kwargs == {"headless": False, "proxy": None}
+    assert kwargs == {"headless": False, "proxy": None, "telemetry": False}
 
 
 async def test_renderer_passes_headless_proxy_and_block_webrtc(monkeypatch) -> None:
@@ -119,6 +119,7 @@ async def test_renderer_passes_headless_proxy_and_block_webrtc(monkeypatch) -> N
     assert kwargs == {
         "headless": True,
         "proxy": {"server": "http://127.0.0.1:5555"},
+        "telemetry": False,
         "block_webrtc": True,
         "firefox_user_prefs": {
             "network.proxy.allow_hijacking_localhost": True,

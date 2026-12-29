@@ -169,7 +169,7 @@ async def test_render_once_uses_navigation_override_and_rejects_oversized_html(m
         async def new_page(self):
             return Page([1200])
 
-    monkeypatch.setattr(camoufox_renderer, "AsyncCamoufox", lambda **kwargs: Browser())
+    monkeypatch.setattr(camoufox_renderer, "AsyncCamoucat", lambda **kwargs: Browser())
     renderer = camoufox_renderer.CamoufoxRenderer()
     options = RenderOptions(nav_timeout_ms=1200, settle_quiet_polls=1)
     result, _ = await renderer._render_once("https://example.com/a", False, 1, options=options)

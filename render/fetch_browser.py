@@ -1,12 +1,12 @@
-"""Fetch a pinned Camoufox build and verify it against its SHA-256 digest.
+"""Fetch a pinned Camoucat build and verify it against its SHA-256 digest.
 
-Usage: python fetch_browser.py <build> <sha256> [--install-to <cache home>], for example official/159.0-beta.43 7a9e...
+Usage: python fetch_browser.py <build> <sha256> [--install-to <cache home>], for example official/159.0-beta.48 262d...
 
 Without --install-to the browser is fetched and verified in place (the Docker build). With it, XDG_CACHE_HOME
 must point at a staging folder that nothing else reads: the script fetches and verifies there, then moves the
-staging camoufox folder into <cache home>/camoufox, so the live cache only ever receives a verified build.
+staging camoucat folder into <cache home>/camoucat, so the live cache only ever receives a verified build.
 
-Stdout carries one JSON event per failure; camoufox prints its own progress text there too.
+Stdout holds one JSON event per failure; camoucat prints its own progress text there too.
 Exit codes: 0 verified, 1 failed and worth retrying, 3 permanent (wrong build, digest mismatch, no digest).
 """
 
@@ -25,6 +25,8 @@ from pathlib import Path
 EXIT_RETRY = 1
 # Not 2: the interpreter itself exits 2 when it cannot open the script.
 EXIT_PERMANENT = 3
+# camoucat names the folder camoufox when one by that name already exists.
+STAGING_NAMES = ("camoucat", "camoufox")
 SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 
 
@@ -39,7 +41,7 @@ def emit_error(message: str, permanent: bool) -> None:
 
 
 def split_build(build: str) -> tuple[str, str]:
-    """'official/159.0-beta.43' -> ('159.0', 'beta.43'), the pair camoufox writes to version.json."""
+    """'official/159.0-beta.48' -> ('159.0', 'beta.48'), the pair camoucat writes to version.json."""
     version, _, number = build.rpartition("/")[2].partition("-")
     if not version or not number:
         raise FetchError(f"the browser build {build!r} is not <repo>/<version>-<build>", permanent=True)
@@ -48,14 +50,14 @@ def split_build(build: str) -> tuple[str, str]:
 
 def run_fetch(build: str) -> None:
     saved = sys.argv
-    sys.argv = ["camoufox", "fetch", build]
+    sys.argv = ["camoucat", "fetch", build]
     try:
-        runpy.run_module("camoufox", run_name="__main__")
+        runpy.run_module("camoucat", run_name="__main__")
     except SystemExit as exc:
         if exc.code not in (0, None):
-            raise FetchError(f"camoufox fetch exited with {exc.code}") from exc
+            raise FetchError(f"camoucat fetch exited with {exc.code}") from exc
     except Exception as exc:
-        raise FetchError(f"camoufox fetch failed: {exc}") from exc
+        raise FetchError(f"camoucat fetch failed: {exc}") from exc
     finally:
         sys.argv = saved
 
@@ -74,7 +76,7 @@ def remove_within(path: Path, root: Path) -> None:
 
 
 def clear_staging(staging: Path, live: Path) -> None:
-    if staging.name != "camoufox" or staging.resolve() == live.resolve() or live.resolve().is_relative_to(
+    if staging.name not in STAGING_NAMES or staging.resolve() == live.resolve() or live.resolve().is_relative_to(
         staging.resolve()
     ):
         raise FetchError(f"refusing to clear {staging}: it is not a staging folder apart from {live}", permanent=True)
@@ -86,7 +88,7 @@ def check_install(
     install_dir: Path, build: str, sha256: str, remove_on_mismatch: bool
 ) -> None:
     """Verify the install that was just fetched; a mismatch is permanent."""
-    from camoufox.pkgman import launch_path
+    from camoucat.pkgman import launch_path
 
     version, number = split_build(build)
     found = {}
@@ -96,7 +98,7 @@ def check_install(
         except (OSError, ValueError) as exc:
             raise FetchError(f"version.json in {folder} is unreadable: {exc}") from exc
     if not found:
-        raise FetchError("camoufox installed no browser")
+        raise FetchError("camoucat installed no browser")
     matching = [f for f, info in found.items() if (info.get("version"), info.get("build")) == (version, number)]
     if matching:
         folder = matching[0]
@@ -129,7 +131,7 @@ def check_install(
 
 
 def promote(staging: Path, live: Path) -> None:
-    """Replace the live camoufox folder with the verified staging one; never copies."""
+    """Replace the live camoucat folder with the verified staging one; never copies."""
     live.parent.mkdir(parents=True, exist_ok=True)
     backup = live.with_name(live.name + ".old")
     if backup.exists():
@@ -150,14 +152,14 @@ def promote(staging: Path, live: Path) -> None:
 
 
 def run(build: str, sha256: str, install_to: Path | None) -> None:
-    from camoufox.pkgman import INSTALL_DIR
+    from camoucat.pkgman import INSTALL_DIR
 
     install_dir = Path(INSTALL_DIR)
     if install_to is None:
         run_fetch(build)
         check_install(install_dir, build, sha256, remove_on_mismatch=True)
         return
-    live = install_to / "camoufox"
+    live = install_to / "camoucat"
     # The verified pin is already live: nothing to download.
     with contextlib.suppress(FetchError):
         check_install(live, build, sha256, remove_on_mismatch=False)

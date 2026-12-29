@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 
-# Slim Python base (no GPU -- the browser is CPU-only). Camoufox + a headful
+# Slim Python base (no GPU -- the browser is CPU-only). Camoucat + a headful
 # Firefox run under xvfb.
 FROM ghcr.io/astral-sh/uv:0.14.0 AS uv
 
@@ -86,42 +86,41 @@ RUN apt-get install -y --no-install-recommends /tmp/audicle-libcups-stub.deb \
     && rm -rf /var/lib/apt/lists/*
 
 # Run the browser as a non-root user (Firefox is happier non-root) and bake the
-# Camoufox browser into that user's home so it ships in the image.
+# Camoucat browser into that user's home so it ships in the image.
 RUN useradd --create-home --uid 1000 render \
     && useradd --no-create-home --uid 1001 healthcheck \
-    && install -d -o render -g render /home/render/.cache /home/render/.cache/camoufox \
+    && install -d -o render -g render /home/render/.cache /home/render/.cache/camoucat \
     && install -d -m 1777 /tmp/.X11-unix \
     && chmod +x entrypoint.sh \
     && chown -R render:render /app
 ENV HOME=/home/render
-# fetch_browser.py runs `camoufox fetch` for the pinned build, then checks that the browser launcher
-# resolves (`camoufox fetch` exits 0 even when extraction fails, e.g. on a full disk) and that the install
+# fetch_browser.py runs `camoucat fetch` for the pinned build, then checks that the browser launcher
+# resolves (`camoucat fetch` exits 0 even when extraction fails, e.g. on a full disk) and that the install
 # records the pinned build and the pinned SHA-256. The check asks the package itself where it expects the
 # executable, so it follows the package instead of a hard-coded file name.
-# The browser build is pinned: camoufox 0.5.6 launches `camoufox-bin`, and builds from
-# 159.0-beta.45 on ship `camoucat-bin` instead (upstream renamed to camoucat), so an unpinned
-# fetch installs a browser the locked package cannot start. Move the pin together with the
-# camoufox package in render/uv.lock; list builds with `python -m camoufox list all`.
+# The browser build is pinned to the one the locked camoucat package was released with
+# (camoucat_pin/browser-pin.json in render/uv.lock's camoucat), the newest stable build upstream
+# publishes. Move the pin together with the camoucat package in render/uv.lock; list builds with
+# `python -m camoucat list all`. Prereleases are not fetchable without a prompt, so pin stable builds.
 # The two digests are the `digest` values GitHub publishes for the linux x86_64 and arm64 release assets
 # of the pinned build. They must move together with the pin, and so must CAMOUFOX_BROWSER_SHA256
 # (the macOS arm64 asset) in packaging/macos/server.env.
-# .github/workflows/camoufox-monitor.yml opens an issue for a newer launchable build, or once per pin
-# when only camoucat builds are newer and a newer camoufox package is needed.
+# .github/workflows/camoufox-monitor.yml opens an issue once per pin when a newer stable build exists.
 # An optional BuildKit secret (id github_token) authenticates the GitHub API calls so shared CI
-# runners do not hit the unauthenticated rate limit; camoufox reads GITHUB_TOKEN. Absent = anonymous.
+# runners do not hit the unauthenticated rate limit; camoucat reads GITHUB_TOKEN. Absent = anonymous.
 ARG TARGETARCH
-ARG CAMOUFOX_BROWSER=official/159.0-beta.43
-ARG CAMOUFOX_BROWSER_SHA256_AMD64=9315ff337b730b697a17298b37575945036a2607b888759e900bc31f7f910cb2
-ARG CAMOUFOX_BROWSER_SHA256_ARM64=4b57cba5ae88388c2440200daf2257be240cf1eac2c2b3adff1e2ecda1900c16
+ARG CAMOUFOX_BROWSER=official/159.0-beta.48
+ARG CAMOUFOX_BROWSER_SHA256_AMD64=712e6b1c7485e040ac12b37444730c59623b79276260b99bb7c77295ac6d170b
+ARG CAMOUFOX_BROWSER_SHA256_ARM64=c3e1fb4aa9106180140fdda723c061e6f193aee0ad8a07e5f27000ede421955a
 RUN --mount=type=secret,id=github_token,required=false,uid=1000 \
     case "$TARGETARCH" in \
       amd64) sha256="$CAMOUFOX_BROWSER_SHA256_AMD64" ;; \
       arm64) sha256="$CAMOUFOX_BROWSER_SHA256_ARM64" ;; \
-      *) echo "ERROR: no Camoufox browser digest for TARGETARCH '$TARGETARCH'" >&2; exit 1 ;; \
+      *) echo "ERROR: no Camoucat browser digest for TARGETARCH '$TARGETARCH'" >&2; exit 1 ;; \
     esac \
     && GITHUB_TOKEN="$(cat /run/secrets/github_token 2>/dev/null || true)" \
     setpriv --reuid=1000 --regid=1000 --init-groups python -I fetch_browser.py "$CAMOUFOX_BROWSER" "$sha256" \
-    || { echo "ERROR: Camoufox installation failed" >&2; exit 1; }
+    || { echo "ERROR: Camoucat installation failed" >&2; exit 1; }
 
 EXPOSE 8000
 
