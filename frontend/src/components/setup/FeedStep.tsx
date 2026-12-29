@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, Feed } from "../../lib/api";
 import { useFeeds, useInvalidateFeedData } from "../../lib/feeds";
 import { SETUP_STATE_KEY } from "../../lib/setup";
+import FeedArtwork from "../FeedArtwork";
 import StatusMessage, { useStatusMessage } from "../StatusMessage";
 
 export default function FeedStep() {
@@ -67,6 +68,7 @@ export default function FeedStep() {
           value={value("artwork_url")}
           onChange={(e) => set("artwork_url", e.target.value)}
         />
+        {feed && <FeedArtwork feed={feed} />}
       </div>
       <div className="flex items-center gap-3 flex-wrap">
         <button type="submit" className="btn-primary" disabled={!canSave}>

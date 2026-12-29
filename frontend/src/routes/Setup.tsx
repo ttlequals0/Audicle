@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Navigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "../lib/auth";
-import { firstUndoneIndex, SETUP_STATE_KEY, SETUP_STEP_IDS, useSetupState, type SetupState, type SetupStepId } from "../lib/setup";
+import { firstUndoneIndex, SETUP_STATE_KEY, SETUP_STEP_IDS, useSetupState, useVoiceStepStatus, type SetupState, type SetupStepId } from "../lib/setup";
 import PasswordStep from "../components/setup/PasswordStep";
 import AiProviderStep from "../components/setup/AiProviderStep";
 import VoiceStep from "../components/setup/VoiceStep";
@@ -29,8 +29,9 @@ function SetupFlow({ state }: { state: SetupState }) {
   const [openMode, setOpenMode] = useState(false);
   // Fixed on first render so acknowledging the key does not change the step count.
   const [withKey] = useState(() => state.key_source === "generated" && !state.key_acknowledged);
+  const voiceDone = useVoiceStepStatus(state.steps.voice).done;
   const steps: { id: SetupStepId | "key" | "finish"; title: string; done: boolean }[] = [
-    ...SETUP_STEP_IDS.map((id) => ({ id, title: TITLES[id], done: state.steps[id] })),
+    ...SETUP_STEP_IDS.map((id) => ({ id, title: TITLES[id], done: id === "voice" ? voiceDone : state.steps[id] })),
     ...(withKey ? [{ id: "key" as const, title: "Save your encryption key", done: state.key_acknowledged }] : []),
     { id: "finish", title: "All set", done: false },
   ];

@@ -20,6 +20,7 @@ export default function SecuritySection({
   const setupToken = !passwordSet && tokenRequired ? token.trim() : "";
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
+  const [confirmPw, setConfirmPw] = useState("");
   const [msg, setMsg] = useState<Msg | null>(null);
 
   const m = useMutation({
@@ -38,6 +39,7 @@ export default function SecuritySection({
       if (clear || !passwordSet) invalidateFeedData();
       setCurrent("");
       setNext("");
+      setConfirmPw("");
       onChanged();
       setTimeout(() => setMsg(null), 2500);
     },
@@ -49,7 +51,8 @@ export default function SecuritySection({
     },
   });
 
-  const canSave = !m.isPending && next.length >= 8 && (!tokenRequired || passwordSet || !!setupToken);
+  const mismatch = confirmPw !== "" && confirmPw !== next;
+  const canSave = !m.isPending && next.length >= 8 && next === confirmPw && (!tokenRequired || passwordSet || !!setupToken);
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (canSave) m.mutate(false);
@@ -105,6 +108,26 @@ export default function SecuritySection({
           value={next}
           onChange={(e) => setNext(e.target.value)}
         />
+      </div>
+      <div>
+        <label className="label" htmlFor="confirm-pw">
+          Confirm password
+        </label>
+        <input
+          id="confirm-pw"
+          className="field"
+          type="password"
+          autoComplete="new-password"
+          aria-invalid={mismatch}
+          aria-describedby={mismatch ? "confirm-pw-error" : undefined}
+          value={confirmPw}
+          onChange={(e) => setConfirmPw(e.target.value)}
+        />
+        {mismatch && (
+          <p id="confirm-pw-error" className="text-danger text-sm mt-1">
+            Passwords do not match.
+          </p>
+        )}
       </div>
       <div className="flex items-center gap-3 flex-wrap">
         <button type="submit" className="btn-primary" disabled={!canSave}>
