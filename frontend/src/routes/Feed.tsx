@@ -478,6 +478,31 @@ export default function Feed() {
   );
 }
 
+type ArtworkProps = {
+  src?: string | null;
+  tile: boolean;
+  small?: boolean;
+  onError?: () => void;
+};
+
+/** Cover image, or the green tile when `tile` is set; `small` is the 44 px feed-row size. */
+function Artwork({ src, tile, small, onError }: ArtworkProps) {
+  const className = small ? "artwork artwork-sm" : "artwork";
+  if (tile) {
+    return <div className={className} style={{ background: "var(--audicle-color-primary)" }} />;
+  }
+  return (
+    <img
+      src={src ?? undefined}
+      alt=""
+      {...(small ? { width: 44, height: 44, loading: "lazy" as const, decoding: "async" as const } : {})}
+      className={className}
+      referrerPolicy="no-referrer"
+      onError={onError}
+    />
+  );
+}
+
 /**
  * Per-episode artwork, from the URL the API returns (the episode's own JPG, else
  * the feed's cover or the same fallback podcast apps get). Falls back to a green
@@ -488,21 +513,10 @@ function EpisodeArtwork({ ep, fallbackUrl }: { ep: Episode; fallbackUrl: string 
   useEffect(() => {
     setStage("episode");
   }, [ep.id, ep.artwork_url, fallbackUrl]);
-  if (stage === "fallback") {
-    return (
-      <div
-        className="artwork"
-        style={{ background: "var(--audicle-color-primary)" }}
-      />
-    );
-  }
-  const src = stage === "episode" ? ep.artwork_url : fallbackUrl;
   return (
-    <img
-      src={src}
-      alt=""
-      className="artwork"
-      referrerPolicy="no-referrer"
+    <Artwork
+      src={stage === "episode" ? ep.artwork_url : fallbackUrl}
+      tile={stage === "fallback"}
       onError={() =>
         setStage((s) => (s === "episode" && fallbackUrl && fallbackUrl !== ep.artwork_url ? "default" : "fallback"))
       }
@@ -510,28 +524,13 @@ function EpisodeArtwork({ ep, fallbackUrl }: { ep: Episode; fallbackUrl: string 
   );
 }
 
-/** Decorative 44 px cover beside a feed row's title; the green tile stands in when there is no image. */
+/** Decorative cover beside a feed row's title; the green tile stands in when there is no image. */
 function FeedArtwork({ url }: { url: string | null | undefined }) {
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     setFailed(false);
   }, [url]);
-  if (!url || failed) {
-    return <div className="feed-artwork" style={{ background: "var(--audicle-color-primary)" }} />;
-  }
-  return (
-    <img
-      src={url}
-      alt=""
-      width={44}
-      height={44}
-      loading="lazy"
-      decoding="async"
-      className="feed-artwork"
-      referrerPolicy="no-referrer"
-      onError={() => setFailed(true)}
-    />
-  );
+  return <Artwork small src={url} tile={!url || failed} onError={() => setFailed(true)} />;
 }
 
 function sourceDomain(url: string): string {

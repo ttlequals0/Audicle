@@ -40,8 +40,9 @@ logger = logging.getLogger("app.worker")
 
 _RETENTION_SWEEP_DAY_KEY = "retention_sweep_day"
 _STOP_REQUESTED_KEY = "worker_stop_requested"
-# The daily gate lives in settings; this only spaces out attempts so a failed check is not retried every poll.
+# Spacing between attempts; the daily gate lives in settings.
 _UPDATE_CHECK_RETRY_SECONDS = 300
+_UPDATE_CHECK_FIRST_DELAY_SECONDS = 60
 
 
 async def _crash_recovery(data_dir) -> None:
@@ -378,7 +379,7 @@ async def run() -> None:
     with database.connection(settings.DATA_DIR) as conn:
         last_sweep_day = settings_store.get(conn, _RETENTION_SWEEP_DAY_KEY)
     last_config_sync = 0.0
-    next_update_check = 0.0
+    next_update_check = loop.time() + _UPDATE_CHECK_FIRST_DELAY_SECONDS
     log_refresh = asyncio.create_task(_refresh_log_level(settings, shutdown))
     m4b_task: asyncio.Task[None] | None = None
     try:
@@ -400,7 +401,6 @@ async def run() -> None:
                 next_update_check = loop.time() + _UPDATE_CHECK_RETRY_SECONDS
                 notice = await asyncio.to_thread(_maybe_run_update_check, settings)
                 if notice is not None:
-                    # fire() schedules on the running loop, so it runs here, not in the thread.
                     try:
                         webhooks.fire(runtime_settings.overlay(settings), notice)
                     except Exception:

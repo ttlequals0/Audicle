@@ -110,7 +110,8 @@ def test_current_release_date_and_shape() -> None:
 
 
 def test_notes_truncated() -> None:
-    status = update_check.build_status([rel("v1.3.0", body="x" * 5000)], "stable", "1.0.0")
+    trimmed = [update_check._trim(rel("v1.3.0", body="x" * 5000))]
+    status = update_check.build_status(trimmed, "stable", "1.0.0")
     assert len(status["stable"]["notes"]) == update_check.NOTES_MAX_CHARS
 
 
@@ -163,16 +164,26 @@ def test_fetch_request_shape_and_trim(fetch: FakeFetch, env: Path) -> None:
     fetch.body = json.dumps([{**rel("v1.3.0", body="b" * 4000), "author": {"login": "x"}}, "junk"])
     out = update_check.fetch_releases(get_settings())
     call = fetch.calls[0]
-    assert call["url"] == "https://api.github.com/repos/ttlequals0/Audicle/releases?per_page=100"
+    assert call["url"] == "https://api.github.com/repos/ttlequals0/Audicle/releases?per_page=30"
     assert call["headers"] == {
         "Accept": "application/vnd.github+json",
         "User-Agent": f"Audicle/{update_check.__version__}",
     }
     assert call["timeout_seconds"] == 10.0
-    assert call["max_bytes"] == 2 * 1024 * 1024
+    assert call["max_bytes"] == 4 * 1024 * 1024
     assert call["follow_redirects"] is False
     assert len(out) == 1 and "author" not in out[0]
     assert len(out[0]["body"]) == update_check.NOTES_MAX_CHARS
+
+
+def test_response_just_under_the_cap_is_parsed_and_trimmed(fetch: FakeFetch, env: Path) -> None:
+    releases = [rel(f"v1.{n}.0", body="x" * 135_000) for n in range(30)]
+    fetch.body = json.dumps(releases)
+    assert 4 * 1024 * 1024 - 200_000 < len(fetch.body) < update_check.RELEASES_MAX_BYTES
+    out = update_check.fetch_releases(get_settings())
+    assert len(out) == 30
+    assert all(len(r["body"]) == update_check.NOTES_MAX_CHARS for r in out)
+    assert len(json.dumps(out)) < 100_000
 
 
 def test_non_list_payload_is_an_error(fetch: FakeFetch, env: Path) -> None:

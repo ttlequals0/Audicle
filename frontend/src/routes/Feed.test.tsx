@@ -193,7 +193,7 @@ describe("Feed page with several feeds", () => {
 });
 
 describe("Feed row artwork", () => {
-  const thumbs = () => document.querySelectorAll("ul[aria-label='Feeds'] .feed-artwork");
+  const thumbs = () => document.querySelectorAll("ul[aria-label='Feeds'] .artwork-sm");
 
   it("shows each feed's artwork with empty alt, inside the single filter button", async () => {
     feedList = [
@@ -202,7 +202,7 @@ describe("Feed row artwork", () => {
     ];
     renderFeed();
     const btn = await screen.findByRole("button", { name: "Show only Audicle" });
-    const img = btn.querySelector("img.feed-artwork") as HTMLImageElement;
+    const img = btn.querySelector("img.artwork-sm") as HTMLImageElement;
     expect(img).toHaveAttribute("src", "/media/feed-art/f1.jpg");
     expect(img).toHaveAttribute("alt", "");
     expect(img).toHaveAttribute("width", "44");
@@ -219,11 +219,11 @@ describe("Feed row artwork", () => {
     renderFeed();
     await screen.findByRole("button", { name: "Show only Audicle" });
     expect(thumbs()).toHaveLength(2);
-    expect(document.querySelectorAll("ul[aria-label='Feeds'] img.feed-artwork")).toHaveLength(1);
-    expect(document.querySelectorAll("ul[aria-label='Feeds'] div.feed-artwork")).toHaveLength(1);
-    fireEvent.error(document.querySelector("ul[aria-label='Feeds'] img.feed-artwork")!);
-    expect(document.querySelectorAll("ul[aria-label='Feeds'] img.feed-artwork")).toHaveLength(0);
-    expect(document.querySelectorAll("ul[aria-label='Feeds'] div.feed-artwork")).toHaveLength(2);
+    expect(document.querySelectorAll("ul[aria-label='Feeds'] img.artwork-sm")).toHaveLength(1);
+    expect(document.querySelectorAll("ul[aria-label='Feeds'] div.artwork-sm")).toHaveLength(1);
+    fireEvent.error(document.querySelector("ul[aria-label='Feeds'] img.artwork-sm")!);
+    expect(document.querySelectorAll("ul[aria-label='Feeds'] img.artwork-sm")).toHaveLength(0);
+    expect(document.querySelectorAll("ul[aria-label='Feeds'] div.artwork-sm")).toHaveLength(2);
   });
 
   it("shows the thumbnail in the single-feed row", async () => {
@@ -249,8 +249,8 @@ describe("Feed page media links", () => {
     renderFeed();
     expect(await screen.findByText("First story")).toBeInTheDocument();
     expect(screen.getByTestId("player")).toHaveAttribute("data-src", "/media/e1.mp3?key=k1");
-    expect(document.querySelector("img.artwork")).toHaveAttribute("src", "/media/e1-k1.jpg");
-    expect(document.querySelector("img.artwork")).toHaveAttribute("referrerpolicy", "no-referrer");
+    expect(document.querySelector("img.artwork:not(.artwork-sm)")).toHaveAttribute("src", "/media/e1-k1.jpg");
+    expect(document.querySelector("img.artwork:not(.artwork-sm)")).toHaveAttribute("referrerpolicy", "no-referrer");
     await user.click(screen.getByRole("button", { name: /View/ }));
     const hrefs = screen.getAllByRole("menuitem").map((el) => el.getAttribute("href"));
     expect(hrefs).toEqual([
@@ -313,13 +313,13 @@ describe("Feed page with one feed", () => {
     episodes = [episode("e1", "With cover", ref("f1", "Audicle"), { artwork_path: "/data/media/e1.jpg", artwork_url: "/media/e1-k1.jpg" })];
     renderFeed();
     await screen.findByText("With cover");
-    const img = document.querySelector("img.artwork") as HTMLImageElement;
+    const img = document.querySelector("img.artwork:not(.artwork-sm)") as HTMLImageElement;
     expect(img).toHaveAttribute("src", "/media/e1-k1.jpg");
     fireEvent.error(img);
-    expect(document.querySelector("img.artwork")).toHaveAttribute("src", "/media/default.jpg");
-    fireEvent.error(document.querySelector("img.artwork")!);
-    expect(document.querySelector("img.artwork")).toBeNull();
-    expect(document.querySelector("div.artwork")).not.toBeNull();
+    expect(document.querySelector("img.artwork:not(.artwork-sm)")).toHaveAttribute("src", "/media/default.jpg");
+    fireEvent.error(document.querySelector("img.artwork:not(.artwork-sm)")!);
+    expect(document.querySelector("img.artwork:not(.artwork-sm)")).toBeNull();
+    expect(document.querySelector("div.artwork:not(.artwork-sm)")).not.toBeNull();
   });
 
   it("retries the feed cover when feeds resolve after the episode cover already failed", async () => {
@@ -331,15 +331,15 @@ describe("Feed page with one feed", () => {
     episodes = [episode("e1", "With cover", ref("f1", "Audicle"), { artwork_path: "/data/media/e1.jpg", artwork_url: "/media/e1-k1.jpg" })];
     renderFeed();
     await screen.findByText("With cover");
-    fireEvent.error(document.querySelector("img.artwork")!);
-    expect(document.querySelector("img.artwork")).toBeNull();
-    expect(document.querySelector("div.artwork")).not.toBeNull();
+    fireEvent.error(document.querySelector("img.artwork:not(.artwork-sm)")!);
+    expect(document.querySelector("img.artwork:not(.artwork-sm)")).toBeNull();
+    expect(document.querySelector("div.artwork:not(.artwork-sm)")).not.toBeNull();
     resolveFeeds([{ ...feedRowWith("f1", "Audicle", 1, true), artwork_image_url: "/media/feed-art/f1.jpg" }]);
     await waitFor(() =>
-      expect(document.querySelector("img.artwork")).toHaveAttribute("src", "/media/e1-k1.jpg"),
+      expect(document.querySelector("img.artwork:not(.artwork-sm)")).toHaveAttribute("src", "/media/e1-k1.jpg"),
     );
-    fireEvent.error(document.querySelector("img.artwork")!);
-    expect(document.querySelector("img.artwork")).toHaveAttribute("src", "/media/feed-art/f1.jpg");
+    fireEvent.error(document.querySelector("img.artwork:not(.artwork-sm)")!);
+    expect(document.querySelector("img.artwork:not(.artwork-sm)")).toHaveAttribute("src", "/media/feed-art/f1.jpg");
   });
   describe("action errors", () => {
     const failWith = (match: string, err: ApiError) => {

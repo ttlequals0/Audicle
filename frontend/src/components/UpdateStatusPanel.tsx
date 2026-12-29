@@ -11,6 +11,7 @@ import {
   type UpdateChannel,
   type UpdateCheckSettings,
 } from "../lib/updates";
+import { useForcedRefresh } from "../lib/useForcedRefresh";
 import ExpandChevron from "./ExpandChevron";
 import Toggle from "./Toggle";
 
@@ -21,7 +22,6 @@ export default function UpdateStatusPanel() {
   const qc = useQueryClient();
   const bodyId = useId();
   const [open, setOpen] = useState(false);
-  const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const status = useQuery({ queryKey: UPDATE_STATUS_KEY, queryFn: () => fetchUpdateStatus(), staleTime: 5 * 60_000 });
   const settings = useQuery({ queryKey: UPDATE_SETTINGS_KEY, queryFn: fetchUpdateSettings });
@@ -35,17 +35,10 @@ export default function UpdateStatusPanel() {
     onError: (e) => setError(errorText(e, "Could not save update settings.")),
   });
 
+  const { checking, check } = useForcedRefresh(UPDATE_STATUS_KEY, () => fetchUpdateStatus(true));
   const checkNow = async () => {
-    setChecking(true);
-    try {
-      await qc.cancelQueries({ queryKey: UPDATE_STATUS_KEY });
-      qc.setQueryData(UPDATE_STATUS_KEY, await fetchUpdateStatus(true));
-      setError(null);
-    } catch (e) {
-      setError(errorText(e, "Could not check for updates."));
-    } finally {
-      setChecking(false);
-    }
+    const result = await check();
+    setError(result.ok ? null : errorText(result.error, "Could not check for updates."));
   };
 
   if (!status.data || !settings.data) return null;

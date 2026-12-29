@@ -2124,6 +2124,16 @@ _CHAPTERS_ROLE = (
 )
 
 
+def chapters_skip_reason(duration_secs: float, settings: Settings) -> str | None:
+    """None when chapters should be generated, else "disabled" or "too_short"."""
+
+    if not settings.CHAPTERS_ENABLED:
+        return "disabled"
+    if duration_secs < settings.CHAPTERS_MIN_DURATION_SECS:
+        return "too_short"
+    return None
+
+
 async def generate_chapters_document(
     cues: list[tuple[float, str]],
     duration_secs: float,
@@ -2140,13 +2150,16 @@ async def generate_chapters_document(
     Never raises; failures and fewer than 2 surviving chapters return None.
     """
 
-    if not settings.CHAPTERS_ENABLED or duration_secs < settings.CHAPTERS_MIN_DURATION_SECS:
+    skip = chapters_skip_reason(duration_secs, settings)
+    if skip is not None:
         logger.info(
             "Chapters skipped",
             extra={
                 "event": "chapters_skipped",
+                "reason": skip,
                 "enabled": settings.CHAPTERS_ENABLED,
                 "duration_secs": duration_secs,
+                "min_duration_secs": settings.CHAPTERS_MIN_DURATION_SECS,
             },
         )
         return None

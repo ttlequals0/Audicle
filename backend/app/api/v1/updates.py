@@ -69,7 +69,13 @@ class AppUpdate(BaseModel):
     mac_download_url: str | None
 
 
-def _status(conn: sqlite3.Connection, settings: Settings, *, force: bool) -> dict[str, Any]:
+def _status(
+    conn: sqlite3.Connection,
+    settings: Settings,
+    *,
+    force: bool = False,
+    headers: dict[str, str] | None = None,
+) -> dict[str, Any]:
     try:
         return update_check.get_update_status(conn, settings, force=force)
     except Exception as exc:
@@ -77,7 +83,7 @@ def _status(conn: sqlite3.Connection, settings: Settings, *, force: bool) -> dic
             "Update check failed",
             extra={"event": "update_check_failed", "error_class": type(exc).__name__},
         )
-        raise HTTPException(status_code=502, detail=CHECK_FAILED) from exc
+        raise HTTPException(status_code=502, detail=CHECK_FAILED, headers=headers) from exc
 
 
 @router.get(
@@ -127,19 +133,20 @@ def put_update_check_settings(
     return _settings_payload(conn)
 
 
-def _launcher_refusal(request: Request, settings: Settings) -> HTTPException | None:
+def _require_launcher(request: Request, settings: Settings) -> None:
     if (
         not settings.AUDICLE_MAC_APP
         or not settings.AUDICLE_APP_LAUNCHER_SECRET.get_secret_value().strip()
     ):
-        return HTTPException(status_code=404, detail="Not found", headers=_PRIVATE)
+        raise HTTPException(status_code=404, detail="Not found", headers=_PRIVATE)
     peer = request.client.host if request.client else None
     allowed = not setup_token.has_proxy_headers(request.headers.keys()) and (
         setup_token.launcher_secret_valid(
             peer, request.headers.get(setup_token.LAUNCHER_HEADER), settings
         )
     )
-    return None if allowed else HTTPException(status_code=403, detail="Forbidden", headers=_PRIVATE)
+    if not allowed:
+        raise HTTPException(status_code=403, detail="Forbidden", headers=_PRIVATE)
 
 
 @launcher_router.get(
@@ -156,23 +163,14 @@ def get_app_update(
 ) -> AppUpdate:
     """The channel's newer release and its DMG, for the launcher. Never forces a refresh."""
 
-    refusal = _launcher_refusal(request, settings)
-    if refusal is not None:
-        raise refusal
+    _require_launcher(request, settings)
     response.headers.update(_PRIVATE)
-    try:
-        status = update_check.get_update_status(conn, settings)
-    except Exception as exc:
-        logger.warning(
-            "Update check failed",
-            extra={"event": "update_check_failed", "error_class": type(exc).__name__},
-        )
-        raise HTTPException(status_code=502, detail=CHECK_FAILED, headers=_PRIVATE) from exc
+    status = _status(conn, settings, headers=_PRIVATE)
     available = bool(status["update_available"])
-    target = status[status["channel"]] or {}
+    target = (status[status["channel"]] or {}) if available else {}
     return AppUpdate(
         update_available=available,
-        version=target.get("version") if available else None,
-        release_url=target.get("url") if available else None,
+        version=target.get("version"),
+        release_url=target.get("url"),
         mac_download_url=status.get("mac_download_url") if available else None,
     )

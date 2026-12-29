@@ -26,8 +26,9 @@ from app.version import __version__, app_user_agent
 logger = logging.getLogger("app.services.update_check")
 
 GITHUB_REPO = "ttlequals0/Audicle"
-RELEASES_URL = f"https://api.github.com/repos/{GITHUB_REPO}/releases?per_page=100"
-RELEASES_MAX_BYTES = 2 * 1024 * 1024
+RELEASES_PER_PAGE = 30  # Audicle release notes are long rollups; keep the page small
+RELEASES_URL = f"https://api.github.com/repos/{GITHUB_REPO}/releases?per_page={RELEASES_PER_PAGE}"
+RELEASES_MAX_BYTES = 4 * 1024 * 1024  # notes are trimmed only after download, so leave headroom
 HTTP_TIMEOUT_SECONDS = 10.0
 NOTES_MAX_CHARS = 2000
 CACHE_TTL_SECONDS = 6 * 3600
@@ -70,7 +71,7 @@ def _release_info(release: dict[str, Any]) -> dict[str, Any]:
         "version": _tag_version(release),
         "release_date": (release.get("published_at") or "")[:10] or None,
         "url": release.get("html_url"),
-        "notes": (release.get("body") or "")[:NOTES_MAX_CHARS],
+        "notes": release.get("body") or "",
     }
 
 
