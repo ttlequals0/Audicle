@@ -441,54 +441,54 @@ work lives under `[Unreleased]`.
 
 ### Fixed
 
-- The reader proxy always fetches the live page. Jina otherwise answers from a shared cache that can be stale or wrong. Its cached example.com was someone else's test document. Reader calls now send `X-No-Cache: true`, so each one is a real fetch.
+- The reader proxy always fetches the live page. Jina otherwise responds from a shared cache that can be stale or wrong. Its cached example.com was someone else's test document. Reader calls now send `X-No-Cache: true`, so each one is a real fetch.
 
 ## [0.58.6] - 2026-09-24
 
 ### Fixed
 
-- A site set to `none` in Site overrides skips every bypass, the automatic ones included. It used to run FlareSolverr, the reader proxy, and both archives anyway, which took about 40 seconds and sent the URL to Jina. The job now fails at once and says the site is set to skip bypasses.
+- A site set to `none` in Site overrides skips every bypass, the automatic ones included. It used to run FlareSolverr, the reader proxy, and both archives anyway, which took about 40 seconds and sent the URL to Jina. The job now fails immediately and indicates that the site is set to skip bypasses.
 
 ## [0.58.5] - 2026-09-24
 
 ### Fixed
 
-- In Settings > Site overrides, a rule's cookie jar and proxy template now sit under that rule, labeled with its host. They used to be full-width rows that looked like another rule. Secret fields, including the cookie jar and API keys, now tell password managers to skip them, so they no longer offer to save or generate a password there.
+- In Settings > Site overrides, a rule's cookie jar and proxy template now appear under that rule, labeled with its host. They used to be full-width rows that looked like another rule. Secret fields, including the cookie jar and API keys, now tell password managers to skip them, so they no longer offer to save or generate a password there.
 
 ### Added
 
-- Each reader-proxy call logs whether the API key was sent, the response size, the extracted characters, and the proxy's own warning (such as a CAPTCHA notice). A short reader attempt can now be told apart as unauthenticated, blocked, or empty.
+- Each reader-proxy call logs whether the API key was sent, the response size, the extracted character count, and the proxy's warning (such as a CAPTCHA notice). A short reader attempt can now be told apart as unauthenticated, blocked, or empty.
 
 ### Security
 
-- The render image records time-bounded exceptions for two unpatched Debian X11 CVEs, CVE-2026-88806 and CVE-2026-88807. Both need a malicious X server, and the only one in the image is its own local Xvfb. Recheck by 2026-10-10.
+- The render image records time-bounded exceptions for two unpatched Debian X11 CVEs, CVE-2026-88806 and CVE-2026-88807. Both require a malicious X server, and the only one in the image is its local Xvfb. Recheck by 2026-10-10.
 
 ## [0.58.4] - 2026-09-24
 
 ### Fixed
 
-- The render egress proxy resolves names on a Linux host. Docker there forwards outside DNS lookups from the container's own network namespace, as root, and the proxy's firewall rejected them. So every render failed with an unknown-host error. The firewall now lets root's DNS queries through and is otherwise unchanged. The renderer integration test sets an explicit upstream resolver so it exercises this path on any host.
+- The render egress proxy resolves names on a Linux host. Docker there forwards outside DNS lookups from the container's network namespace, as root, and the proxy's firewall rejected them. As a result, every render failed with an unknown-host error. The firewall now allows root's DNS queries and is otherwise unchanged. The renderer integration test sets an explicit upstream resolver so it exercises this path on any host.
 
 ## [0.58.3] - 2026-09-24
 
 ### Fixed
 
-- The render sidecar works again. Since 0.57.0 it sat on an internal network with no outside DNS, so it refused every URL as non-public, and both render firewalls dropped Docker's DNS replies. Render now lets the egress proxy resolve names and enforce public-only destinations, and the firewalls pass DNS replies. The renderer integration test now runs on an internal network and requires a public page to render.
-- The render image build fails if the Camoufox browser did not install. `camoufox fetch` exits 0 even when extraction fails, so a full disk used to produce a renderer that could not start.
+- The render sidecar works again. Since 0.57.0 it was on an internal network with no outside DNS, so it rejected every URL as non-public. Both render firewalls also dropped Docker's DNS replies. Render now allows the egress proxy to resolve names and enforce public-only destinations, and the firewalls allow DNS replies. The renderer integration test now runs on an internal network and requires a public page to render.
+- The render image build fails if the Camoufox browser does not install. `camoufox fetch` exits 0 even when extraction fails, so a full disk used to produce a renderer that could not start.
 
 ### Added
 
-- Render rules take a cookie jar, like FlareSolverr rules. The render browser clears DataDome walls FlareSolverr cannot, so this is how a subscriber reads wsj.com. A render rule with cookies is held to its teaser floor, so an expired session fails with an expired-cookies message instead of narrating the teaser.
+- Render rules accept a cookie jar, as FlareSolverr rules do. The render browser clears DataDome walls FlareSolverr cannot, so a subscriber can read wsj.com this way. A render rule with cookies is held to its teaser floor, so an expired session fails with an expired-cookies message rather than narrating the teaser.
 
 ### Changed
 
-- Render is now an attempt in the cascade. A render rule's attempt runs first. Any other host gets render as the last attempt on a hard block, a challenge, or a registration wall, held to the host's teaser floor. Hosts set to `none` skip it, as do deployments with fallbacks disabled, except to answer a registration wall. Each job renders at most once.
+- Render is now an attempt in the cascade. A render rule's attempt runs first. Any other host receives render as the last attempt on a hard block, a challenge, or a registration wall, held to the host's teaser floor. Hosts set to `none` skip it, as do deployments with fallbacks disabled, except to respond to a registration wall. Each job renders at most once.
 
 ## [0.58.2] - 2026-09-24
 
 ### Fixed
 
-- Extraction no longer accepts a page with no article in it. Every candidate, from the first fetch to the last fallback, is judged by how much sentence-like text it holds. A page of toolbars, share links, or a bot-wall notice falls below the floor, and the next method runs. In 0.58.0 an archive.today snapshot of a blocked page passed on length and was narrated.
+- Extraction no longer accepts a page without an article. Every candidate, from the first fetch to the last fallback, is judged by how much sentence-like text it contains. A page of toolbars, share links, or a bot-wall notice falls below the floor, and the next method runs. In 0.58.0, an archive.today snapshot of a blocked page passed on length and was narrated.
 
 ## [0.58.1] - 2026-09-23
 
@@ -498,19 +498,19 @@ work lives under `[Unreleased]`.
 
 ### Changed
 
-- CI runs the renderer egress integration test, and the test waits for readiness instead of sleeping. A proxy or renderer that exits during startup now fails the build.
+- CI runs the renderer egress integration test, and the test waits for readiness rather than sleeping. If a proxy or renderer exits during startup, the build now fails.
 
 ## [0.58.0] - 2026-09-23
 
 ### Added
 
-- A short scrape now retries through the reader proxy on any host, after the live bypasses and before the archives. The article URL goes to that proxy (Jina by default), so `READER_AUTO_ENABLED` turns the step off from Settings > Extraction, `PUT /api/v1/settings`, or the env. It skips a teaser that the page's JSON-LD exposed, since the reader's markdown cannot be checked against the declared body. Explicit per-host `reader` rules are unaffected.
+- A short scrape now retries via the reader proxy on any host, after the live bypasses and before the archives. The article URL goes to that proxy (Jina by default), so `READER_AUTO_ENABLED` disables the step from Settings > Extraction, `PUT /api/v1/settings`, or the environment. It skips a teaser exposed by the page's JSON-LD, since the reader's markdown cannot be checked against the declared body. Explicit per-host `reader` rules are unaffected.
 
 ### Changed
 
 - The Googlebot rung runs on the default direct engine as an in-process GET with the crawler headers. Before, it was skipped unless a real Firecrawl was configured, so the default catch-all did nothing.
 - Cheap rungs run first. A near-empty scrape tries the host's strategy before FlareSolverr. A Cloudflare challenge still goes to the solver first.
-- The automatic archive rung also runs for teasers and tries archive.today through FlareSolverr after Wayback. A capture must clear the host's teaser threshold.
+- The automatic archive rung also runs for teasers and tries archive.today via FlareSolverr after Wayback. A capture must clear the host's teaser threshold.
 - FlareSolverr and Wayback results are judged by their JSON-LD `articleBody` length, like the primary scrape.
 - The app and TTS wrapper images build with uv 0.12.17 (from 0.12.10).
 
@@ -523,13 +523,13 @@ work lives under `[Unreleased]`.
 
 ### Fixed
 
-- Cleanup turns off provider reasoning by default and uses deterministic boilerplate stripping when a completion ends before it emits text.
+- Cleanup disables provider reasoning by default and uses deterministic boilerplate stripping when a completion ends before it emits text.
 
 ## [0.57.1] - 2026-09-11
 
 ### Fixed
 
-- Cleanup retries a response that drops too much article text, then uses deterministic boilerplate stripping instead of publishing a partial episode. OpenAI-compatible null-content responses now retry and log safe response metadata.
+- If a response drops too much article text, cleanup retries it, then uses deterministic boilerplate stripping rather than publishing a partial episode. OpenAI-compatible null-content responses now retry and log safe response metadata.
 
 ### Security
 
@@ -546,7 +546,7 @@ work lives under `[Unreleased]`.
 ### Security
 
 - Feed credentials are removed from application request logs, including malformed and encoded artwork key candidates. Protected feed and media responses disable shared caching.
-- Administrative sessions carry a persisted generation. Password changes and revoke-all invalidate old cookies, including their feed-access bypass. A bounded executor handles password hashing. Inputs over bcrypt's 72-byte limit return a client error.
+- Administrative sessions include a persisted generation. Password changes and revoke-all invalidate outdated cookies, including their feed-access bypass. A bounded executor handles password hashing. Inputs over bcrypt's 72-byte limit return a client error.
 - Upload body limits now run before multipart parsing, including chunked requests and trailing-slash aliases, and return the standard 413 error envelope.
 - Remote TTS responses are decoded to PCM by cancellable ffmpeg before libsndfile, ASR, or the chunk cache can read them.
 - Public-content fetches require globally routable HTTP or HTTPS destinations. The renderer runs without privileges behind a dedicated proxy. Kernel rules reject private, shared, special-use, loopback, and IPv6 destinations.
@@ -559,7 +559,7 @@ work lives under `[Unreleased]`.
 - Queued upload originals survive retention. Retention also runs once when a scheduled sweep becomes overdue.
 - Reprocessing builds an immutable staged generation. It publishes audio, artwork, chapters, transcript, and metadata together. A failure or cancellation preserves the prior generation.
 - ffmpeg stages use cancellable subprocesses with deadlines, terminate their process group on timeout, and leave published files untouched until completion.
-- Chapter regeneration updates enclosure length and media versions. Runtime settings changes validate and commit as one complete configuration.
+- Chapter regeneration updates enclosure length and media versions. Runtime settings changes validate and commit as a single complete configuration.
 - Remote TTS works without a local voice slot. Synthesis and transcription backends dispatch independently, including local synthesis with remote ASR.
 - Cached audio is checked against the current quality policy before reuse. Live log-level changes apply in both processes.
 - Password setup handles concurrent bootstrap attempts without overwriting newer credentials.
@@ -581,137 +581,137 @@ work lives under `[Unreleased]`.
 
 ### Security
 
-- The static ffmpeg baked into the app image moves from the n8.1 series
+- The static ffmpeg built into the app image moves from the n8.1 series
   (n8.1.2-22-g94138f6973, built 2026-07-10) to n9.0 (n9.0.1-11-ge47273f4d9,
   built 2026-09-01), closing #133. ffmpeg parses untrusted audio uploads. The
-  binary carries no package-database entry, so trivy never sees it and the
-  weekly upstream monitor is the only signal that the pin has aged. The new
-  tarball is mirrored to a repo release tag and pinned by sha256 like the old
-  one.
+  binary has no package-database entry, so trivy never sees it and the weekly
+  upstream monitor is the only signal that the pin has aged. The new tarball is
+  mirrored to a repository release tag and pinned by sha256 like the old
+  tarball.
 - Dependency updates from the merged Dependabot batch. pypdf 6.15.0 to 6.16.1
   clears three DoS advisories, in outline retrieval, XForm extraction, and
   `TreeObject.insert_child`. browserslist 4.28.2 to 4.28.8 and
   postcss-selector-parser 6.1.2 to 6.1.3 cover the frontend build chain. The uv
-  builder image goes 0.12.3 to 0.12.7, and `astral-sh/setup-uv` and
-  `docker/build-push-action` move to their next major.
+  builder image moves from 0.12.3 to 0.12.7, and `astral-sh/setup-uv` and
+  `docker/build-push-action` move to the next major version.
 - Accepted four unfixed Debian trixie base CVEs found by the release gate, each
-  with its reasoning recorded in the ignorefile it landed in. CVE-2026-11822 and
-  CVE-2026-11824 (libsqlite3-0, HIGH) are FTS5 memory corruption reachable only
-  by opening a crafted database and running a MATCH query. Audicle builds no FTS5
-  tables and opens only the database it owns. CVE-2026-66046 (libexpat1, HIGH) is
-  a quadratic blowup in `storeAtts()`, and nothing in the tts or render images
-  parses untrusted XML. CVE-2026-52490 (libtiff6, HIGH) lives in
-  `tools/tiffcrop.c`, which ships in libtiff-tools; the render image installs only
-  libtiff6, so the vulnerable function is not in the image. None has a patched
-  package in trixie yet.
+  with its reasoning recorded in the ignorefile that lists it. CVE-2026-11822
+  and CVE-2026-11824 (libsqlite3-0, HIGH) are FTS5 memory corruption reachable
+  only by opening a crafted database and running a MATCH query. Audicle builds
+  no FTS5 tables and opens only the database it owns. CVE-2026-66046 (libexpat1,
+  HIGH) is a quadratic blowup in `storeAtts()`, and nothing in the TTS or render
+  images parses untrusted XML. CVE-2026-52490 (libtiff6, HIGH) is in
+  `tools/tiffcrop.c`, which is included in libtiff-tools; the render image
+  installs only libtiff6, so the vulnerable function is not in the image. None
+  has a patched package in trixie yet.
 - Accepted CVE-2026-9856 (transformers, HIGH) in `.trivyignore.tts`. It is a
-  `save_pretrained` path traversal through a chat template name, fixed in
-  5.10.0, and chatterbox-tts 0.1.7 pins 5.2.0 exactly, so
-  `uv lock --upgrade-package transformers` resolves to no change. The wrapper
-  never calls `save_pretrained`, and a TTS model carries no chat templates.
+  `save_pretrained` path traversal via a chat template name, fixed in 5.10.0;
+  chatterbox-tts 0.1.7 pins 5.2.0 exactly, so `uv lock --upgrade-package
+  transformers` resolves to no change. The wrapper never calls
+  `save_pretrained`, and a TTS model contains no chat templates.
 
 ## [0.56.8] - 2026-08-23
 
 ### Fixed
 
-- Scanned PDFs and image uploads no longer fail extraction with
-  `RuntimeError: no running event loop`. The job watchdog's `beat()` called
+- Scanned PDFs and image uploads no longer fail extraction with `RuntimeError:
+  no running event loop`. The job watchdog's `beat()` called
   `asyncio.Timeout.reschedule`, which resolves the event loop from whichever
-  thread calls it. Every other beat site runs on the loop, but the OCR
-  fallback beats once per page from inside the `asyncio.to_thread` parse,
-  where there is no loop to find, so the first finished page killed the job
-  seconds in. Retrying could not help, because no upload that fell through to
-  OCR had ever succeeded. An off-loop beat now re-enters on the owning loop via
+  thread calls it. Every other beat site runs on the loop. The OCR fallback
+  beats once per page from inside the `asyncio.to_thread` parse, where there is
+  no loop to find, so the first finished page killed the job seconds in.
+  Retrying could not help because no upload that fell through to OCR had ever
+  succeeded. An off-loop beat now re-enters on the owning loop via
   `call_soon_threadsafe`, which also rechecks the disarm flag, because a
-  handed-over beat can land after the timeout context has exited. Text PDFs
-  stop at the pypdf parse and never reached this path.
+  handed-over beat can arrive after the timeout context has exited. Text PDFs
+  stopped at the pypdf parse and never reached this path.
 
 ### Security
 
 - CI now declares `permissions: contents: read` at the workflow level, closing
-  five CodeQL `actions/missing-workflow-permissions` alerts. Every job only
-  checks out and runs tests or a throwaway image build, so the default token
-  scope was wider than anything the workflow does.
+  five CodeQL `actions/missing-workflow-permissions` alerts. Every job does no
+  more than check out and run tests or a throwaway image build, so the default
+  token scope was wider than anything the workflow does.
 - Accepted CVE-2026-14456 (openssl, HIGH) in `.trivyignore` with the reasoning
-  recorded there. Debian trixie has deferred the fix and ships no patched
-  package, 0.56.7 already carries the same 3.5.6-1~deb13u2, and the flaw is a
-  memory-growth DoS in the QUIC server path, which none of the three images
+  recorded there. Debian trixie has deferred the fix and provides no patched
+  package. Release 0.56.7 already includes the same 3.5.6-1~deb13u2. The flaw is
+  a memory-growth DoS in the QUIC server path, which none of the three images
   runs.
 
 ## [0.56.7] - 2026-08-17
 
 ### Fixed
 
-- A release that ships an unchanged base lexicon no longer re-imports it
+- A release that includes an unchanged base lexicon no longer re-imports it
   (#126 follow-up). The sync gate compared the stored value against the app
   version, so every version bump replayed all 1,336,791 rows even though the
-  artifact was byte-identical; three releases in one day meant three full
-  imports. The gate is now a sha256 of the artifact's bytes, which costs
-  milliseconds to compute against the two minutes it saves. Upgrading
-  re-imports once more to record the digest, then stays quiet until the
-  lexicon data actually changes. The seed-resync migrations are unaffected:
+  artifact was byte-identical. Three releases in one day meant three full
+  imports. The gate is now a sha256 of the artifact's bytes, which takes
+  milliseconds to compute, compared with the two minutes it saves. Upgrading
+  triggers one more import to record the digest, and no further imports occur
+  until the lexicon data changes. The seed-resync migrations are unaffected:
   they call the importer directly and never consulted this gate.
 
 ## [0.56.6] - 2026-08-17
 
 ### Fixed
 
-- The base-lexicon import no longer needs tens of gigabytes of transient
-  disk (#126 follow-up). Turning off `wal_autocheckpoint` for the whole
-  1.3M-row insert meant nothing could checkpoint until it finished, so the
-  WAL grew without bound: measured here at 24 GiB peak for a 168 MB
-  database. The insert now runs in 50,000-row batches with a truncating
-  checkpoint between them, which caps peak WAL at 921 MiB with no change in
-  import time (117s versus 112s). Since 0.56.4 was the first version to run
-  this on the default startup path, a fresh install or version bump no
-  longer demands disk headroom nothing announced.
-- The import logs `lexicon_sync_started` and its completion with row counts
-  and elapsed time, so its progress is visible from the logs instead of only
+- The base-lexicon import no longer needs tens of gigabytes of transient disk
+  (#126 follow-up). Disabling `wal_autocheckpoint` for the whole 1.3M-row insert
+  meant nothing could checkpoint until it finished. As a result, the WAL grew
+  without bound, reaching a peak of 24 GiB for a 168 MB database. The insert now
+  runs in 50,000-row batches with a truncating checkpoint between them, which
+  caps peak WAL at 921 MiB with no change in import time (117s versus 112s).
+  Since 0.56.4 was the first version to run this on the default startup path, a
+  fresh install or version bump no longer demands disk headroom that nothing
+  announced.
+- The import logs `lexicon_sync_started` and its completion with row counts and
+  elapsed time. Its progress is therefore visible from the logs rather than only
   by watching the WAL file grow.
 
 ## [0.56.5] - 2026-08-17
 
 ### Fixed
 
-- Episode summaries and chapter titles can no longer ship AI-tell
-  punctuation. The summary model kept emitting em dashes, en dashes, and
-  curly quotes despite the prompt banning them, so the ban is now enforced
+- Episode summaries and chapter titles can no longer include AI-tell
+  punctuation. The summary model kept emitting em dashes, en dashes, and curly
+  quotes despite the prompt banning them. The ban is now enforced
   deterministically after the LLM call: dashes become comma asides, numeric
-  ranges keep a plain hyphen, quotes straighten, the ellipsis character
-  expands, and emojis are dropped. Accented letters in names are untouched.
-  The prompts also carry the ASCII rule in their top output contract now,
-  not only in the style section.
+  ranges keep a plain hyphen, quotes straighten, the ellipsis character expands,
+  and emojis are dropped. Accented letters in names remain unchanged. The
+  prompts now also include the ASCII rule in their top output contract, not only
+  in the style section.
 
 ## [0.56.4] - 2026-08-16
 
 ### Fixed
 
-- The base-lexicon sync no longer holds `migration_lock` for its whole import
-  (#126). On a fresh database or a version bump the import can run for tens
-  of minutes on slow disks, and whichever process booted second sat blocked
-  in its startup migration check the entire time, so the web process never
-  bound port 8000. The sync now serializes on its own `.lexicon-sync.lock`;
-  startup never waits on it. The import itself also got faster and lighter:
-  a 64 MB page cache and no mid-transaction WAL checkpoints during the bulk
-  insert (the 2 MB default cache wrote about 14 GB for a 241 MB artifact),
-  rows inserted in key order for B-tree locality, and one deliberate
-  checkpoint afterward. Reported with a full diagnosis in #126.
-- Job-row writes (stage and progress updates) log a `slow_db_write` warning
-  with the current WAL size when they exceed one second, to pinpoint the
-  silent multi-minute stalls observed between pipeline stages on 0.56.3.
+- The base-lexicon sync no longer holds `migration_lock` for its entire import
+  (#126). On a fresh database or a version bump, the import can run for tens of
+  minutes on slow disks. Whichever process booted second remained blocked in its
+  startup migration check the entire time, so the web process never bound port
+  8000. The sync now serializes on a separate `.lexicon-sync.lock`; startup
+  never waits on it. The import is also faster and lighter. It uses a 64 MB page
+  cache and no mid-transaction WAL checkpoints during the bulk insert (the 2 MB
+  default cache wrote about 14 GB for a 241 MB artifact), inserts rows in key
+  order for B-tree locality, and runs one deliberate checkpoint afterward. A
+  full diagnosis is in #126.
+- Job-row writes (stage and progress updates) log a `slow_db_write` warning with
+  the current WAL size if they exceed one second. The warning pinpoints the
+  silent multi-minute stalls between pipeline stages on 0.56.3.
 
 ## [0.56.3] - 2026-08-16
 
 ### Fixed
 
-- The normalize stage no longer spends minutes in the deterministic
-  corrections backstop. `lexicon.lookup()`'s OR across an unindexed column
-  full-scanned the base lexicon once per token (measured 100 to 144 ms per
-  lookup in production, about 242 s per episode); the query is now two
-  index-served probes with a new `idx_lexicon_input_text` index (migration
-  026), 160x faster per lookup in benchmarks, and the per-token cache is
-  shared across the whole episode instead of rebuilt per chunk. Instrumented
-  runs put the pass at 92% of normalize; it should now be seconds.
+- The normalize stage no longer spends minutes in the deterministic corrections
+  backstop. `lexicon.lookup()`'s OR across an unindexed column full-scanned the
+  base lexicon once per token (100 to 144 ms per lookup in production, about 242
+  s per episode). The query is now two index-served probes with a new
+  `idx_lexicon_input_text` index (migration 026), 160x faster per lookup in
+  benchmarks. The per-token cache is shared across the entire episode rather
+  than rebuilt per chunk. Instrumented runs put the pass at 92% of normalize; it
+  should now take seconds.
 
 ## [0.56.2] - 2026-08-15
 
@@ -719,164 +719,168 @@ work lives under `[Unreleased]`.
 
 - The Recents list can now be pruned (#125). Each finished run's action menu
   gains "Remove from recents", and the RECENT header gains "clear failed" and
-  "clear all" controls with an inline confirm step. All of it removes job rows
-  only: queued and processing runs always survive, and episodes stay in the
-  feed. New API: `DELETE /api/v1/jobs/{id}` and
-  `DELETE /api/v1/jobs?scope=all|failed`.
+  "clear all" controls with an inline confirm step. All of it removes only job
+  rows: queued and processing runs always remain, and episodes remain in the
+  feed. New API: `DELETE /api/v1/jobs/{id}` and `DELETE
+  /api/v1/jobs?scope=all|failed`.
 
 ## [0.56.1] - 2026-08-14
 
 ### Changed
 
-- The default summary and chapter prompts now carry an anti-slop style
-  section distilled from the humanizer rules: banned AI vocabulary and
+- The default summary and chapter prompts now include an anti-slop style section
+  distilled from the humanizer rules. It contains banned AI vocabulary and
   constructions (em dashes, colon reveals, forced triads, significance
-  inflation, vague attribution, hedging stacks), a concrete-over-thematic
-  rule, and an end-on-the-last-point rule; chapter titles additionally get
-  sentence case and a name-the-topic rule. Deployments that edited either
-  prompt in Settings keep their override; reset to defaults to pick up the
-  new text.
+  inflation, vague attribution, hedging stacks), a concrete-over-thematic rule,
+  and an end-on-the-last-point rule. Chapter titles also receive sentence case
+  and a name-the-topic rule. Deployments that edited either prompt in Settings
+  retain their override; to use the new text, reset to defaults.
 
 ## [0.56.0] - 2026-08-13
 
 ### Added
 
-- A resumable TTS chunk cache: a synthesized chunk that clears the quality
-  checks is stored under `<data_dir>/tts_cache`, keyed on backend, model,
-  voice, language, text, and the baseline generation params, so a re-run of
-  a job that failed partway through does not re-synthesize chunks it already
-  produced. New settings `TTS_CHUNK_CACHE_ENABLED` (default on) and
-  `TTS_CACHE_RETENTION_DAYS` (default 7). Caching is skipped whenever the
-  active voice/model cannot be identified with confidence (no resolved
-  voice slot, no configured model, an unseeded `CHATTERBOX_SEED=0`, or a
-  failed model select). Each entry records whether it cleared the quality
-  checks, so a run with audio analysis or ASR verification on ignores an
-  entry stored by a run that had them off, and never inherits audio it
-  would have checked.
+- A resumable TTS chunk cache stores a synthesized chunk that clears the quality
+  checks under `<data_dir>/tts_cache`, keyed on backend, model, voice, language,
+  text, and the baseline generation parameters. A re-run of a job that failed
+  partway through does not re-synthesize chunks it already produced. New
+  settings `TTS_CHUNK_CACHE_ENABLED` (default on) and `TTS_CACHE_RETENTION_DAYS`
+  (default 7). Caching is skipped whenever the active voice or model cannot be
+  identified with confidence (no resolved voice slot, no configured model, an
+  unseeded `CHATTERBOX_SEED=0`, or a failed model select). Each entry records
+  whether it cleared the quality checks. A run with audio analysis or ASR
+  verification enabled ignores an entry stored by a run that had them disabled,
+  so it never inherits audio it would have checked.
 - Adaptive `max_chars`: if 2 or more of a job's first 20 chunks needed a
   regeneration, the rest of the job synthesizes at a lowered
-  `CHATTERBOX_MAX_CHARS` (75% of the configured value) instead of paying for
-  a regen on most chunks. Lowering only; it is never raised back up mid-job. New
-  setting `TTS_ADAPTIVE_MAX_CHARS_ENABLED` (default on). The lowered value is
-  part of the TTS chunk cache key, so those chunks are still cached, under a
-  key that describes what was actually synthesized rather than colliding with
-  the unmodified-baseline entry for the same text.
-- Idle wrapper restart: between jobs, when the queue is empty, the worker
-  checks the tts-wrapper's `/health` (now reporting `rss_mb` and
-  `restart_recommended`) and asks it to restart itself via the new
-  `POST /maintenance/restart` if it's over its memory soft limit. That puts
-  the restart on our schedule, instead of only ever restarting mid-job at the
-  wrapper's hard limit. The wrapper rejects with 503 while inference is still
-  running. New setting `TTS_IDLE_RESTART_ENABLED` (default on); a no-op for the
-  `openai-api` TTS backend.
+  `CHATTERBOX_MAX_CHARS` (75% of the configured value). This avoids paying for a
+  regeneration on most chunks. The value is only lowered; it is never raised
+  mid-job. New setting `TTS_ADAPTIVE_MAX_CHARS_ENABLED` (default on). The
+  lowered value is part of the TTS chunk cache key, so those chunks are still
+  cached. The key describes what was synthesized rather than colliding with the
+  unmodified-baseline entry for the same text.
+- Idle wrapper restart: between jobs, when the queue is empty, the worker checks
+  the tts-wrapper's `/health` (now reporting `rss_mb` and
+  `restart_recommended`). If the wrapper exceeds its memory soft limit, the
+  worker requests a restart via the new `POST /maintenance/restart`. The restart
+  therefore happens between jobs rather than only mid-job at the wrapper's hard
+  limit. The wrapper returns 503 while inference is running. New setting
+  `TTS_IDLE_RESTART_ENABLED` (default on); a no-op for the `openai-api` TTS
+  backend.
 - A CI workflow. Pull requests and pushes to main now run ruff plus all three
-  pytest suites (backend, render, tts-wrapper) and build
-  the app image. Until now the full test and build gate was local-only; CI
-  ran just CodeQL and dependency review.
+  pytest suites (backend, render, tts-wrapper) and build the app image.
+  Previously, the full test and build gate was local only; CI ran only CodeQL
+  and dependency review.
 - Each release now also publishes a CPU-only wrapper image,
-  `ttlequals0/audicle-tts:<version>-cpu`, so a GPU-less deployment no longer
-  has to build it locally. The trivy release gate scans the new tag with the
-  tts ignorefile.
-- An opt-in sentence-scoped pronunciation pass: with `PRONUNCIATION_SCOPE`
-  set to `sentence` (default stays `chunk`), the pronunciation LLM call sends
-  only the sentences that matched a reference term, as numbered lines, and
-  splices the respelled sentences back in place. Any protocol or splice
-  failure falls back to the existing full-chunk call, so the worst case is
-  what happens today; a protocol failure also turns sentence scope off for the
+  `ttlequals0/audicle-tts:<version>-cpu`, so a GPU-less deployment no longer has
+  to build it locally. The trivy release gate scans the new tag with the TTS
+  ignorefile.
+- An opt-in sentence-scoped pronunciation pass runs when `PRONUNCIATION_SCOPE`
+  is set to `sentence` (the default remains `chunk`). The pronunciation LLM call
+  then sends only the sentences that matched a reference term, as numbered
+  lines, and splices the respelled sentences in place. Any protocol or splice
+  failure falls back to the existing full-chunk call, so the worst case matches
+  the current behavior. A protocol failure also disables sentence scope for the
   rest of that job, since a model that ignores the numbered-line contract once
-  keeps ignoring it.
-- A strict mode for remote ASR verification: `WHISPER_API_STRICT` (default
-  off) fails a chunk instead of shipping it unverified when the `openai-api`
-  ASR backend is configured but unreachable. The default keeps the existing
+  continues to ignore it.
+- A strict mode for remote ASR verification: `WHISPER_API_STRICT` (default off)
+  fails a chunk rather than shipping it unverified when the `openai-api` ASR
+  backend is configured but unreachable. The default retains the existing
   degrade-to-unverified behavior.
-- Per-chunk pipeline instrumentation in the logs: `tts_chunk_done` now
-  carries `synth_ms`, `attempts`, `rtf`, and the wrapper-reported
-  `inference_ms`, `verify_ms`, and `rss_mb` (also new in the wrapper's
-  `/generate` response); `pipeline_start` reports `queue_wait_seconds`; the
-  pronunciation pass logs `pronunciation_window_done` with `llm_ms` and
-  `input_chars`. Real-time factor per chunk was previously not measurable
-  from the logs at all.
+- Per-chunk pipeline instrumentation in the logs: `tts_chunk_done` now includes
+  `synth_ms`, `attempts`, `rtf`, and the wrapper-reported `inference_ms`,
+  `verify_ms`, and `rss_mb` (also new in the wrapper's `/generate` response).
+  `pipeline_start` includes `queue_wait_seconds`, and the pronunciation pass
+  logs `pronunciation_window_done` with `llm_ms` and `input_chars`. Real-time
+  factor per chunk could not previously be measured from the logs.
 
 ### Changed
 
 - The README sample is a newer narration clip (#122). The download is
-  `docs/sample.mp4`, the same file the player uses; `docs/sample.mp3` is gone.
-- TTS and remote-ASR calls now share one process-wide `httpx.AsyncClient`
-  instead of opening a fresh one per chunk, and the remote SSRF guard caches a
-  resolved host's verdict for 5 minutes instead of re-resolving DNS on every
+  `docs/sample.mp4`, the same file the player uses; `docs/sample.mp3` is
+  removed.
+- TTS and remote-ASR calls now share a single process-wide `httpx.AsyncClient`
+  rather than opening a fresh one per chunk. The remote SSRF guard caches a
+  resolved host's verdict for 5 minutes rather than re-resolving DNS on every
   chunk.
-- Episode audio is concatenated by streaming each chunk to disk with
-  soundfile instead of building the whole episode as one in-memory tensor,
-  removing the end-of-job memory spike on long episodes. Output is
-  byte-identical to the old path.
+- Episode audio is concatenated by streaming each chunk to disk with soundfile
+  rather than building the entire episode as a single in-memory tensor. This
+  removes the end-of-job memory spike on long episodes. Output is byte-identical
+  to the previous path.
 - `tts-wrapper/uv.lock` now sources torch and torchaudio from the PyTorch CPU
-  index, dropping the nvidia-*-cu12 wheel set (~7 GB) from any dev or CI sync
-  of the chatterbox extra. The shipped images are unaffected: both wrapper
-  Dockerfiles install torch with pip on their own.
-- The CPU wrapper image no longer ships the build toolchain: build-essential
-  and git are purged after the native extensions compile, which removes
-  linux-libc-dev and with it 50 unfixable HIGH/CRITICAL kernel-header CVE
-  findings from the trivy gate. The gate script itself now uses a 30 minute
-  trivy timeout and reports a fatal scan error (cache lock, analysis timeout)
-  as SCAN ERROR instead of conflating it with a CVE FAILED verdict.
+  index, dropping the nvidia-*-cu12 wheel set (about 7 GB) from any development
+  or CI sync of the chatterbox extra. The shipped images are unaffected: both
+  wrapper Dockerfiles install torch with pip independently.
+- The CPU wrapper image no longer includes the build toolchain: build-essential
+  and git are purged after the native extensions compile. This removes
+  linux-libc-dev and with it 50 unfixable HIGH or CRITICAL kernel-header CVE
+  findings from the trivy gate. The gate script now uses a 30-minute trivy
+  timeout. It reports a fatal scan error (cache lock, analysis timeout) as SCAN
+  ERROR rather than conflating it with a CVE FAILED verdict.
 
 ## [0.55.4] - 2026-08-12
 
 ### Changed
 
-- The reset-to-defaults control is red instead of grey. It is the one control on
-  the page that discards values, and the grey was hard to find against the card.
-- The README is a short front page again. The details moved to a docs tree with
-  a per-page split, a glossary that links every term to the page covering it, a
-  release flow, a deployment runbook, and fresh screenshots of the current UI.
+- The reset-to-defaults control is red rather than gray. It is the only control
+  on the page that discards values, and the gray was hard to find against the
+  card.
+- The README is a short front page again. The details moved to a docs tree. The
+  tree has a per-page split, a glossary that links every term to the page that
+  covers it, a release flow, a deployment runbook, and fresh screenshots of the
+  current UI.
 - The app image builds with uv 0.12.3 (#119).
 
 ## [0.55.3] - 2026-08-12
 
 ### Changed
 
-- The settings save bar appears only when there are unsaved edits, and shows how
-  many. It sits bottom right at its own size rather than spanning the page: it is
-  one action among the per-section saves, not the page's headline.
+- The settings save bar appears only when there are unsaved edits, and displays
+  how many. It is positioned at the bottom right at its own size rather than
+  spanning the page: it is one action among the per-section saves, not the
+  page's headline.
 
 ### Added
 
-- Each settings card can put its fields back to the values the app ships with.
-  The control is clickable only where something actually differs, and it edits
-  the form rather than saving, so a reset is undoable until you press save.
+- Each settings card can restore its fields to the values that ship with the
+  app. The control is clickable only where something differs, and it edits the
+  form rather than saving, so a reset can be undone until you press save.
 
 ### Fixed
 
-- Saving now re-baselines the form. It never did, so every page counted as
-  edited from the first save onward. Nothing showed it while the save bar was
-  always on screen; making the bar conditional is what surfaced it.
+- Saving now re-baselines the form. Previously it did not, so every page counted
+  as edited from the first save onward. This went unnoticed while the save bar
+  was always on screen.
 
 ## [0.55.2] - 2026-08-12
 
 ### Changed
 
 - Settings are grouped by subject: Content, Voice, Publishing, Services, System.
-  The hand-written sections now sit in those categories rather than trailing the
-  page, which is what had stranded voices away from the voice settings and left
-  the last category holding whatever was unclaimed, artwork included.
-- Three groups renamed for what an operator would look for: the category holding
-  Connections is Services rather than Integrations, since two near-synonyms at
-  adjacent levels of one hierarchy only invite the question of whether they mean
-  different things; Diagnostics is Logging, which is the one setting it holds;
-  and Pipeline is Job timeouts, which is what its four settings actually decide.
+  The hand-written sections now appear in those categories rather than trailing
+  the page. Previously, trailing placement stranded voices away from the voice
+  settings and left the last category with whatever was unclaimed, artwork
+  included.
+- Three groups are renamed for what an operator would look for. The category
+  holding Connections is now Services rather than Integrations, since two
+  near-synonyms at adjacent levels of one hierarchy only invite the question of
+  whether they mean different things. Diagnostics is now Logging, which is the
+  only setting it holds. Pipeline is now Job timeouts, which describes what its
+  four settings determine.
 - The TTS delivery, Job timeouts, and Timeouts groups have help text. Those are
-  the groups you reach for while something is failing.
+  the groups to consult when something fails.
 
 ## [0.55.1] - 2026-08-12
 
 ### Fixed
 
 - The wrapper image now contains `memory.py`. Its Dockerfile copies modules by
-  name and the new one was never added, so 0.55.0's wrapper crash-looped on
-  `ModuleNotFoundError` the moment it was deployed. The tests import from the
-  source tree, where the file exists, so nothing caught it before the image was
-  running. A test now parses `main.py`'s imports and asserts every Dockerfile
-  copies each local module it needs. `Dockerfile.cpu` had the same omission.
+  name, and the new module was never added, so 0.55.0's wrapper crash-looped on
+  `ModuleNotFoundError` immediately after deployment. The tests import from the
+  source tree, where the file exists, so they did not detect the omission before
+  the image ran. A test now parses `main.py`'s imports and asserts that every
+  Dockerfile copies each local module that it requires. `Dockerfile.cpu` had the
+  same omission.
 
 0.55.0 was withdrawn: its app and render images were sound, but the wrapper
 image could not start.
