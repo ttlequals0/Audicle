@@ -67,7 +67,7 @@ function SetupFlow({ state }: { state: SetupState }) {
       />
     ),
     ai_provider: <AiProviderStep />,
-    voice: <VoiceStep />,
+    voice: <VoiceStep done={state.steps.voice} />,
     feed: <FeedStep />,
     feed_access: <FeedAccessStep cryptoReady={state.crypto_ready} />,
     key: (

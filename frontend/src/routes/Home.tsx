@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState, DragEvent, FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, ApiError, Book, JobRow, JobStatus, postForm, SettingsPayload, VoiceSlot } from "../lib/api";
+import { api, ApiError, Book, JobRow, JobStatus, postForm, SettingsPayload } from "../lib/api";
 import { fileExt, formatBytes, formatDateTime, statusTag } from "../lib/format";
 import { usePersistentOpen } from "../components/CollapsibleSection";
 import ActionMenu from "../components/ActionMenu";
 import BooksSection from "../components/BooksSection";
 import SectionToggle from "../components/SectionToggle";
 import { pollIntervalMs } from "../lib/polling";
+import { useVoiceSlots } from "../lib/voices";
 import { feedConflict, matchRule, urlHost, useFeedRules, useFeeds } from "../lib/feeds";
 
 interface SubmitResponse {
@@ -77,11 +78,7 @@ export default function Home() {
     refetchInterval: pollIntervalMs(settingsQ.data),
   });
   // Filled reference-voice slots drive the optional per-submission voice picker.
-  const slotsQ = useQuery({
-    queryKey: ["voice-slots"],
-    queryFn: () => api<VoiceSlot[]>("/api/v1/reference/slots"),
-    staleTime: 60_000,
-  });
+  const slotsQ = useVoiceSlots();
   const filledSlots = (slotsQ.data ?? []).filter((s) => s.filled);
   // Slots-only: the backend rejects submit/upload with 400 when no voice is loaded.
   // Gate on isSuccess so the button isn't disabled while the slots query is in flight.

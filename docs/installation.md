@@ -15,10 +15,10 @@ Open `http://localhost:8000/`. If you use plain HTTP over a private network, tur
 
 On a fresh install, `/setup` has five steps. Audicle adds a sixth if it generated your encryption key.
 
-1. Admin password. You are signed in once it is saved. "Continue without a password" retains open mode, where anyone who can reach the app can change its settings. It is not offered when a setup token is required.
+1. Admin password. Enter it twice, in Password and Confirm password. You are signed in once it is saved. "Continue without a password" retains open mode, where anyone who can reach the app can change its settings. It is not offered when a setup token is required.
 2. AI provider. Select a provider, enter the key or base URL, choose a model, and test the connection.
-3. Voice. Upload a reference clip into slot 1, or skip if your speech backend requires none.
-4. Feed. Set the title, author, and optional artwork URL of the default feed.
+3. Voice. Upload a reference clip into slot 1 and name it, or skip if your speech backend requires none. The step is done once a clip has a name. Audition, which plays a sample of the cloned voice, is optional.
+4. Feed. Set the title, author, and optional artwork of the default feed, as a URL or an uploaded JPEG or PNG image.
 5. Feed access. Choose the Culvert relay, your own address, or local network only. For local access, restrict connections in your firewall or reverse proxy. For Culvert, read the privacy notice and select "Turn on Culvert and continue" to enable the relay. Culvert needs an encryption key. Audicle generates one on a fresh install. See [Culvert](culvert.md) and [Secret encryption](secret-encryption.md).
 6. Save your encryption key. Copy the key shown, store it outside the data folder, and select I saved this key and then Continue, or select Skip for now and confirm it later in Settings. Audicle uses it to encrypt the API keys, cookie jars, and Culvert address it saves. A copy is kept in the data folder as `.encryption_key`. If you lose the key, you must re-enter the saved secrets. Setting `AUDICLE_MASTER_PASSPHRASE` instead skips this step; see [Secret encryption](secret-encryption.md).
 

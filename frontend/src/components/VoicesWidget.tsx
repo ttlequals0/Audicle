@@ -1,6 +1,8 @@
 import { useState, useEffect, type ReactNode } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, ApiError, readCsrf, VoiceSlot } from "../lib/api";
+import { useQueryClient } from "@tanstack/react-query";
+import { api, ApiError, readCsrf } from "../lib/api";
+import { SETUP_STATE_KEY } from "../lib/setup";
+import { useVoiceSlots } from "../lib/voices";
 import StatusMessage from "./StatusMessage";
 
 const VOICE_ACCEPT = ".wav,.mp3,.m4a,.aac,.flac,.ogg,.oga,.opus,audio/*";
@@ -87,11 +89,7 @@ function VoiceRow({
 // audio format; the backend transcodes non-WAV to WAV with ffmpeg.
 export default function VoicesWidget({ intro }: { intro?: string } = {}) {
   const qc = useQueryClient();
-  const slotsQ = useQuery({
-    queryKey: ["voice-slots"],
-    queryFn: () => api<VoiceSlot[]>("/api/v1/reference/slots"),
-    staleTime: 60_000,
-  });
+  const slotsQ = useVoiceSlots();
   const [msg, setMsg] = useState<string | null>(null);
   const [auditionUrl, setAuditionUrl] = useState<string | null>(null);
   const [auditioning, setAuditioning] = useState<string | null>(null);
@@ -116,9 +114,14 @@ export default function VoicesWidget({ intro }: { intro?: string } = {}) {
     return fetch(path, { method, body: fd, credentials: "include", headers });
   };
 
+  // The setup wizard reads the voice step's state from the server too.
+  const refreshSlots = () => {
+    qc.invalidateQueries({ queryKey: ["voice-slots"] });
+    qc.invalidateQueries({ queryKey: SETUP_STATE_KEY });
+  };
   const invalidate = () => {
     setBust((b) => b + 1);
-    qc.invalidateQueries({ queryKey: ["voice-slots"] });
+    refreshSlots();
   };
 
   const upload = async (path: string, f: File, ok: string) => {
@@ -168,7 +171,7 @@ export default function VoicesWidget({ intro }: { intro?: string } = {}) {
     fd.append("label", label);
     const r = await sendForm(`/api/v1/reference/slots/${slot}/label`, "PUT", fd);
     setMsg(r.ok ? `slot ${slot} renamed` : `rename failed (${r.status})`);
-    if (r.ok) qc.invalidateQueries({ queryKey: ["voice-slots"] });
+    if (r.ok) refreshSlots();
   };
 
   const slots = slotsQ.data ?? [];
@@ -208,6 +211,9 @@ export default function VoicesWidget({ intro }: { intro?: string } = {}) {
               defaultValue={s.label ?? ""}
               placeholder={`Slot ${s.slot} label`}
               aria-label={`Name for reference voice slot ${s.slot}`}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") e.currentTarget.blur();
+              }}
               onBlur={(e) => {
                 if ((e.target.value ?? "") !== (s.label ?? "")) renameSlot(s.slot, e.target.value);
               }}

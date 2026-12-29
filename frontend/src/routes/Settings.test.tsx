@@ -744,12 +744,31 @@ describe("SettingsRoute secret encryption", () => {
       await openAdminAccess();
       const user = userEvent.setup();
       await user.type(await screen.findByLabelText(/^Password \(minimum/), "longpassword");
+      await user.type(screen.getByLabelText("Confirm password"), "longpassword");
       await user.type(screen.getByLabelText("Setup token"), "tok123{Enter}");
       await waitFor(() => expect(apiMock).toHaveBeenCalledWith("/api/v1/auth/password", expect.objectContaining({
         method: "PUT",
         headers: { "X-Audicle-Setup-Token": "tok123" },
       })));
       expect(screen.queryByRole("button", { name: "Show encryption key" })).not.toBeInTheDocument();
+    });
+
+    it("keeps Save disabled until the confirm field matches, and says when it does not", async () => {
+      withKey({}, false);
+      await openAdminAccess();
+      const user = userEvent.setup();
+      await user.type(await screen.findByLabelText(/^Password \(minimum/), "longpassword");
+      await user.type(screen.getByLabelText("Setup token"), "tok123");
+      const confirm = screen.getByLabelText("Confirm password");
+      expect(confirm).toHaveAttribute("autocomplete", "new-password");
+      await user.type(confirm, "longpass");
+      expect(screen.getByText("Passwords do not match.")).toBeInTheDocument();
+      expect(confirm).toHaveAttribute("aria-invalid", "true");
+      expect(confirm).toHaveAttribute("aria-describedby", screen.getByText("Passwords do not match.").id);
+      expect(screen.getByRole("button", { name: "Set password" })).toBeDisabled();
+      await user.type(confirm, "word");
+      expect(screen.queryByText("Passwords do not match.")).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Set password" })).toBeEnabled();
     });
 
     it("reads the key facts from the settings and never fetches the setup state", async () => {

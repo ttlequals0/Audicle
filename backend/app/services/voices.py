@@ -46,6 +46,13 @@ def is_ready(settings: Settings) -> bool:
     return settings.TTS_BACKEND == "openai-api" or bool(filled_slots())
 
 
+def has_named_slot(conn: sqlite3.Connection) -> bool:
+    """True when a filled slot has a non-blank label."""
+
+    labels = get_labels(conn)
+    return any(str(labels.get(str(n), "")).strip() for n in filled_slots())
+
+
 def default_slot() -> int | None:
     """The wrapper's resting voice -- the lowest-numbered filled slot, or ``None``
     when no slot is filled. Mirrors the wrapper's own boot pick so a job with no
