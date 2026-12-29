@@ -193,8 +193,6 @@ def announce_generated_token(conn: sqlite3.Connection, settings: Settings) -> No
     if source != SOURCE_GENERATED or token is None or token in _announced:
         return
     _announced.add(token)
-    if settings.AUDICLE_MAC_APP:
-        return  # the launcher authenticates with its own secret; keep the value out of the log
     logger.warning(
         "First-run setup token: %s. If Audicle prompts for a token, enter it with the first "
         "admin password. To find the token in Docker, run 'docker compose logs app'.",
