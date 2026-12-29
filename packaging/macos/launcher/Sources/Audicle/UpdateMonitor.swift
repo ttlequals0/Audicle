@@ -7,85 +7,85 @@ struct UpdateNotice: Equatable {
     let downloadURL: URL?
 }
 
-// Reads the latest GitHub release. The only network call besides the local server and model downloads.
+// Parses the local server's update answer. The server does the release check; the launcher never contacts GitHub.
 enum UpdateCheck {
-    static let latestReleaseURL = URL(string: "https://api.github.com/repos/ttlequals0/Audicle/releases/latest")!
+    static let path = "/api/v1/app/update"
+    static let releaseHosts: Set<String> = ["github.com"]
+    static let downloadHosts: Set<String> = ["github.com", "objects.githubusercontent.com"]
 
-    static func normalized(_ tag: String) -> String {
-        tag.hasPrefix("v") ? String(tag.dropFirst()) : tag
-    }
-
-    private static func components(_ version: String) -> [Int] {
-        let core = normalized(version).split(separator: "-", maxSplits: 1).first.map(String.init) ?? ""
-        return core.split(separator: ".").map { Int($0.prefix(while: \.isNumber)) ?? 0 }
-    }
-
-    static func isNewer(_ candidate: String, than current: String) -> Bool {
-        let a = components(candidate)
-        let b = components(current)
-        for i in 0..<max(a.count, b.count) {
-            let x = i < a.count ? a[i] : 0
-            let y = i < b.count ? b[i] : 0
-            if x != y { return x > y }
-        }
-        return false
-    }
-
-    // Only https links to github.com are ever opened.
-    static func webURL(_ value: Any?) -> URL? {
+    // Only https links to an allowed host, with no port and no userinfo, are ever opened.
+    static func webURL(_ value: Any?, hosts: Set<String>) -> URL? {
         guard let text = value as? String, let url = URL(string: text),
-              url.scheme == "https", url.host?.lowercased() == "github.com" else { return nil }
+              url.scheme == "https", let host = url.host?.lowercased(), hosts.contains(host),
+              url.port == nil, url.user == nil, url.password == nil else { return nil }
         return url
     }
 
-    // The announced update, .some(nil) when the running version is current, or nil when the answer is unusable.
-    static func parse(_ data: Data, current: String) -> UpdateNotice?? {
+    // The announced update, .some(nil) when none is announced, or nil when the answer is unusable.
+    static func parse(_ data: Data) -> UpdateNotice?? {
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let tag = json["tag_name"] as? String else { return nil }
-        if json["draft"] as? Bool == true || json["prerelease"] as? Bool == true { return .some(nil) }
-        let version = normalized(tag)
-        guard isNewer(version, than: current) else { return .some(nil) }
-        let assets = json["assets"] as? [[String: Any]] ?? []
-        let dmg = assets.first { ($0["name"] as? String)?.hasSuffix(".dmg") == true }
-        return .some(UpdateNotice(
-            version: version,
-            releaseURL: webURL(json["html_url"]),
-            downloadURL: webURL(dmg?["browser_download_url"])))
+              let available = json["update_available"] as? Bool else { return nil }
+        guard available, let version = json["version"] as? String, !version.isEmpty else { return .some(nil) }
+        let releaseURL = webURL(json["release_url"], hosts: releaseHosts)
+        let downloadURL = webURL(json["mac_download_url"], hosts: downloadHosts)
+        guard releaseURL != nil || downloadURL != nil else { return .some(nil) }
+        return .some(UpdateNotice(version: version, releaseURL: releaseURL, downloadURL: downloadURL))
     }
 
-    static func fetch(current: String) async -> UpdateNotice?? {
-        var request = URLRequest(url: latestReleaseURL)
-        request.timeoutInterval = 10
-        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-        guard let (data, response) = try? await URLSession.shared.data(for: request),
-              (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
-        return parse(data, current: current)
+    // A failed poll keeps the current notice; a usable answer replaces it.
+    static func next(current: UpdateNotice?, answer: UpdateNotice??) -> UpdateNotice? {
+        guard let answer else { return current }
+        return answer
+    }
+
+    static func shouldNotify(_ notice: UpdateNotice?, lastNotified: String?) -> Bool {
+        guard let notice else { return false }
+        return lastNotified != notice.version
+    }
+
+    // Asks the local server. Sends the launcher secret and no session cookie.
+    @MainActor
+    static func fetch(_ api: LocalAPI, secret: String) async -> UpdateNotice?? {
+        guard let reply = await api.getAsLauncher(path, secret: secret, timeout: 5), reply.status == 200 else { return nil }
+        return parse(reply.data)
     }
 }
 
-// Follows the latest release for the menu item and posts one notification per new version.
+// Follows the server's update notice for the menu item and posts one notification per new version.
 @MainActor
 final class UpdateMonitor: NSObject, UNUserNotificationCenterDelegate {
+    // The announced update while there is one, nil otherwise or while the server is not running.
     private(set) var notice: UpdateNotice?
     var onChange: (() -> Void)?
+    // True while the launcher's web process serves; polling runs only then.
+    var serverRunning = false {
+        didSet {
+            guard serverRunning != oldValue else { return }
+            generation += 1
+            if serverRunning { refresh() } else { apply(nil) }
+        }
+    }
 
     private let settings: SettingsStore
-    private let currentVersion: String?
+    private let api: LocalAPI
+    private let secret: () -> String
     private var timer: Timer?
     private var polling = false
     private var stopped = false
+    private var generation = 0
 
-    private static let pollInterval: TimeInterval = 6 * 60 * 60
+    // The server caches the GitHub answer, so a slow local poll is enough.
+    private static let pollInterval: TimeInterval = 30 * 60
 
-    init(settings: SettingsStore) {
+    init(settings: SettingsStore, api: LocalAPI, secret: @escaping () -> String) {
         self.settings = settings
-        self.currentVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+        self.api = api
+        self.secret = secret
         super.init()
     }
 
     func start() {
-        // A build run from the command line has no version, so there is nothing to compare.
-        guard timer == nil, currentVersion != nil else { return }
+        guard timer == nil else { return }
         stopped = false
         UNUserNotificationCenter.current().delegate = self
         let timer = Timer(timeInterval: Self.pollInterval, repeats: true) { [weak self] _ in
@@ -98,8 +98,10 @@ final class UpdateMonitor: NSObject, UNUserNotificationCenterDelegate {
 
     func stop() {
         stopped = true
+        generation += 1
         timer?.invalidate()
         timer = nil
+        apply(nil)
     }
 
     func openDownload() {
@@ -113,21 +115,29 @@ final class UpdateMonitor: NSObject, UNUserNotificationCenterDelegate {
     }
 
     private func refresh() {
-        guard !stopped, !polling, let current = currentVersion else { return }
+        guard !stopped, serverRunning, !polling else { return }
         polling = true
+        let requestedGeneration = generation
         Task { [self] in
-            let answer = await UpdateCheck.fetch(current: current)
+            let answer = await UpdateCheck.fetch(api, secret: secret())
             polling = false
-            guard !stopped, let answer else { return }
-            apply(answer)
+            guard !stopped, serverRunning else { return }
+            guard generation == requestedGeneration else {
+                refresh()
+                return
+            }
+            apply(UpdateCheck.next(current: notice, answer: answer))
         }
     }
 
     private func apply(_ new: UpdateNotice?) {
         let changed = new?.version != notice?.version
         notice = new
-        if changed { onChange?() }
-        if let new, settings.lastNotifiedUpdateVersion != new.version {
+        if changed {
+            LauncherLog.shared.log(.info, new.map { "update notice: \($0.version)" } ?? "update notice cleared")
+            onChange?()
+        }
+        if let new, UpdateCheck.shouldNotify(new, lastNotified: settings.lastNotifiedUpdateVersion) {
             settings.lastNotifiedUpdateVersion = new.version
             Task { await notify(new) }
         }
@@ -151,7 +161,7 @@ final class UpdateMonitor: NSObject, UNUserNotificationCenterDelegate {
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {
         let link = response.notification.request.content.userInfo["url"] as? String
         DispatchQueue.main.async {
-            if let url = UpdateCheck.webURL(link) { NSWorkspace.shared.open(url) }
+            if let url = UpdateCheck.webURL(link, hosts: UpdateCheck.downloadHosts) { NSWorkspace.shared.open(url) }
         }
         completionHandler()
     }

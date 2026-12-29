@@ -2,57 +2,100 @@ import XCTest
 @testable import Audicle
 
 final class UpdateCheckTests: XCTestCase {
-    func testVersionComparison() {
-        XCTAssertTrue(UpdateCheck.isNewer("0.57.0", than: "0.56.9"))
-        XCTAssertTrue(UpdateCheck.isNewer("v1.0.0", than: "0.99.99"))
-        XCTAssertTrue(UpdateCheck.isNewer("0.10.0", than: "0.9.0"))
-        XCTAssertFalse(UpdateCheck.isNewer("0.56.0", than: "0.56.0"))
-        XCTAssertFalse(UpdateCheck.isNewer("0.56", than: "0.56.0"))
-        XCTAssertFalse(UpdateCheck.isNewer("0.55.9", than: "0.56.0"))
-        XCTAssertTrue(UpdateCheck.isNewer("0.56.1-rc1", than: "0.56.0"))
-    }
+    private let release = "https://github.com/o/r/releases/tag/x"
+    private let dmg = "https://github.com/o/r/releases/download/x/Audicle-arm64.dmg"
 
-    private func release(tag: String, draft: Bool = false, prerelease: Bool = false, htmlURL: String = "https://github.com/o/r/releases/tag/x",
-                         asset: String = "https://github.com/o/r/releases/download/x/Audicle-arm64.dmg") -> Data {
-        Data("""
-        {"tag_name": "\(tag)", "draft": \(draft), "prerelease": \(prerelease), "html_url": "\(htmlURL)",
-         "assets": [{"name": "notes.txt", "browser_download_url": "https://github.com/o/r/x.txt"},
-                    {"name": "Audicle-arm64.dmg", "browser_download_url": "\(asset)"}]}
+    private func answer(available: Bool = true, version: String? = "0.57.0", release: String? = nil, download: String? = nil) -> Data {
+        func field(_ name: String, _ value: String?) -> String { "\"\(name)\": " + (value.map { "\"\($0)\"" } ?? "null") }
+        return Data("""
+        {"update_available": \(available), \(field("version", version)), \(field("release_url", release ?? self.release)),
+         \(field("mac_download_url", download ?? dmg))}
         """.utf8)
     }
 
-    func testNewerReleaseIsAnnounced() {
-        let answer = UpdateCheck.parse(release(tag: "v0.57.0"), current: "0.56.0")
-        XCTAssertEqual(answer, .some(UpdateNotice(
-            version: "0.57.0",
-            releaseURL: URL(string: "https://github.com/o/r/releases/tag/x"),
-            downloadURL: URL(string: "https://github.com/o/r/releases/download/x/Audicle-arm64.dmg"))))
+    // MARK: parse outcomes
+
+    func testAnnouncedUpdateBuildsANotice() {
+        XCTAssertEqual(UpdateCheck.parse(answer()), .some(UpdateNotice(
+            version: "0.57.0", releaseURL: URL(string: release), downloadURL: URL(string: dmg))))
     }
 
-    func testCurrentOrOlderReleaseAnnouncesNothing() {
-        XCTAssertEqual(UpdateCheck.parse(release(tag: "v0.56.0"), current: "0.56.0"), .some(nil))
-        XCTAssertEqual(UpdateCheck.parse(release(tag: "v0.55.0"), current: "0.56.0"), .some(nil))
+    func testNoUpdateIsSomeNil() {
+        let data = Data(#"{"update_available": false, "version": null, "release_url": null, "mac_download_url": null}"#.utf8)
+        XCTAssertEqual(UpdateCheck.parse(data), .some(nil))
     }
 
-    func testDraftAndPrereleaseAreIgnored() {
-        XCTAssertEqual(UpdateCheck.parse(release(tag: "v9.0.0", draft: true), current: "0.1.0"), .some(nil))
-        XCTAssertEqual(UpdateCheck.parse(release(tag: "v9.0.0", prerelease: true), current: "0.1.0"), .some(nil))
-    }
-
-    func testOnlyHTTPSLinksToGitHubAreKept() {
-        let answer = UpdateCheck.parse(
-            release(tag: "v9.0.0", htmlURL: "http://github.com/o/r", asset: "https://evil.example/a.dmg"),
-            current: "0.1.0")
-        XCTAssertEqual(answer, .some(UpdateNotice(version: "9.0.0", releaseURL: nil, downloadURL: nil)))
+    func testUpdateWithoutAVersionIsSomeNil() {
+        XCTAssertEqual(UpdateCheck.parse(answer(version: nil)), .some(nil))
     }
 
     func testUnusableAnswerIsNil() {
-        XCTAssertTrue(UpdateCheck.parse(Data("{}".utf8), current: "0.1.0") == nil)
-        XCTAssertTrue(UpdateCheck.parse(Data("nope".utf8), current: "0.1.0") == nil)
+        XCTAssertTrue(UpdateCheck.parse(Data("{}".utf8)) == nil)
+        XCTAssertTrue(UpdateCheck.parse(Data("nope".utf8)) == nil)
+        XCTAssertTrue(UpdateCheck.parse(Data(#"{"update_available": "yes"}"#.utf8)) == nil)
     }
 
-    func testReleaseCheckTargetsTheAudicleRepository() {
-        XCTAssertEqual(UpdateCheck.latestReleaseURL.absoluteString,
-                       "https://api.github.com/repos/ttlequals0/Audicle/releases/latest")
+    // MARK: URL filter
+
+    func testHTTPLinksAreRejected() {
+        XCTAssertNil(UpdateCheck.webURL("http://github.com/o/r", hosts: UpdateCheck.releaseHosts))
+        XCTAssertNil(UpdateCheck.webURL("http://github.com/o/r/a.dmg", hosts: UpdateCheck.downloadHosts))
+    }
+
+    func testOtherHostsAreRejected() {
+        XCTAssertNil(UpdateCheck.webURL("https://evil.example/a.dmg", hosts: UpdateCheck.downloadHosts))
+        XCTAssertNil(UpdateCheck.webURL("https://github.com.evil.example/a", hosts: UpdateCheck.downloadHosts))
+        XCTAssertNil(UpdateCheck.webURL(nil, hosts: UpdateCheck.downloadHosts))
+    }
+
+    func testPortAndUserinfoAreRejected() {
+        XCTAssertNil(UpdateCheck.webURL("https://github.com:8443/o/r", hosts: UpdateCheck.releaseHosts))
+        XCTAssertNil(UpdateCheck.webURL("https://user@github.com/o/r", hosts: UpdateCheck.releaseHosts))
+        XCTAssertNil(UpdateCheck.webURL("https://user:pw@github.com/o/r", hosts: UpdateCheck.releaseHosts))
+    }
+
+    func testDownloadAcceptsBothHostsAndReleasePageOnlyGitHub() {
+        let cdn = "https://objects.githubusercontent.com/a.dmg"
+        XCTAssertNotNil(UpdateCheck.webURL(dmg, hosts: UpdateCheck.downloadHosts))
+        XCTAssertNotNil(UpdateCheck.webURL(cdn, hosts: UpdateCheck.downloadHosts))
+        XCTAssertNotNil(UpdateCheck.webURL(release, hosts: UpdateCheck.releaseHosts))
+        XCTAssertNil(UpdateCheck.webURL(cdn, hosts: UpdateCheck.releaseHosts))
+    }
+
+    func testRejectedLinkIsDroppedFromTheNotice() {
+        let parsed = UpdateCheck.parse(answer(release: "http://github.com/o/r", download: dmg))
+        XCTAssertEqual(parsed, .some(UpdateNotice(version: "0.57.0", releaseURL: nil, downloadURL: URL(string: dmg))))
+    }
+
+    func testNoticeWithoutAnyUsableLinkIsSomeNil() {
+        let parsed = UpdateCheck.parse(answer(release: "http://github.com/o/r", download: "https://evil.example/a.dmg"))
+        XCTAssertEqual(parsed, .some(nil))
+    }
+
+    // MARK: poll results
+
+    private let notice = UpdateNotice(version: "0.57.0", releaseURL: URL(string: "https://github.com/o/r"), downloadURL: nil)
+
+    func testFailedPollKeepsTheNotice() {
+        XCTAssertEqual(UpdateCheck.next(current: notice, answer: nil), notice)
+        XCTAssertNil(UpdateCheck.next(current: nil, answer: nil))
+    }
+
+    func testNoUpdateClearsTheNotice() {
+        XCTAssertNil(UpdateCheck.next(current: notice, answer: .some(nil)))
+    }
+
+    func testNewAnswerReplacesTheNotice() {
+        let newer = UpdateNotice(version: "0.58.0", releaseURL: notice.releaseURL, downloadURL: nil)
+        XCTAssertEqual(UpdateCheck.next(current: notice, answer: .some(newer)), newer)
+    }
+
+    // MARK: notification
+
+    func testOneNotificationPerVersion() {
+        XCTAssertTrue(UpdateCheck.shouldNotify(notice, lastNotified: nil))
+        XCTAssertTrue(UpdateCheck.shouldNotify(notice, lastNotified: "0.56.0"))
+        XCTAssertFalse(UpdateCheck.shouldNotify(notice, lastNotified: "0.57.0"))
+        XCTAssertFalse(UpdateCheck.shouldNotify(nil, lastNotified: nil))
     }
 }

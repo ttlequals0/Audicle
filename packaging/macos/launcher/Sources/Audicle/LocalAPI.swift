@@ -1,7 +1,7 @@
 import Foundation
 
 // Calls the local server's admin API with the session the app window already has.
-// Audicle has no launcher-only endpoints; without a session (or while signed out) every call answers nil.
+// Without a session (or while signed out) every call answers nil, except getAsLauncher, which uses the launcher secret.
 @MainActor
 final class LocalAPI {
     let endpoints: () -> Endpoints
@@ -30,6 +30,22 @@ final class LocalAPI {
         request.cachePolicy = .reloadIgnoringLocalCacheData
         request.httpShouldHandleCookies = false
         if let cookie = await cookieHeader(), isServing() { request.setValue(cookie, forHTTPHeaderField: "Cookie") }
+        return await send(request)
+    }
+
+    // For launcher-only routes: the secret header and no session cookie.
+    func getAsLauncher(_ path: String, secret: String, timeout: TimeInterval = 5) async -> Response? {
+        guard isServing(), !secret.isEmpty, let url = URL(string: endpoints().apiBase + path) else { return nil }
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.timeoutInterval = timeout
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        request.httpShouldHandleCookies = false
+        request.setValue(secret, forHTTPHeaderField: FirstRunBridge.secretHeader)
+        return await send(request)
+    }
+
+    private func send(_ request: URLRequest) async -> Response? {
         guard let (data, response) = try? await URLSession.shared.data(for: request),
               let http = response as? HTTPURLResponse else { return nil }
         return Response(

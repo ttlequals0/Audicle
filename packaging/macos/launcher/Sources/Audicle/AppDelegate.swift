@@ -25,7 +25,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let pairingWindow = PairingWindowController()
     private lazy var addressWatcher = AddressWatcher(settings: settings)
     private lazy var activity = ActivityMonitor(api: api, settings: settings)
-    private lazy var updates = UpdateMonitor(settings: settings)
+    private lazy var updates = UpdateMonitor(
+        settings: settings, api: api, secret: { [unowned self] in self.server.secrets.launcher })
     private var statusItem: NSStatusItem?
     private var phoneItems: [NSMenuItem] = []
     private let statusLine = NSMenuItem(title: "Starting", action: nil, keyEquivalent: "")
@@ -140,9 +141,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func wireCallbacks() {
         server.onStateChange = { [weak self] in self?.refreshStatus() }
-        server.onGateClosed = { [weak self] in self?.mainWindow.dropCredentials() }
+        server.onGateClosed = { [weak self] in
+            self?.mainWindow.dropCredentials()
+            self?.updates.serverRunning = self?.isServing ?? false
+        }
         server.onReady = { [weak self] in self?.serverBecameReady() }
-        server.onGateOpened = { [weak self] in self?.reloadIfLoaded() }
+        server.onGateOpened = { [weak self] in
+            self?.reloadIfLoaded()
+            self?.updates.serverRunning = self?.isServing ?? false
+        }
         server.onPortBusy = { [weak self] port in self?.showPortBusy(port) }
         server.onGaveUp = { [weak self] message in self?.showServerFailure(message) }
         activity.onChange = { [weak self] in self?.refreshStatus() }
@@ -314,6 +321,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func refreshStatus() {
         activity.serverRunning = server.state == .running
+        updates.serverRunning = isServing
         for item in updateItems {
             item.isHidden = updates.notice == nil
             if let update = updates.notice { item.title = "Update available: \(update.version)" }
