@@ -48,7 +48,7 @@ CACHE_KEY = "update_check_cache"
 
 _fetch_lock = threading.Lock()
 _memo: tuple[str, float, dict[str, Any]] | None = None
-_skip_logged = False
+_skips_logged: set[str] = set()
 
 
 def parse_version(text: object) -> tuple[int, int, int] | None:
@@ -325,11 +325,10 @@ def _parse_iso(text: str | None) -> datetime | None:
 
 
 def _log_skip(reason: str) -> None:
-    """Log a skipped tick once per process, not on every retry pass."""
+    """Log each skip reason once per process, not on every retry pass."""
 
-    global _skip_logged
-    if not _skip_logged:
-        _skip_logged = True
+    if reason not in _skips_logged:
+        _skips_logged.add(reason)
         logger.info("Update check skipped", extra={"event": "update_check_skipped", "reason": reason})
 
 
