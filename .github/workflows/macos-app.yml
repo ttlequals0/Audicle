@@ -71,10 +71,14 @@ jobs:
                 | .tag_name')
             if [[ "$CANDIDATE" =~ $SHAPE ]]; then
               # A release from before the Mac app existed has no packaging scripts to build.
-              if gh api "repos/$GITHUB_REPOSITORY/contents/packaging/macos/build_app.sh?ref=$CANDIDATE" > /dev/null 2>&1; then
+              # Only a confirmed 404 means no packaging; a rate limit, 5xx, or network error fails the run so a later one retries.
+              if LOOKUP_ERR=$(gh api "repos/$GITHUB_REPOSITORY/contents/packaging/macos/build_app.sh?ref=$CANDIDATE" 2>&1 > /dev/null); then
                 TAG="$CANDIDATE"
+              elif [[ "$LOOKUP_ERR" == *"HTTP 404"* ]]; then
+                echo "Skipping $CANDIDATE: the tag has no Mac packaging (packaging/macos/build_app.sh returned HTTP 404)"
               else
-                echo "Skipping $CANDIDATE: no packaging/macos/build_app.sh at that tag, or the lookup failed" >&2
+                echo "Could not check $CANDIDATE for Mac packaging; failing so a later run retries: $LOOKUP_ERR" >&2
+                exit 1
               fi
             fi
           fi
