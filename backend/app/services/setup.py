@@ -46,17 +46,21 @@ def is_complete(conn: sqlite3.Connection, password_set: bool | None = None) -> b
     return password_set and not settings_store.get(conn, settings_store.SETUP_STARTED_KEY)
 
 
+def _feed_touched(settings: Settings) -> bool:
+    """Changed from the packaged title, or an author saved: the operator touched the feed."""
+
+    packaged_title = Settings.model_fields["FEED_TITLE"].default
+    return settings.FEED_TITLE.strip() != packaged_title or bool(settings.FEED_AUTHOR.strip())
+
+
 def steps(conn: sqlite3.Connection, settings: Settings, password_set: bool) -> dict[str, bool]:
     """Each flag from live state; ``settings`` is the runtime-overlaid view."""
 
-    packaged_title = Settings.model_fields["FEED_TITLE"].default
     return {
         "password": password_set,
         "ai_provider": llm.is_configured(settings),
-        # Stricter than voices.is_ready: a local clip also needs a name.
-        "voice": settings.TTS_BACKEND == "openai-api" or voices.has_named_slot(conn),
-        # Changed from the packaged title, or an author saved: the operator touched the feed.
-        "feed": settings.FEED_TITLE.strip() != packaged_title or bool(settings.FEED_AUTHOR.strip()),
+        "voice": voices.setup_step_done(conn, settings),
+        "feed": _feed_touched(settings),
         "feed_access": settings_store.get(conn, FEED_ACCESS_KEY) in FEED_ACCESS_CHOICES,
     }
 
@@ -69,6 +73,5 @@ def needs_setup(conn: sqlite3.Connection, settings: Settings, password_set: bool
 
     if complete or password_set:
         return False
-    done = steps(conn, settings, password_set)
     # Any clip counts as touched, named or not, so an existing open install is not sent to setup.
-    return not (done["ai_provider"] or voices.is_ready(settings) or done["feed"])
+    return not (llm.is_configured(settings) or voices.job_ready(settings) or _feed_touched(settings))
