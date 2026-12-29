@@ -27,7 +27,7 @@ RULES = (
     (("openapi.yaml", "docker-compose*", ".trivyignore*", ".env.example"), {"backend"}),
     (("packaging/*", "ios-shortcut/*"), {"lint"}),
     (("packaging/macos/server.env",), {"backend"}),
-    (("docs/*", "*.md", "LICENSE*", "*.png"), set()),
+    (("docs/*", "*.md", "LICENSE*"), set()),
 )
 
 ARM64_IMAGES = (

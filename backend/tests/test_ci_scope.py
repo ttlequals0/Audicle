@@ -47,7 +47,8 @@ ALL = set(ci_scope.FLAGS)
         ("docs/installation.md", set()),
         ("README.md", set()),
         ("LICENSE", set()),
-        ("screenshot.png", set()),
+        ("docs/screenshots/x.png", set()),
+        ("redo-menu.png", ALL),
     ],
 )
 def test_flags_for(path, flags):

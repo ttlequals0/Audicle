@@ -37,7 +37,9 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
         run: |
+          # HEAD^1 is the base only when HEAD is the PR merge commit.
           if [ "$EVENT_NAME" = "pull_request" ] \
+            && git rev-parse -q --verify HEAD^2 > /dev/null \
             && git diff --no-renames --name-only -z HEAD^1 HEAD > changed.txt; then
             echo "Changed files:"
             tr '\0' '\n' < changed.txt
