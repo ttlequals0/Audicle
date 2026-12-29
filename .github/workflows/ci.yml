@@ -12,13 +12,49 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 # One source for the toolchain pins; the Dockerfiles carry the same values.
 env:
   UV_VERSION: "0.14.0"
   PYTHON_VERSION: "3.14"
 
 jobs:
+  # A push to main runs everything; a PR runs only the jobs for the areas it changed.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      scope: ${{ steps.scope.outputs.scope }}
+      arm64_matrix: ${{ steps.scope.outputs.arm64_matrix }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - id: scope
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          # HEAD^1 is the base only when HEAD is the PR merge commit.
+          if [ "$EVENT_NAME" = "pull_request" ] \
+            && git rev-parse -q --verify HEAD^2 > /dev/null \
+            && git diff --no-renames --name-only -z HEAD^1 HEAD > changed.txt; then
+            echo "Changed files:"
+            tr '\0' '\n' < changed.txt
+            python3 scripts/ci_scope.py < changed.txt > scope.txt
+          else
+            echo "No PR diff available, running everything"
+            python3 scripts/ci_scope.py < /dev/null > scope.txt
+          fi
+          echo "Scope:"
+          cat scope.txt
+          cat scope.txt >> "$GITHUB_OUTPUT"
+
   lint:
+    needs: changes
+    if: fromJSON(needs.changes.outputs.scope).lint
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -29,6 +65,8 @@ jobs:
       - run: uv run --locked ruff check
 
   test-backend:
+    needs: changes
+    if: fromJSON(needs.changes.outputs.scope).backend
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -42,6 +80,8 @@ jobs:
       - run: uv run --locked pytest
 
   test-render:
+    needs: changes
+    if: fromJSON(needs.changes.outputs.scope).render
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -53,6 +93,8 @@ jobs:
         working-directory: render
 
   test-tts-wrapper:
+    needs: changes
+    if: fromJSON(needs.changes.outputs.scope).tts
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -68,6 +110,8 @@ jobs:
         working-directory: tts-wrapper
 
   test-frontend:
+    needs: changes
+    if: fromJSON(needs.changes.outputs.scope).frontend
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -84,6 +128,8 @@ jobs:
       - run: npm run build
 
   docker-build:
+    needs: changes
+    if: fromJSON(needs.changes.outputs.scope).app_image
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -97,6 +143,8 @@ jobs:
           cache-to: type=gha,mode=max
 
   docker-build-render-egress:
+    needs: changes
+    if: fromJSON(needs.changes.outputs.scope).render
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -112,27 +160,14 @@ jobs:
   # Native arm64 build of every non-GPU image under QEMU. push: false, so this
   # only proves the images build for linux/arm64 (Apple Silicon, ARM servers).
   docker-build-arm64:
+    needs: changes
+    if: needs.changes.outputs.arm64_matrix != '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: app
-            context: .
-            file: Dockerfile
-          - name: render
-            context: render
-            file: render/Dockerfile
-          - name: tts-cpu
-            context: tts-wrapper
-            file: tts-wrapper/Dockerfile.cpu
-            # Only the wrapper reads WRAPPER_VERSION; passing it to the others
-            # would just log an unused-build-arg warning.
-            wrapper_version: true
-          - name: render-egress
-            context: render/egress-proxy
-            file: render/egress-proxy/Dockerfile
+        include: ${{ fromJSON(needs.changes.outputs.arm64_matrix) }}
     steps:
       - uses: actions/checkout@v4
       - id: version
@@ -149,6 +184,8 @@ jobs:
           # Authenticates the render image's browser fetch; ignored by the other images.
           secrets: |
             github_token=${{ github.token }}
+          # Only the wrapper reads WRAPPER_VERSION; passing it to the others
+          # would just log an unused-build-arg warning.
           build-args: ${{ matrix.wrapper_version && format('WRAPPER_VERSION={0}', steps.version.outputs.value) || '' }}
           tags: audicle-${{ matrix.name }}-arm64-ci
           push: false
@@ -158,9 +195,31 @@ jobs:
   # Runs the renderer behind the egress proxy, so a container that exits on start
   # (0.58.1: tinyproxy could not reopen /dev/stderr) fails CI, not the deploy.
   render-egress-integration:
+    needs: changes
+    if: fromJSON(needs.changes.outputs.scope).render
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - run: sh render/tests/egress_integration.sh
         env:
           GITHUB_TOKEN: ${{ github.token }}
+
+  ci-gate:
+    name: CI gate
+    if: always()
+    needs:
+      - changes
+      - lint
+      - test-backend
+      - test-render
+      - test-tts-wrapper
+      - test-frontend
+      - docker-build
+      - docker-build-render-egress
+      - docker-build-arm64
+      - render-egress-integration
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1

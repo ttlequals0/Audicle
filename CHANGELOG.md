@@ -6,6 +6,10 @@ work lives under `[Unreleased]`.
 
 ## [Unreleased]
 
+### Changed
+
+- CI runs only the jobs for the areas that a pull request changes. `scripts/ci_scope.py` maps the changed files to jobs, so a docs-only pull request skips every test and build job. A push to main still runs every job. A new `CI gate` job fails if any job failed or was canceled.
+
 ## [1.0.0] - 2026-12-28
 
 ### Added
