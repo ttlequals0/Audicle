@@ -1256,185 +1256,62 @@ image could not start.
 
 ### Fixed
 
-- "AI" was narrated as "eye", losing its first letter. The respelling was
-  "A eye", which puts a bare capital A in front of a vowel-initial word, and
-  that is exactly where English reduces the article "a" to a schwa. Chatterbox
-  took the article reading and swallowed the letter. Both affected entries,
-  "AI" and "OpenAI", are now hyphenated ("A-eye", "open A-eye") so the A is
-  part of a single token and no article reading is available. Normalization
-  itself was never at fault: it converted 27 of 27 instances in the episode
-  that surfaced this.
-- "LLM" was narrated as "LM". No pronunciation rule for it exists, by design:
-  letter-spelled acronyms were removed in 0.36.0 because Chatterbox says
-  common ones natively. The LLM pronunciation pass was inventing "L L M"
-  anyway, against its own instruction to change only terms in the reference,
-  and the doubled letter then collapsed. The prompt now forbids letter-spacing
-  any acronym that has no reference entry, which covers every acronym rather
-  than just this one.
+- "AI" was narrated as "eye", losing its first letter. The respelling was "A eye", which puts a bare capital A in front of a vowel-initial word, and that is where English reduces the article "a" to a schwa. Chatterbox took the article reading and swallowed the letter. Both affected entries, "AI" and "OpenAI", are now hyphenated ("A-eye", "open A-eye") so the A is part of a single token and no article reading is available. Normalization was not the cause: it converted 27 of 27 instances in the episode that surfaced this.
+- "LLM" was narrated as "LM". No pronunciation rule for it exists, by design: letter-spelled acronyms were removed in 0.36.0 because Chatterbox pronounces common ones natively. The LLM pronunciation pass invented "L L M" anyway, against its own instruction to change only terms in the reference, and the doubled letter then collapsed. The prompt now forbids letter-spacing any acronym that has no reference entry, which covers every acronym rather than just this one.
 
 ### Added
 
-- `GET`/`PUT`/`DELETE /api/v1/prompt` accept `?kind=` (`cleanup`, `summary`,
-  `pronunciation`). The route previously hardcoded `cleanup`, so the summary
-  and pronunciation prompts could be edited in code but not by an operator,
-  even though both have had storage keys and packaged defaults all along. The
-  parameter defaults to `cleanup`, so existing callers are unchanged.
+- `GET`/`PUT`/`DELETE /api/v1/prompt` accept `?kind=` (`cleanup`, `summary`, `pronunciation`). Previously, the route hardcoded `cleanup`, so an operator could edit the summary and pronunciation prompts only in code, even though both have storage keys and packaged defaults. The parameter defaults to `cleanup`, so existing callers are unchanged.
 
 ## [0.50.0] - 2026-07-29
 
 ### Changed
 
-- Each Chatterbox generation is now budgeted at the quality gate's own
-  overlong bound instead of the library's fixed 1000-token (40 s) limit. The
-  gate rejects any take longer than (words / 2.7 + 1.0) x 2.0 seconds, so
-  audio past that bound could never ship; a generation that missed its stop
-  token still burned the full 40 s on the GPU producing it, up to three
-  times per failing chunk. The wrapper now passes a per-piece max_gen_len
-  derived from the piece's word count (clamped between 5 s and the model
-  cap), cutting each doomed generation roughly in half on typical pieces.
-  Takes the cap cuts short were already being rejected and regenerated; the
-  ASR check catches the missing tail the same way it catches the overlong
-  take today. A `tts_gen_cap_hit` log fires whenever a generation reaches
-  its budget, so the savings are measurable in Loki. If a future chatterbox
-  release changes the internal inference entry point, the wrapper logs
-  `tts_gen_cap_unavailable` and runs uncapped rather than failing to load.
+- Each Chatterbox generation is now budgeted at the quality gate's overlong bound instead of the library's fixed 1000-token (40 s) limit. The gate rejects any take longer than (words / 2.7 + 1.0) x 2.0 seconds, so audio past that bound could never ship. A generation that missed its stop token still used the full 40 s on the GPU, up to three times per failing chunk. The wrapper now passes a per-piece max_gen_len derived from the piece's word count (clamped between 5 s and the model cap), which cuts each doomed generation roughly in half on typical pieces. Takes that the cap truncates were already rejected and regenerated; the ASR check catches the missing tail the same way it catches the overlong take. A `tts_gen_cap_hit` log fires whenever a generation reaches its budget, so the savings are measurable in Loki. If a future Chatterbox release changes the internal inference entry point, the wrapper logs `tts_gen_cap_unavailable` and runs uncapped rather than failing to load.
 
 ## [0.49.2] - 2026-07-29
 
 ### Fixed
 
-- The wrapper now also compresses silence *inside* each generated piece, not
-  only at its edges. The 0.49.1 measurement run showed edge trimming alone
-  was not enough: flagged takes still carried 50-94% silent frames and up to
-  5x expected duration, because a degraded generation strews multi-second
-  pauses through the speech rather than only after it. Runs longer than 1 s
-  are cut to 500 ms, half kept at each end, matching the values the backend
-  already applied to published audio after the quality gate. Nothing audible
-  changes; the gate and the ASR check now judge the same audio listeners get.
+- The wrapper now also compresses silence *inside* each generated piece, not only at its edges. Edge trimming alone was not enough: a degraded generation strews multi-second pauses through the speech rather than only after it, so flagged takes in the 0.49.1 measurement run still contained 50-94% silent frames and up to 5x expected duration. Runs longer than 1 s are truncated to 500 ms, with half retained at each end, matching the values that the backend already applies to published audio after the quality gate. Nothing audible changes; the gate and the ASR check now judge the same audio that listeners receive.
 
 ## [0.49.1] - 2026-07-29
 
 ### Fixed
 
-- Chatterbox generations no longer carry dead air into the pipeline. The
-  model's stop token is sampled, not enforced, and its Turbo inference has a
-  hard 1000-token cap, which at 25 tokens/s is 40 s of audio per generated
-  piece. When the stop token fails to fire after the text completes, the
-  model pads to that cap with silence. On the episode that surfaced this,
-  28.8% of all produced audio (1982 s of 6876 s) was silence: 53 of 187
-  chunks carried over 20 s each, and the worst generations ran to the 40 s
-  cap. The failure is stochastic per generation; the same document processed
-  twice 13 minutes apart trimmed 4% one run and 21% the next, and recent
-  episodes ranged 0-48%.
-  The audio stage already trimmed this silence before publishing, but the
-  quality gate and whisper verification run on the raw chunk WAV, so dead
-  air inflated duration ratios, silent fractions, and fed multi-second
-  silence windows to faster-whisper, which is a known hallucination
-  trigger. Healthy chunks entered the regeneration loop (56% of chunks on
-  that episode) and each false regeneration burned a full GPU generation.
-  Pieces that ended mid-clause, which happens when a sentence is longer
-  than CHATTERBOX_MAX_CHARS and gets cut, failed to stop far more often:
-  median 22.5 s of dead air against 2.2 s for uncut chunks.
-  The wrapper now trims leading and trailing silence from each piece right
-  after inference, before pieces are joined, so the chunk WAV every
-  downstream consumer sees carries speech. An all-silent generation keeps a
-  250 ms remnant instead of the full run, so the ASR check still flags the
-  dropped text and regenerates it. The trim threshold matches the audio
-  stage's, with a 50 ms buffer so consonant tails survive next to the
-  0.12 s join gap.
+- Chatterbox generations no longer include dead air in the pipeline. The model's stop token is sampled, not enforced, and its Turbo inference has a hard 1000-token cap, which at 25 tokens/s is 40 s of audio per generated piece. When the stop token fails to fire after the text completes, the model pads to that cap with silence. In the episode that surfaced this, 28.8% of all produced audio (1982 s of 6876 s) was silence: 53 of 187 chunks held over 20 s of silence each, and the worst generations ran to the 40 s cap. The failure is stochastic per generation. The same document processed twice 13 minutes apart trimmed 4% in one run and 21% in the next, and recent episodes ranged 0-48%.
+  The audio stage already trimmed this silence before publishing, but the quality gate and whisper verification run on the raw chunk WAV. Dead air therefore inflated duration ratios and silent fractions, and it fed multi-second silence windows to faster-whisper, which is a known hallucination trigger. Healthy chunks entered the regeneration loop (56% of chunks in that episode), and each false regeneration used a full GPU generation. Pieces that ended mid-clause failed to stop far more often: median 22.5 s of dead air against 2.2 s for uncut chunks. A piece ends mid-clause when a sentence is longer than CHATTERBOX_MAX_CHARS and is truncated.
+  The wrapper now trims leading and trailing silence from each piece right after inference, before pieces are joined, so the chunk WAV that every downstream consumer receives contains speech. An all-silent generation retains a 250 ms remnant instead of the full run, so the ASR check still flags the dropped text and regenerates it. The trim threshold matches the audio stage's, with a 50 ms buffer so consonant tails survive next to the 0.12 s join gap.
 
 ## [0.49.0] - 2026-07-28
 
 ### Fixed
 
-- A job is no longer killed for taking a long time, only for stopping. The
-  per-job timeout was a wall-clock budget of
-  `max(JOB_TIMEOUT_SECONDS, chunks x JOB_TIMEOUT_PER_CHUNK_SECONDS)`, which
-  killed healthy work: a 195-chunk article died at chunk 152 after
-  progressing steadily the whole run, at 30.1 s per chunk against the 25.6 s
-  left once the earlier stages took 852 s out of the same pot. Raising the
-  budget only moves the number the next long article trips over. The job now
-  runs under a watchdog: every stage change and every finished chunk resets
-  a `JOB_STALL_SECONDS` window, and only silence for that long ends the job.
-  An absolute ceiling of `max(JOB_TIMEOUT_SECONDS, chunks x per-chunk) x
-  JOB_TIMEOUT_CEILING_MULTIPLIER` remains, so a job that inches forward
-  forever still cannot hold the single worker. The failure message says which
-  of the two fired.
-- A regenerated chunk now differs from the take that failed by more than its
-  seed. The quality loop re-rolled only the seed, leaving every retry in the
-  same failure basin: on the episode that prompted this, three
-  identical-parameter attempts took 43 bad chunks down to only 24, and 37 of
-  56 failing chunks never recovered at all. Each retry now also shortens the
-  text fed to one inference call, which is what triggers Chatterbox's
-  repetition loops, and raises the repetition penalty. The escalated values
-  are clamped into the wrapper's request bounds so no operator setting can
-  turn a degraded chunk into a failed job, and both are logged on every regen
-  so the curve can be tuned against real recoveries.
-- A voice audition started from the UI can no longer narrate part of a
-  running episode in the wrong voice. The backend re-asserted the job's slot
-  before each chunk, but selection and generation were two separate HTTP
-  calls and an audition could land between them. `/generate` now carries the
-  slot, and the wrapper switches voices inside the same GPU lock that guards
-  inference, closing the window. This also drops one HTTP round-trip per
-  chunk. Observed in production at 01:44Z on 2026-07-29, when the wrapper
-  re-encoded slot 1 and then slot 4 twenty seconds later, mid-episode.
-  Deploy note: the app and wrapper images must ship together for this
-  release. `/generate` rejects unknown fields, so a 0.49.0 app talking to a
-  pre-0.49.0 wrapper gets a 422 on every chunk. The stack already pins the
-  same `BUILD_VERSION` for both, so a normal redeploy is safe.
+- A job is no longer killed for taking a long time, only for stopping. The per-job timeout was a wall-clock budget of `max(JOB_TIMEOUT_SECONDS, chunks x JOB_TIMEOUT_PER_CHUNK_SECONDS)`, which killed healthy work. A 195-chunk article died at chunk 152 after progressing steadily the whole run. It ran at 30.1 s per chunk against the 25.6 s left once the earlier stages took 852 s out of the same budget. Raising the budget only moves the number that the next long article trips over. The job now runs under a watchdog: every stage change and every finished chunk resets a `JOB_STALL_SECONDS` window, and only silence for that long ends the job. An absolute ceiling of `max(JOB_TIMEOUT_SECONDS, chunks x per-chunk) x JOB_TIMEOUT_CEILING_MULTIPLIER` remains, so a job that inches forward forever still cannot hold the single worker. The failure message states which of the two fired.
+- A regenerated chunk now differs from the failed take by more than its seed. The quality loop re-rolled only the seed, which left every retry in the same failure basin: in the episode that prompted this, three identical-parameter attempts took 43 bad chunks down to only 24, and 37 of 56 failing chunks never recovered at all. Each retry now also shortens the text fed to one inference call, which is what triggers Chatterbox's repetition loops, and raises the repetition penalty. The escalated values are clamped into the wrapper's request bounds so that no operator setting can turn a degraded chunk into a failed job, and both are logged on every regeneration so the curve can be tuned against real recoveries.
+- A voice audition started from the UI can no longer narrate part of a running episode in the wrong voice. The backend re-asserted the job's slot before each chunk, but selection and generation were two separate HTTP calls, and an audition could fall between them. `/generate` now includes the slot, and the wrapper switches voices inside the same GPU lock that guards inference, which closes the window. This also removes one HTTP round trip per chunk. In production at 01:44Z on 2026-07-29, the wrapper re-encoded slot 1 and then slot 4 twenty seconds later, mid-episode.
+  Deploy note: the app and wrapper images must ship together for this release. `/generate` rejects unknown fields, so a 0.49.0 app that communicates with a pre-0.49.0 wrapper receives a 422 on every chunk. The stack already pins the same `BUILD_VERSION` for both, so a normal redeploy is safe.
 
 ### Added
 
-- The narration text is written to `media/{episode_id}.narration.txt` when
-  the normalize stage finishes. `episodes.cleaned_text` is only stored at
-  finalize, so a job that died in TTS, the longest and most failure-prone
-  stage, left nothing behind to diagnose. The orphan sweep reclaims the file
-  once no episode points at it, so a failed job's copy lives about a day and
-  nothing accumulates. Writing it is best-effort: a full disk never fails an
-  otherwise good job.
-- Five settings, editable live in the Settings UI and through
-  `PUT /api/v1/settings`: `JOB_STALL_SECONDS` (default 1800),
-  `JOB_TIMEOUT_CEILING_MULTIPLIER` (3.0),
-  `AUDIO_ANALYSIS_REGEN_CHARS_FACTOR` (0.6),
-  `AUDIO_ANALYSIS_REGEN_MIN_CHARS` (150), and
-  `AUDIO_ANALYSIS_REGEN_PENALTY_STEP` (0.15). The stall default is sized
-  against the worst legitimate silence: one `/generate` can burn
-  `TTS_RETRY_COUNT x TTS_HTTP_TIMEOUT_SECONDS` = 840 s against a hung
-  wrapper.
+- The narration text is written to `media/{episode_id}.narration.txt` when the normalize stage finishes. `episodes.cleaned_text` is stored only at finalize, so a job that died in TTS, the longest and most failure-prone stage, left nothing behind to diagnose. The orphan sweep reclaims the file once no episode points to it, so a failed job's copy lives about a day and nothing accumulates. Writing it is best-effort: a full disk never fails an otherwise good job.
+- Five settings are editable live in the Settings UI and through `PUT /api/v1/settings`: `JOB_STALL_SECONDS` (default 1800), `JOB_TIMEOUT_CEILING_MULTIPLIER` (3.0), `AUDIO_ANALYSIS_REGEN_CHARS_FACTOR` (0.6), `AUDIO_ANALYSIS_REGEN_MIN_CHARS` (150), and `AUDIO_ANALYSIS_REGEN_PENALTY_STEP` (0.15). The stall default is sized against the worst legitimate silence: one `/generate` can use `TTS_RETRY_COUNT x TTS_HTTP_TIMEOUT_SECONDS` = 840 s against a hung wrapper.
 
 ### Changed
 
-- `JOB_TIMEOUT_SECONDS` and `JOB_TIMEOUT_PER_CHUNK_SECONDS` keep their names
-  and defaults but now size the ceiling rather than the kill deadline.
-  Operators who raised them to work around the old behaviour can leave them
-  raised; the watchdog makes them matter much less.
-- The `pipeline_timeout` log event carries a `kill_reason` of `stall` or
-  `ceiling`, and `job_timeout_rescaled` is replaced by `job_watchdog_armed`.
+- `JOB_TIMEOUT_SECONDS` and `JOB_TIMEOUT_PER_CHUNK_SECONDS` retain their names and defaults but now size the ceiling rather than the kill deadline. Operators who raised them to work around the old behavior can leave them raised; the watchdog makes them matter much less.
+- The `pipeline_timeout` log event includes a `kill_reason` of `stall` or `ceiling`, and `job_timeout_rescaled` is replaced by `job_watchdog_armed`.
 
 ## [0.48.4] - 2026-07-25
 
 ### Fixed
 
-- The README's CPU deployment steps told operators to pin
-  `ttlequals0/audicle-tts:<version>-cpu`. No such tag has been published
-  since 0.6.0, so anyone following that on a current version would find
-  nothing to pull. The steps now build the image from
-  `tts-wrapper/Dockerfile.cpu`, matching what tts-wrapper/README.md says.
+- The README's CPU deployment steps told operators to pin `ttlequals0/audicle-tts:<version>-cpu`. No such tag has been published since 0.6.0, so anyone following those steps on a current version would find nothing to pull. The steps now build the image from `tts-wrapper/Dockerfile.cpu`, matching what tts-wrapper/README.md states.
 
 ### Security
 
-- Bumped react-router-dom 6.30.4 to 7.18.1, clearing the open-redirect and
-  XSS advisories Dependabot flagged against the 6.x line. Dependabot's own
-  proposal (PR #105) targeted 7.0.0, which carries six high-severity
-  advisories of its own; 7.18.1 is the first release that clears them.
-  The frontend only uses BrowserRouter, Routes, Route, NavLink, Navigate,
-  and useNavigate, all unchanged in v7 declarative mode, so the upgrade
-  needed no code changes. Verified by building and driving the app: routes
-  render and client-side navigation works.
-- Accepted GHSA-qwww-vcr4-c8h2 (react-router RSC-mode CSRF bypass) in the
-  dependency-review allowlist. It has no fixed release yet, and the
-  vulnerable path is RSC/framework mode with server actions, which this
-  client-only SPA does not use.
+- Bumped react-router-dom 6.30.4 to 7.18.1, which clears the open-redirect and XSS advisories that Dependabot flagged against the 6.x line. Dependabot's proposal (PR #105) targeted 7.0.0, which has six high-severity advisories of its own; 7.18.1 is the first release that clears them. The frontend uses only BrowserRouter, Routes, Route, NavLink, Navigate, and useNavigate, all unchanged in v7 declarative mode, so the upgrade needed no code changes. Verified by building and driving the app: routes render and client-side navigation works.
+- Accepted GHSA-qwww-vcr4-c8h2 (react-router RSC-mode CSRF bypass) in the dependency-review allowlist. It has no fixed release yet, and the vulnerable path is RSC or framework mode with server actions, which this client-only SPA does not use.
 
 ## [0.48.3] - 2026-07-25
 
@@ -1446,11 +1323,8 @@ image could not start.
   and ImageFilter.RankFilter, plus several decompression-bomb check bypasses.
 - Bumped setuptools 81.0.0 to 83.0.0 in both locks (MANIFEST.in exclusion
   bypass via Unicode normalization, GHSA-h35f-9h28-mq5c).
-- Frontend: brace-expansion raised to 2.1.2 and 5.0.8 (exponential-time
-  expansion DoS, GHSA-3jxr-9vmj-r5cp) and postcss patched via npm audit fix.
-- Merged dependabot PRs #99 (torch 2.13.0 in the backend lock), #100
-  (astral-sh/uv 0.11.29 base image), and #101 (fast-uri 3.1.4, host
-  confusion advisories).
+- Frontend: raised brace-expansion to 2.1.2 and 5.0.8 (exponential-time expansion DoS, GHSA-3jxr-9vmj-r5cp) and patched postcss via npm audit fix.
+- Merged Dependabot PRs #99 (torch 2.13.0 in the backend lock), #100 (astral-sh/uv 0.11.29 base image), and #101 (fast-uri 3.1.4, host-confusion advisories).
 - The remaining tts-wrapper alerts (transformers, gradio, torch) are pinned
   by chatterbox-tts 0.1.7 and unreachable in the wrapper; they are dismissed
   on GitHub with the rationale recorded in tts-wrapper/pyproject.toml.
@@ -1463,90 +1337,37 @@ image could not start.
 
 ### Fixed
 
-- Settings on narrow screens truncated the selected LLM model name because
-  the select shared its row with the refresh and custom buttons and could
-  shrink below its content. The model row now uses the same wrap pattern as
-  the file's other field rows: the select keeps a 12rem minimum width and
-  the buttons wrap below it when the row is too narrow.
-- Pipeline and worker tests stub the wrapper's voice-select call. 0.48.2 put
-  voice selection under the shared retry policy (7 attempts, about 61s of
-  backoff), so tests that reached the TTS stage either failed their tight
-  timeouts or silently slept through the backoff. The shared tts/audio stub
-  helper now covers select_voice_with_retry, and _stub_full_chain delegates
-  to it instead of keeping a drifted copy of the same stubs.
+- Settings on narrow screens truncated the selected LLM model name because the select shared its row with the refresh and custom buttons and could shrink below its content. The model row now uses the same wrap pattern as the file's other field rows: the select retains a 12rem minimum width, and the buttons wrap below it when the row is too narrow.
+- Pipeline and worker tests stub the wrapper's voice-select call. Version 0.48.2 put voice selection under the shared retry policy (7 attempts, about 61 s of backoff), so tests that reached the TTS stage either failed their tight timeouts or silently slept through the backoff. The shared TTS and audio stub helper now covers select_voice_with_retry, and _stub_full_chain delegates to it instead of maintaining a drifted copy of the same stubs.
 
 ## [0.48.2] - 2026-07-16
 
 ### Fixed
 
-- A TTS wrapper crash mid-request (for example an OOM kill during a long
-  episode) failed the whole pipeline instead of retrying. The wrapper's
-  dropped connection surfaces as httpx.RemoteProtocolError, which subclasses
-  ProtocolError rather than NetworkError, so the client's transport-error
-  handling never classified it as a retryable TTSProviderError and the
-  tenacity retry loop never fired. All three wrapper calls (generate, reload,
-  select-voice) now classify RemoteProtocolError as retryable alongside
-  network errors.
-- The same classification gap existed in the LLM client, the Firecrawl
-  extraction call, the pinned reader fetch, and the reachability probes; all
-  now catch httpx.RemoteProtocolError too. Client-side transport errors
-  (UnsupportedProtocol from a malformed base URL, LocalProtocolError from
-  e.g. a newline in an API key) stay unclassified on purpose: permanent
-  misconfiguration should fail fast, not burn the retry budget as
-  "unreachable".
-- Voice selection now uses the same retry policy as chunk generation
-  (select_voice_with_retry). The pipeline treats voice-select failures as
-  best-effort (log and continue), so once generation could ride out a
-  wrapper restart, a restart during voice selection would have silently
-  rendered the episode in the wrapper's resting voice instead of the
-  chosen one.
-- TTS_RETRY_COUNT default raised from 3 to 7. Three attempts gave ~6s of
-  cumulative backoff, far short of the ~40s the wrapper needs to restart and
-  reload its models after a crash; seven gives ~90s, so a single wrapper
-  restart no longer fails the episode.
+- A TTS wrapper crash mid-request (for example, an OOM kill during a long episode) failed the whole pipeline instead of retrying. The wrapper's dropped connection surfaces as httpx.RemoteProtocolError, which subclasses ProtocolError rather than NetworkError. The client's transport-error handling therefore never classified it as a retryable TTSProviderError, and the tenacity retry loop never fired. All three wrapper calls (generate, reload, select-voice) now classify RemoteProtocolError as retryable alongside network errors.
+- The same classification gap existed in the LLM client, the Firecrawl extraction call, the pinned reader fetch, and the reachability probes; all now catch httpx.RemoteProtocolError as well. Client-side transport errors (UnsupportedProtocol from a malformed base URL, LocalProtocolError from, for example, a newline in an API key) remain unclassified on purpose: permanent misconfiguration should fail fast, not consume the retry budget as "unreachable".
+- Voice selection now uses the same retry policy as chunk generation (select_voice_with_retry). The pipeline treats voice-select failures as best-effort (log and continue), so once generation could survive a wrapper restart, a restart during voice selection would have silently rendered the episode in the wrapper's resting voice instead of the chosen voice.
+- TTS_RETRY_COUNT default raised from 3 to 7. Three attempts gave about 6 s of cumulative backoff, far short of the roughly 40 s that the wrapper requires to restart and reload its models after a crash. Seven attempts give about 90 s, so a single wrapper restart no longer fails the episode.
 
 ## [0.48.1] - 2026-07-13
 
 ### Added
 
-- Settings UI: new "Audio analysis" group exposing the AUDIO_ANALYSIS_*
-  runtime settings (enable, regen budget, and the signal-level detector
-  thresholds). These were already settable via PUT /api/v1/settings but had
-  no UI surface.
+- Settings UI: a new "Audio analysis" group exposes the AUDIO_ANALYSIS_* runtime settings (enable, regeneration budget, and the signal-level detector thresholds). These were already settable via PUT /api/v1/settings but had no UI surface.
 
 ## [0.48.0] - 2026-07-13
 
 ### Fixed
 
-- ASR verification now catches localized garbage audio. The check compared a
-  whole-chunk word-similarity ratio against WHISPER_DIVERGENCE_THRESHOLD, so a
-  10-25 second babble or dropout stretch inside a 100+ word chunk scored only
-  0.09-0.27 and passed (confirmed against a production episode where five
-  audibly mangled chunks all cleared the 0.35 threshold). A new
-  worst-divergent-run check flags any contiguous stretch of
-  WHISPER_MAX_DIVERGENT_RUN or more diverging words (default 8; runtime
-  tunable in Settings -> Verification, minimum 1). Accidental 1-2 word
-  matches inside a garbage stretch do not split the run; isolated single-word
-  mishears (whisper tripping over names or jargon on fine audio) do not chain
-  into one; matched words never count toward the run length.
-- Chunks shorter than WHISPER_VERIFY_MIN_WORDS were skipped by ASR
-  verification entirely; they are now transcribed too and regenerate on gross
-  mismatch (divergence above WHISPER_SHORT_CHUNK_DIVERGENCE, a new runtime
-  setting, default 0.8 so deterministic proper-noun mishears on tiny word
-  lists do not burn the regen budget). Note the semantics change if you
-  overlaid WHISPER_VERIFY_MIN_WORDS: below it, chunks previously skipped ASR
-  entirely; now they get the gross-mismatch check, and the run check applies
-  only at or above it. The gate also counts comparison words (spaced acronyms
-  collapse to one), not raw words.
+- ASR verification now catches localized garbage audio. The check compared a whole-chunk word-similarity ratio against WHISPER_DIVERGENCE_THRESHOLD, so a 10 to 25-second babble or dropout stretch inside a chunk of 100+ words scored only 0.09-0.27 and passed (in a production episode, five audibly mangled chunks all cleared the 0.35 threshold). A new worst-divergent-run check flags any contiguous stretch of WHISPER_MAX_DIVERGENT_RUN or more diverging words (default 8; tunable at runtime in Settings -> Verification, minimum 1). Accidental 1 to 2-word matches inside a garbage stretch do not split the run. Isolated single-word mishears (whisper stumbling on names or jargon in fine audio) do not chain into one. Matched words never count toward the run length.
+- Chunks shorter than WHISPER_VERIFY_MIN_WORDS were skipped by ASR verification entirely; they are now transcribed as well and regenerate on gross mismatch (divergence above WHISPER_SHORT_CHUNK_DIVERGENCE, a new runtime setting, default 0.8, which keeps deterministic proper-noun mishears on tiny word lists from consuming the regeneration budget). The semantics change for operators who overrode WHISPER_VERIFY_MIN_WORDS: below it, chunks previously skipped ASR entirely; now they receive the gross-mismatch check, and the run check applies only at or above it. The gate also counts comparison words (spaced acronyms collapse to one), not raw words.
 - Spaced acronyms produced by TTS normalization ("F O R T R A N") no longer
   count as divergence against the ASR transcript ("FORTRAN"): runs of 3+
   single-letter words are joined before comparison.
 
 ### Added
 
-- WARNING log (event=asr_transcript_missing) when ASR verification is enabled
-  but the wrapper returns no transcript; previously this skipped the check
-  silently and was indistinguishable from a pass.
+- A WARNING log (event=asr_transcript_missing) now fires when ASR verification is enabled but the wrapper returns no transcript. Previously, this skipped the check silently and was indistinguishable from a pass.
 - chunk_quality_bad log events now include the divergent-run length (asr_run)
   alongside asr_divergence; passing ASR checks emit a DEBUG chunk_asr_ok event
   with both values.
@@ -1555,44 +1376,15 @@ image could not start.
 
 ### Changed
 
-- TTS wrapper GPU image rebased from the pytorch/pytorch CUDA base image
-  (Ubuntu 22.04) to python:3.11-slim with pip-installed torch 2.6.0. The
-  PyPI torch wheel bundles the full cu124 nvidia runtime (CUDA, cuDNN,
-  cuBLAS), so the CUDA base contributed only its ~180 unfixable OS CVEs.
-  Same Python, same torch, and the cu124 wheels' driver requirement (525+)
-  is unchanged. New in this image: an NVIDIA_REQUIRE_CUDA gate now refuses
-  container start on drivers older than CUDA 12, where the old image
-  surfaced a torch runtime error mid-job instead. Note: the gate applies
-  whenever the NVIDIA runtime processes the container (i.e. a GPU device
-  reservation is present), including TTS_DEVICE=cpu: on a pre-CUDA-12
-  driver, remove the GPU reservation or use the -cpu image. The GPU image
-  is also amd64-only by construction (arm64 pip torch has no CUDA) and now
-  fails fast on non-amd64 builds with a clear message.
-- CPU wrapper image (Dockerfile.cpu) now runs a full `apt-get upgrade`
-  during build instead of the previous single targeted gpgv upgrade,
-  matching the GPU image's patching policy.
-- App image ships a pinned, sha256-verified static ffmpeg 8.1 (BtbN build,
-  mirrored to this repo's releases) instead of apt ffmpeg, removing the
-  mesa/GL/SDL/pango dependency tree that carried most of the image's CVE
-  findings. The static binary is amd64-only; the Dockerfile now fails fast
-  with a clear message on non-amd64 builds (build with
-  --platform linux/amd64).
-- All three images are rebuilt and pushed this release; the render image
-  in particular had been retagged since 0.43.x, leaving its base-image
-  security patches stale.
+- The TTS wrapper GPU image is rebased from the pytorch/pytorch CUDA base image (Ubuntu 22.04) to python:3.11-slim with pip-installed torch 2.6.0. The PyPI torch wheel bundles the full cu124 nvidia runtime (CUDA, cuDNN, cuBLAS), so the CUDA base contributed only its ~180 unfixable OS CVEs. The Python version and the torch version are the same, and the cu124 wheels' driver requirement (525+) is unchanged. New in this image: an NVIDIA_REQUIRE_CUDA gate now rejects container start on drivers older than CUDA 12, where the old image surfaced a torch runtime error mid-job instead. The gate applies whenever the NVIDIA runtime processes the container (that is, a GPU device reservation is present), including TTS_DEVICE=cpu. On a pre-CUDA-12 driver, remove the GPU reservation or use the -cpu image. The GPU image is also amd64-only by construction (arm64 pip torch has no CUDA) and now fails fast on non-amd64 builds with a clear message.
+- The CPU wrapper image (Dockerfile.cpu) now runs a full `apt-get upgrade` during build instead of the previous single targeted gpgv upgrade, matching the GPU image's patching policy.
+- The app image includes a pinned, sha256-verified static ffmpeg 8.1 (BtbN build, mirrored to this repo's releases) instead of apt ffmpeg. This removes the mesa/GL/SDL/pango dependency tree that contained most of the image's CVE findings. The static binary is amd64-only; the Dockerfile now fails fast with a clear message on non-amd64 builds (build with --platform linux/amd64).
+- All three images are rebuilt and pushed in this release. The render image in particular had been retagged since 0.43.x, which left its base-image security patches outdated.
 
 ### Security
 
-- Added a commented .trivyignore baseline for the accepted residual CVEs
-  (48 entries). The bulk are Debian trixie OS packages with no fix released:
-  perl (2 CRITICAL), curl (10 HIGH), expat, glib (1 CRITICAL in the render
-  display stack), plus render's xvfb/mesa/libxfont/tiff/cups tree including
-  a will_not_fix mesa CRITICAL. The remaining six are the chatterbox-pinned
-  python packages documented in tts-wrapper/pyproject.toml (unreachable
-  code paths). Each entry names its revisit condition; the file header
-  documents that trivy ignore entries apply globally across all three image
-  scans, not per image.
-- soupsieve patched to >=2.8.4 in the wrapper (CVE-2026-49476/49477).
+- Added a commented .trivyignore baseline for the accepted residual CVEs (48 entries). Most are Debian trixie OS packages with no fix released: perl (2 CRITICAL), curl (10 HIGH), expat, glib (1 CRITICAL in the render display stack), plus render's xvfb/mesa/libxfont/tiff/cups tree including a will_not_fix mesa CRITICAL. The remaining six are the chatterbox-pinned Python packages documented in tts-wrapper/pyproject.toml (their code paths are unreachable). Each entry names its revisit condition; the file header states that trivy ignore entries apply globally across all three image scans, not per image.
+- Patched soupsieve to >=2.8.4 in the wrapper (CVE-2026-49476/49477).
 
 ## [0.46.0] - 2026-07-05
 
