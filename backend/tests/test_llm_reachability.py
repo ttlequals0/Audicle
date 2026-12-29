@@ -20,7 +20,7 @@ async def test_llm_openai_compatible_ok(env: Path, monkeypatch: pytest.MonkeyPat
 
     result = await reachability.check_llm(get_settings())
     assert result.ok is True
-    assert "200" in result.detail
+    assert result.detail == "reachable (HTTP 200)"
 
 
 async def test_llm_openai_compatible_reports_network_failure(
@@ -47,6 +47,17 @@ async def test_llm_openai_compatible_reports_server_disconnect(
     result = await reachability.check_llm(get_settings())
     assert result.ok is False
     assert "unreachable" in result.detail
+
+
+async def test_llm_openai_compatible_401_is_not_reachable_ok(
+    env: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    transport = httpx.MockTransport(lambda _r: httpx.Response(401, text="bad key"))
+    _patch_async_client(monkeypatch, transport)
+
+    result = await reachability.check_llm(get_settings())
+    assert result.ok is False
+    assert result.detail.startswith("HTTP 401")
 
 
 async def test_llm_openai_compatible_reports_5xx(

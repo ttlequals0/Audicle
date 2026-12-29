@@ -42,7 +42,7 @@ def dmg(version: str, **kw: Any) -> dict:
 @pytest.fixture(autouse=True)
 def _reset_state() -> None:
     update_check._memo = None
-    update_check._skip_logged = False
+    update_check._skips_logged.clear()
 
 
 @pytest.fixture
