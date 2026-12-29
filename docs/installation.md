@@ -42,6 +42,26 @@ You can install the web app on your phone from the browser's home screen menu.
 
 The RSS feed is served at a slug derived from the feed name, so `FEED_TITLE="Articles of Interest"` becomes `/rss/articles_of_interest.xml`. The Feed page shows the exact URL with a copy button. Renaming the feed changes the slug and mints new feed and episode GUIDs, so subscribers resubscribe to the new URL.
 
+## Updating the Mac app
+
+The Mac app learns of a release from its own local server, which reads GitHub's release list (cached for 6 hours) and runs a scheduled check once a day. The launcher asks only the local server for update information. A release is announced only when its DMG, named `Audicle-<version>-arm64.dmg`, is attached to it.
+
+An announced release appears in two places:
+
+- The banner in the app window reads "Audicle {version} is available (release notes)." It adds a Download update link and the line "Quit Audicle, then drag the new app into Applications."
+- The launcher adds an "Update available: {version}" item, with Download update and Release notes entries, to the Audicle menu and to the menu of the waveform icon in the menu bar. The first time a version is announced, the launcher posts a notification titled "Audicle {version} is available" with the text "Click to download the update." Clicking the notification opens the download.
+
+To update:
+
+1. Download the DMG via the Download update link in the banner, the Download update entry in either menu, or the release page.
+2. Choose Quit Audicle from the Audicle menu or from the menu of the waveform icon in the menu bar.
+3. Drag the new app into Applications and replace the old app.
+4. Open Audicle.
+
+Data is retained because it lives outside the app bundle, in `~/Library/Application Support/Audicle/data`.
+
+To turn the daily check off, open Settings, go to System status > Update settings, and switch off "Check for updates daily". The server then makes no scheduled request to GitHub, and the banner does not appear. The menu item and notification can still appear from the last cached release list, and Check for updates in the same panel fetches a new list on request.
+
 ## Services
 
 | Service | Image | What it does |
