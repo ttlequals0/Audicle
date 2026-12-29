@@ -1,7 +1,8 @@
 import { useState, useEffect, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { api, ApiError, readCsrf } from "../lib/api";
-import { SETUP_STATE_KEY, useVoiceSlots } from "../lib/setup";
+import { SETUP_STATE_KEY } from "../lib/setup";
+import { useVoiceSlots } from "../lib/voices";
 import StatusMessage from "./StatusMessage";
 
 const VOICE_ACCEPT = ".wav,.mp3,.m4a,.aac,.flac,.ogg,.oga,.opus,audio/*";

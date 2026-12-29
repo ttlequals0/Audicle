@@ -1,9 +1,9 @@
 import VoicesWidget from "../VoicesWidget";
-import { useSetupState, useVoiceStepStatus } from "../../lib/setup";
+import { useVoiceSlots } from "../../lib/voices";
 
-export default function VoiceStep() {
-  const setupQ = useSetupState();
-  const { needsName } = useVoiceStepStatus(!!setupQ.data?.steps.voice);
+export default function VoiceStep({ done }: { done: boolean }) {
+  const slots = useVoiceSlots().data ?? [];
+  const needsName = !done && slots.some((s) => s.filled);
   return (
     <div className="space-y-3">
       <VoicesWidget intro="Upload a short clip of the voice to clone into slot 1, and give it a name. Accepted formats: WAV, MP3, M4A, FLAC, or OGG. To hear a sample of the cloned voice, enter a sentence under Audition sample text and select Audition; this is optional. Skip this step if your speech backend needs no reference voice." />

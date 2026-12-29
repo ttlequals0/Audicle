@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import logging
 from pathlib import Path
 
@@ -11,7 +12,16 @@ from app.config import get_settings
 from app.core import database
 from app.culvert import control
 from app.main import create_app
-from app.services import auth, feeds, runtime_settings, secrets_crypto, setup, setup_token, voices
+from app.services import (
+    auth,
+    feeds,
+    runtime_settings,
+    secrets_crypto,
+    settings_store,
+    setup,
+    setup_token,
+    voices,
+)
 from fastapi.testclient import TestClient
 
 PW = "first-password"
@@ -165,12 +175,27 @@ def test_ai_provider_step_follows_saved_settings(open_env: Path) -> None:
         assert client.get(STATE).json()["steps"]["ai_provider"] is False
 
 
-def test_voice_step(open_env: Path, monkeypatch) -> None:
+@pytest.mark.parametrize(
+    ("label", "expected"),
+    [(None, False), ("   ", False), ("Narrator", True)],
+)
+def test_voice_step_needs_a_named_clip(open_env: Path, monkeypatch, label, expected) -> None:
     monkeypatch.setattr(voices, "filled_slots", lambda: [])
     with _client() as client:
         assert client.get(STATE).json()["steps"]["voice"] is False
         monkeypatch.setattr(voices, "filled_slots", lambda: [2])
-        assert client.get(STATE).json()["steps"]["voice"] is True
+        if label is not None:
+            with database.connection(open_env) as conn:
+                settings_store.set_(conn, "reference_slot_labels", json.dumps({"2": label}))
+        assert client.get(STATE).json()["steps"]["voice"] is expected
+
+
+def test_voice_step_ignores_a_label_on_an_empty_slot(open_env: Path, monkeypatch) -> None:
+    monkeypatch.setattr(voices, "filled_slots", lambda: [])
+    with database.connection(open_env) as conn:
+        voices.set_label(conn, 3, "Ghost")
+    with _client() as client:
+        assert client.get(STATE).json()["steps"]["voice"] is False
 
 
 def test_voice_step_is_true_for_the_remote_tts_backend(open_env: Path, monkeypatch) -> None:

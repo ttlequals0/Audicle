@@ -17,10 +17,8 @@ const fetchMock = vi.fn();
 
 beforeEach(() => {
   apiMock.mockImplementation((path: string) => {
-    if (path === "/api/v1/setup/state") return Promise.resolve({ steps: { voice: false } });
     if (path === "/api/v1/reference/slots")
       return Promise.resolve([{ slot: 1, filled: true, label: null, duration_secs: 4 }]);
-    if (path === "/api/v1/settings") return Promise.resolve({ values: {}, defaults: {}, allowlist: [], feed_url: "" });
     return Promise.resolve({});
   });
   fetchMock.mockResolvedValue({ ok: true, status: 200 });
@@ -28,7 +26,7 @@ beforeEach(() => {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
-      <VoiceStep />
+      <VoiceStep done={false} />
     </QueryClientProvider>
   );
 });

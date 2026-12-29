@@ -175,6 +175,17 @@ describe("Setup", () => {
     expect(screen.getByRole("button", { name: "Set password" })).toBeEnabled();
   });
 
+  it("shows no mismatch while only the confirm field is filled", async () => {
+    const user = userEvent.setup();
+    renderSetup();
+    const confirm = await screen.findByLabelText("Confirm password");
+    await user.type(confirm, "longpassword");
+    expect(screen.queryByText("Passwords do not match.")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Set password" })).toBeDisabled();
+    await user.type(screen.getByLabelText(/Password \(minimum/), "different1");
+    expect(screen.getByText("Passwords do not match.")).toBeInTheDocument();
+  });
+
   describe("voice step", () => {
     const voiceState = (voice: boolean) =>
       setState({ password_set: true, steps: { ...allUndone, password: true, ai_provider: true, voice } });
@@ -182,28 +193,23 @@ describe("Setup", () => {
     const hint = "Give the voice a name to continue.";
     const user = userEvent.setup();
 
-    it("reads Continue only once a filled slot has a name", async () => {
-      voiceState(true);
+    it("opens on the voice step after a reload with an unnamed clip, with the hint", async () => {
+      voiceState(false);
       slots = [slot(null)];
       renderSetup();
-      await user.click(await screen.findByRole("button", { name: /3\. Voice/ }));
+      expect(await screen.findByRole("heading", { name: "Voice" })).toBeInTheDocument();
       expect(await screen.findByText(hint)).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Do this later in Settings" })).toBeInTheDocument();
-      await act(() => lastClient.invalidateQueries({ queryKey: ["voice-slots"] }));
+    });
+
+    it("reads Continue once the server reports the voice done", async () => {
+      voiceState(true);
       slots = [slot("Narrator")];
-      await act(() => lastClient.invalidateQueries({ queryKey: ["voice-slots"] }));
+      renderSetup();
+      await user.click(await screen.findByRole("button", { name: /3\. Voice/ }));
       expect(await screen.findByRole("button", { name: "Continue" })).toBeInTheDocument();
       expect(screen.queryByText(hint)).not.toBeInTheDocument();
       expect(screen.getByRole("button", { name: /3\. Voice \(done\)/ })).toBeInTheDocument();
-    });
-
-    it("needs no name with a remote speech backend", async () => {
-      voiceState(true);
-      settingsBody = { values: { TTS_BACKEND: "openai-api" }, defaults: { TTS_BACKEND: "wrapper" }, allowlist: [], feed_url: "" };
-      renderSetup();
-      await user.click(await screen.findByRole("button", { name: /3\. Voice/ }));
-      expect(await screen.findByRole("button", { name: "Continue" })).toBeInTheDocument();
-      expect(screen.queryByText(hint)).not.toBeInTheDocument();
     });
 
     it("shows no hint and offers to skip while no clip is loaded", async () => {
@@ -213,11 +219,11 @@ describe("Setup", () => {
       expect(screen.queryByText(hint)).not.toBeInTheDocument();
     });
 
-    it("keeps a named clip not yet accepted by the server as undone", async () => {
-      voiceState(false);
-      slots = [slot("Narrator")];
+    it("does not fetch slots or settings on the password step", async () => {
       renderSetup();
-      expect(await screen.findByRole("button", { name: "Do this later in Settings" })).toBeInTheDocument();
+      await screen.findByLabelText(/Password \(minimum/);
+      expect(callsTo("/api/v1/reference/slots")).toHaveLength(0);
+      expect(callsTo("/api/v1/settings")).toHaveLength(0);
     });
   });
 
