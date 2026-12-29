@@ -32,6 +32,8 @@ Send `null` for an individual setting to reset it. The app stores desired values
 | LLM | `GET /llm/models`, `POST /llm/models/refresh`, `POST /llm/test` |
 | Ops | `POST /purge?confirm=true&older_than_days=N` (default `0` wipes every episode; returns the removed ids), `POST /webhooks/test` |
 | System | `GET /system/status` (admin session). Returns `version`, `uptime_seconds`, and the blocks `llm` (`configured`, `provider`, `model`, `last_call`), `tts` (`backend`, `configured`, `available`, `degraded`, `probed`, `detail`, `model_loaded`, `reference_loaded`, `device`, `checked_at`, `last_job`, recorded from the synthesis calls only), and `culvert` (`enabled`, `status`, null while Culvert is disabled). `available` is `true`, `false`, or null until a probe for the current speech settings completes, and a probe that raises counts as failed. `degraded` is `true` when the engine answers but reports no reference voice, and `detail` is then "no reference voice". `last_call` and `last_job` contain `at`, `outcome` (`success` or `failure`), and `error_class`, plus `provider` and `model` for `last_call`. `?probe=1` forces a fresh speech probe, at most one per 5 seconds; otherwise, the probe is cached for 120 seconds, and the cached probe is discarded when the speech backend, its address, its API key, or its access settings change. The endpoint never calls the LLM. See [System status](DEPLOYMENT.md#system-status) |
+| Updates | `GET /system/updates` (admin session). Returns `current` (`version`, `release_date`), `stable` and `edge` (`version`, `release_date`, `url`, `notes`, or null), `channel` (`stable` or `edge`), `update_available`, and `mac_download_url` (null when the release has no DMG). Results are cached for 6 hours; `?refresh=true` forces a check, at most once per 30 seconds, and a failed check returns 502 with "Update check failed; GitHub may be unreachable". `GET/PUT /settings/update-check` read and set `enabled` (default `true`) and `channel` (default `stable`); any other `channel` returns 400 with "channel must be stable or edge". |
+| Mac app | `GET /app/update` (outside `/api/v1`, for the Mac app's launcher only, not for other clients). Returns `update_available`, `version`, `release_url`, and `mac_download_url`. It returns 404 unless Audicle runs as the Mac app, and 403 unless the request comes from the loopback address and sends the launcher secret header. It never forces a check |
 | Health | `GET /health/live`, `GET /health/ready` (also `/health`), `GET /health/ingestion` (outside `/api/v1`, no login) |
 
 `POST /submit` and `POST /upload` take an optional `voice` (a slot number 1 to 5, `last`, or `random`), an optional `feed` (see [Feeds and feed rules](#feeds-and-feed-rules)) and a `reprocess` flag; a duplicate source returns 409 unless `reprocess` is true. Both return 400 until a voice slot is filled, unless TTS runs on a [remote backend](voices-and-tts.md#running-tts-on-another-host).
@@ -290,6 +292,12 @@ Submitting the same URL to the same feed keeps the existing behavior: 409 unless
 - `cookies_unreadable` is true only when an encryption key is loaded and cannot open the stored jar. With no key the jar is reported as stored and not flagged. Send new cookies to replace an unreadable jar, or an empty string to delete it.
 - `invalid` is true for a stored rule that fails validation, and `invalid_reason` says why (otherwise `false` and an empty string). Extraction skips an invalid rule and keeps the rest. `GET` still returns it, and a `PUT` that includes it returns `400` with the reason and stores nothing. A `PUT` that leaves it out removes it.
 
+`POST /episodes/{id}/chapters` returns 422 with one of three `details.code` values:
+
+- `chapters_disabled`: chapters are disabled.
+- `episode_too_short`: the episode is shorter than `CHAPTERS_MIN_DURATION_SECS` (default 180 s). `details` also includes `duration_secs` and `min_duration_secs`, both in seconds.
+- `no_chapters`: the rebuild produced fewer than 2 chapters. The existing chapters are retained.
+
 Errors use `{error, status, details?}`. `details.code` is a stable machine-readable value. `crypto_unavailable` is a `409` for any save that needs an encryption key when none exists. `relay_address_exists` is the `409` from `PUT /culvert` for a server change that would replace an existing address. The `error` text is for people and can change.
 
 ## Webhooks
@@ -358,6 +366,20 @@ A failed job:
 ```
 
 An upload episode is the same shape with `"source_type": "upload"` and a `"source_filename"` and `"chapter"` instead of `url`. The test button's payload adds `"test": true` so your receiver can tell it from a real run.
+
+### `update.available`
+
+The daily update check also sends `update.available` once per version, if a newer release exists on the selected channel. It goes to the same `WEBHOOK_URL` as the episode events and has no episode fields, so a receiver must branch on `event`:
+
+```json
+{
+  "event": "update.available",
+  "version": "0.60.0",
+  "channel": "stable",
+  "release_date": "2026-12-20",
+  "release_url": "https://github.com/ttlequals0/Audicle/releases/tag/v0.60.0"
+}
+```
 
 Delivery is fire-and-forget: a background task with a timeout (`WEBHOOK_TIMEOUT_SECONDS`, default 10 s), so a dead or slow receiver never delays or fails the episode. A connection error or a 5xx response is retried up to 3 attempts in total with backoff; a 4xx response is logged and not retried. Payloads are not signed. `POST /api/v1/webhooks/test` sends the sample once, with no retries, and returns `{ "delivered", "status_code", "error" }`, or 409 when no `WEBHOOK_URL` is set.
 
