@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from app.config import Settings
 from app.core import database
 from app.services import voices
 
@@ -92,3 +93,18 @@ def test_label_for(env: Path, _slots: Path) -> None:
         assert voices.label_for(conn, "3") == "Slot 3"  # explicit unlabelled slot
         voices.set_label(conn, 3, "Morgan")
         assert voices.label_for(conn, "3") == "Morgan"
+
+
+def test_job_ready_and_setup_step_differ_for_an_unnamed_clip(env: Path, _slots: Path) -> None:
+    database.run_migrations(env)
+    local = Settings(TTS_BACKEND="wrapper")
+    remote = Settings(TTS_BACKEND="openai-api", TTS_API_BASE_URL="http://tts.test/v1")
+    with database.connection(env) as conn:
+        assert not voices.job_ready(local)
+        assert not voices.setup_step_done(conn, local)
+        _fill(_slots, 1)  # a clip with no name
+        assert voices.job_ready(local)
+        assert not voices.setup_step_done(conn, local)
+        voices.set_label(conn, 1, "Morgan")
+        assert voices.setup_step_done(conn, local)
+        assert voices.job_ready(remote) and voices.setup_step_done(conn, remote)

@@ -1,4 +1,4 @@
-import { Fragment, ReactNode, useEffect, useState } from "react";
+import { Fragment, ReactNode, SyntheticEvent, useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { api, Feed, FeedAuthStatus, FeedPatch } from "../lib/api";
@@ -13,6 +13,7 @@ import CopyRow from "./CopyRow";
 import FeedUrlActions from "./FeedUrlActions";
 import StatusMessage, { Msg, useStatusMessage } from "./StatusMessage";
 import Toggle from "./Toggle";
+import { useConfirm } from "./useConfirm";
 
 type TextKey = "description" | "author" | "email" | "language" | "category" | "artwork_url";
 type FieldKey = TextKey | "explicit" | "retention_days";
@@ -319,16 +320,20 @@ function FeedEditor({
     },
     onError: status.fail("Recreate failed"),
   });
-  const recreate = () => {
-    if (
-      confirm(
-        `Recreate "${feed.title}"? Its podcast ID and every episode ID change, so all subscribers download everything again.`
-      )
-    ) {
-      status.clear();
-      recreateM.mutate();
-    }
-  };
+  const { ask, dialog } = useConfirm();
+  const recreate = (e: SyntheticEvent) =>
+    ask(
+      {
+        title: `Recreate "${feed.title}"? Its podcast ID and every episode ID change, so all subscribers download everything again.`,
+        confirmLabel: "Recreate",
+        busyLabel: "Recreating...",
+        onConfirm: () => {
+          status.clear();
+          return recreateM.mutateAsync();
+        },
+      },
+      e
+    );
 
   // Props every field row shares; `inline` and `after` are the per-field extras.
   const rowProps = (key: FieldKey, label: string, resetLabel?: string) => ({
@@ -442,6 +447,7 @@ function FeedEditor({
       </div>
 
       <DeleteFeed feed={feed} onDeleted={onDeleted} />
+      {dialog}
     </div>
   );
 }
@@ -490,11 +496,20 @@ function FeedAccess({ feed }: { feed: Feed }) {
     },
     onError: status.fail("Could not rotate the key"),
   });
-  const regenerate = () => {
-    if (!confirm("Rotate the feed key? Every subscribed app must subscribe again with the new URL.")) return;
-    status.clear();
-    regenM.mutate();
-  };
+  const { ask, dialog } = useConfirm();
+  const regenerate = (e: SyntheticEvent) =>
+    ask(
+      {
+        title: "Rotate the feed key? Every subscribed app must subscribe again with the new URL.",
+        confirmLabel: "Rotate key",
+        busyLabel: "Rotating...",
+        onConfirm: () => {
+          status.clear();
+          return regenM.mutateAsync();
+        },
+      },
+      e
+    );
   const data = authQ.data;
   // The route's answer wins until the feed list refetches.
   const enabled = culvertOn || (data?.enabled ?? feed.auth_enabled);
@@ -553,6 +568,7 @@ function FeedAccess({ feed }: { feed: Feed }) {
           {regenM.isPending ? "Rotating..." : "Regenerate key"}
         </button>
       )}
+      {dialog}
     </div>
   );
 }

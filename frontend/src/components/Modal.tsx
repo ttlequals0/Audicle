@@ -29,9 +29,13 @@ export function useEscape(onClose: () => void, enabled = true, panelRef?: RefObj
 let dialogTrigger: HTMLElement | null = null;
 
 // WebKit does not focus buttons on pointer activation; call from the opener's onClick.
-export function captureDialogTrigger(event: SyntheticEvent) {
+export function captureDialogTrigger(source: SyntheticEvent | HTMLElement) {
+  if (source instanceof HTMLElement) {
+    dialogTrigger = source;
+    return;
+  }
   dialogTrigger =
-    event.type === "click" && event.target instanceof Element ? event.target.closest<HTMLElement>(FOCUSABLE) : null;
+    source.type === "click" && source.target instanceof Element ? source.target.closest<HTMLElement>(FOCUSABLE) : null;
 }
 
 const inertLocks = new Map<HTMLElement, { count: number; previous: boolean }>();

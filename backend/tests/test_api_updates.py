@@ -79,8 +79,9 @@ def test_status_payload(env: Path, fetch) -> None:
     assert res.status_code == 200
     assert res.headers["cache-control"] == "no-store"
     body = res.json()
-    assert set(body) == {"current", "stable", "edge", "channel", "update_available"}
+    assert set(body) == {"current", "stable", "edge", "channel", "update_available", "enabled"}
     assert body["update_available"] is True
+    assert body["enabled"] is True
     assert body["stable"]["version"] == "9.0.0"
     assert "mac_download_url" not in body
 
@@ -136,6 +137,7 @@ def test_disabled_status_does_not_fetch(env: Path, fetch) -> None:
     client.put(SETTINGS, json={"enabled": False})
     body = client.get(UPDATES).json()
     assert body["update_available"] is False
+    assert body["enabled"] is False
     assert fetch == []
 
 

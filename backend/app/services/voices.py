@@ -39,11 +39,22 @@ def filled_slots() -> list[int]:
     return [n for n in range(1, NUM_SLOTS + 1) if slot_path(n).is_file()]
 
 
-def is_ready(settings: Settings) -> bool:
-    """True when a job has a voice to narrate with: a remote OpenAI-compatible
-    TTS backend manages its own voices, otherwise a local slot must be filled."""
+def _remote_backend(settings: Settings) -> bool:
+    """A remote OpenAI-compatible TTS server manages its own voices."""
 
-    return settings.TTS_BACKEND == "openai-api" or bool(filled_slots())
+    return settings.TTS_BACKEND == "openai-api"
+
+
+def job_ready(settings: Settings) -> bool:
+    """Use to gate job submission: any filled slot or a remote backend."""
+
+    return _remote_backend(settings) or bool(filled_slots())
+
+
+def setup_step_done(conn: sqlite3.Connection, settings: Settings) -> bool:
+    """Use for the setup wizard's voice step: a remote backend, or a filled slot that has a name."""
+
+    return _remote_backend(settings) or has_named_slot(conn)
 
 
 def has_named_slot(conn: sqlite3.Connection) -> bool:

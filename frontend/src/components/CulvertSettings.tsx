@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { type SyntheticEvent, useEffect, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "../lib/api";
 import { errorMessage, useInvalidateFeedData } from "../lib/feeds";
@@ -24,9 +24,9 @@ import { useSetupState } from "../lib/setup";
 import { SYSTEM_STATUS_KEY } from "../lib/systemStatus";
 import { WARNING_TONE } from "../lib/tones";
 import CulvertDisclosure from "./CulvertDisclosure";
-import { ConfirmModal } from "./Modal";
 import { NOTICE_LINK } from "./noticeLink";
 import Toggle from "./Toggle";
+import { useConfirm } from "./useConfirm";
 
 interface PutBody {
   enabled?: boolean;
@@ -155,14 +155,14 @@ function AddressExpiry({ expiresAt }: { expiresAt: string | null }) {
   );
 }
 
+const isAddressExists = (e: unknown) => e instanceof ApiError && e.code === RELAY_ADDRESS_EXISTS;
+
 export default function CulvertSettings() {
   const qc = useQueryClient();
   const invalidateFeeds = useInvalidateFeedData();
   const q = useCulvert({ poll: true });
-  const [confirmOn, setConfirmOn] = useState(false);
-  const [confirmReset, setConfirmReset] = useState(false);
+  const { ask, dialog } = useConfirm();
   const [urlDraft, setUrlDraft] = useState<string | null>(null);
-  const [serverChange, setServerChange] = useState<string | null>(null);
   const [urlSaved, setUrlSaved] = useState(false);
 
   // Remote URLs, key-carrying local URLs and the system status all depend on this state.
@@ -172,13 +172,66 @@ export default function CulvertSettings() {
     void qc.invalidateQueries({ queryKey: SYSTEM_STATUS_KEY });
   };
 
+  const askEnable = () => {
+    const d = q.data;
+    if (!d) return;
+    ask({
+      title: "Turn on Culvert?",
+      confirmLabel: "Turn on Culvert",
+      busyLabel: "Turning on...",
+      destructive: false,
+      body: <CulvertDisclosure official={d.server_url === d.default_server_url} feedKeysOn={d.feed_auth_enabled} />,
+      onConfirm: () => enable.mutateAsync(),
+    });
+  };
+
+  const askReset = (event: SyntheticEvent) =>
+    ask(
+      {
+        title: "Reset the Culvert address?",
+        confirmLabel: "Reset address",
+        busyLabel: "Resetting...",
+        body: (
+          <>
+            <p>
+              Every remote feed URL changes. Podcast apps that use a remote URL stop updating until you add the feeds
+              again.
+            </p>
+            <p>Local feed URLs do not change.</p>
+          </>
+        ),
+        onConfirm: () => reset.mutateAsync(),
+      },
+      event
+    );
+
+  const askServerChange = (target: string, event?: SyntheticEvent) => {
+    const backToDefault = target === q.data?.default_server_url;
+    ask(
+      {
+        title: backToDefault ? "Reset the relay server to the default?" : "Change the relay server?",
+        confirmLabel: backToDefault ? "Reset server" : "Change server",
+        busyLabel: "Saving...",
+        body: (
+          <>
+            <p>
+              {backToDefault
+                ? "The default relay server needs a new address, so every remote feed URL changes."
+                : "A different relay server needs a new address, so every remote feed URL changes."}{" "}
+              Podcast apps that use a remote URL stop updating until you add the feeds again.
+            </p>
+            <p>The old server forgets the old address on its own.</p>
+          </>
+        ),
+        onConfirm: () => saveUrl.mutateAsync({ server_url: target, confirm: true }),
+      },
+      event
+    );
+  };
+
   const enable = useMutation({
     mutationFn: () => api<CulvertPutResult>(CULVERT_PATH, { method: "PUT", body: JSON.stringify({ enabled: true }) }),
-    onSuccess: (d) => {
-      changed(d);
-      setConfirmOn(false);
-    },
-    onError: () => setConfirmOn(false),
+    onSuccess: changed,
   });
   const disable = useMutation({
     onMutate: () => enable.reset(),
@@ -191,27 +244,20 @@ export default function CulvertSettings() {
     onSuccess: (d) => {
       changed(d);
       setUrlDraft(null);
-      setServerChange(null);
       setUrlSaved(true);
     },
     onError: (e, body) => {
       setUrlSaved(false);
       // The server knows about an address this page does not: ask, then resend with confirm.
-      if (e instanceof ApiError && e.code === RELAY_ADDRESS_EXISTS && body.server_url && !body.confirm) {
-        setServerChange(body.server_url);
-      } else {
-        setServerChange(null);
+      if (isAddressExists(e) && body.server_url && !body.confirm) {
+        askServerChange(body.server_url);
       }
     },
   });
   const reset = useMutation({
     onMutate: () => enable.reset(),
     mutationFn: () => api<Culvert>(CULVERT_RESET_PATH, { method: "POST" }),
-    onSuccess: (d) => {
-      changed(d);
-      setConfirmReset(false);
-    },
-    onError: () => setConfirmReset(false),
+    onSuccess: changed,
   });
   const rotate = useMutation({
     onMutate: () => enable.reset(),
@@ -220,6 +266,8 @@ export default function CulvertSettings() {
   });
 
   const data = q.data;
+  // Hidden while the address-exists prompt is up; the dialog carries that case.
+  const needsConfirm = saveUrl.isError && isAddressExists(saveUrl.error) && !saveUrl.variables?.confirm;
   if (q.isError) return <p className="text-sm text-danger" role="alert">Culvert settings could not be loaded.</p>;
   if (!data) return <p className="text-sm text-mute">Loading...</p>;
 
@@ -228,19 +276,18 @@ export default function CulvertSettings() {
   const official = data.server_url === data.default_server_url;
   const blockedByCrypto = !data.crypto_ready && !data.enabled;
   const rotating = rotate.isPending || isRotating(data.status?.rotation);
-  const backToDefault = serverChange === data.default_server_url;
   const toggleError = enable.isError
     ? errorMessage(enable.error, "Could not turn on Culvert.")
     : disable.isError
       ? errorMessage(disable.error, "Could not turn off Culvert.")
       : null;
   const urlError =
-    saveUrl.isError && !serverChange ? errorMessage(saveUrl.error, "Could not save the relay server.") : null;
+    saveUrl.isError && !needsConfirm ? errorMessage(saveUrl.error, "Could not save the relay server.") : null;
 
-  const submitUrl = (target: string) => {
+  const submitUrl = (target: string, event: SyntheticEvent) => {
     setUrlSaved(false);
     saveUrl.reset();
-    if (data.identity_exists && target !== data.server_url) setServerChange(target);
+    if (data.identity_exists && target !== data.server_url) askServerChange(target, event);
     else saveUrl.mutate({ server_url: target });
   };
 
@@ -270,7 +317,7 @@ export default function CulvertSettings() {
             label="Use Culvert"
             checked={data.enabled}
             disabled={disable.isPending || enable.isPending || blockedByCrypto}
-            onChange={(on) => (on ? setConfirmOn(true) : disable.mutate())}
+            onChange={(on) => (on ? askEnable() : disable.mutate())}
           />
           <label className="text-sm font-medium" htmlFor="culvert-enabled">
             Use Culvert
@@ -318,15 +365,15 @@ export default function CulvertSettings() {
             type="button"
             className="btn-primary"
             disabled={saveUrl.isPending || unchanged}
-            onClick={() => submitUrl(url.trim())}
+            onClick={(e) => submitUrl(url.trim(), e)}
           >
-            {saveUrl.isPending && !serverChange ? "Saving..." : "Save server"}
+            {saveUrl.isPending && !saveUrl.variables?.confirm ? "Saving..." : "Save server"}
           </button>
           <button
             type="button"
             className="btn-ghost"
             disabled={saveUrl.isPending || !data.crypto_ready || official}
-            onClick={() => submitUrl(data.default_server_url)}
+            onClick={(e) => submitUrl(data.default_server_url, e)}
           >
             Reset to default
           </button>
@@ -354,7 +401,7 @@ export default function CulvertSettings() {
               type="button"
               className="btn-ghost btn-danger"
               disabled={reset.isPending}
-              onClick={() => setConfirmReset(true)}
+              onClick={(e) => askReset(e)}
             >
               {reset.isPending ? "Resetting..." : "Reset address"}
             </button>
@@ -387,56 +434,7 @@ export default function CulvertSettings() {
         </div>
       )}
 
-      {confirmOn && (
-        <ConfirmModal
-          title="Turn on Culvert?"
-          confirmLabel="Turn on Culvert"
-          busyLabel="Turning on..."
-          destructive={false}
-          pending={enable.isPending}
-          onCancel={() => setConfirmOn(false)}
-          onConfirm={() => enable.mutate()}
-        >
-          <CulvertDisclosure official={official} feedKeysOn={data.feed_auth_enabled} />
-        </ConfirmModal>
-      )}
-      {confirmReset && (
-        <ConfirmModal
-          title="Reset the Culvert address?"
-          confirmLabel="Reset address"
-          busyLabel="Resetting..."
-          pending={reset.isPending}
-          onCancel={() => setConfirmReset(false)}
-          onConfirm={() => reset.mutate()}
-        >
-          <p>
-            Every remote feed URL changes. Podcast apps that use a remote URL stop updating until you add the feeds
-            again.
-          </p>
-          <p>Local feed URLs do not change.</p>
-        </ConfirmModal>
-      )}
-      {serverChange && (
-        <ConfirmModal
-          title={backToDefault ? "Reset the relay server to the default?" : "Change the relay server?"}
-          confirmLabel={backToDefault ? "Reset server" : "Change server"}
-          busyLabel="Saving..."
-          pending={saveUrl.isPending}
-          onCancel={() => {
-            setServerChange(null);
-            saveUrl.reset();
-          }}
-          onConfirm={() => saveUrl.mutate({ server_url: serverChange, confirm: true })}
-        >
-          <p>
-            {backToDefault
-              ? "The default relay server needs a new address, so every remote feed URL changes."
-              : "A different relay server needs a new address, so every remote feed URL changes."}{" "}
-            Podcast apps that use a remote URL stop updating until you add the feeds again.
-          </p>
-          <p>The old server forgets the old address on its own.</p>
-        </ConfirmModal>
-      )}
+      {dialog}
     </div>
   );
 }

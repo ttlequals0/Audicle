@@ -19,6 +19,8 @@ export interface UpdateStatus {
   edge: ReleaseInfo | null;
   channel: UpdateChannel;
   update_available: boolean;
+  // The update-check setting; off means the answer is cached data only.
+  enabled: boolean;
   mac_download_url?: string | null;
 }
 

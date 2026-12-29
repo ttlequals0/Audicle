@@ -1,9 +1,10 @@
-import { useState, useEffect, type ReactNode } from "react";
+import { useState, useEffect, type ReactNode, type SyntheticEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { api, ApiError, readCsrf } from "../lib/api";
 import { SETUP_STATE_KEY } from "../lib/setup";
 import { useVoiceSlots } from "../lib/voices";
 import StatusMessage from "./StatusMessage";
+import { useConfirm } from "./useConfirm";
 
 const VOICE_ACCEPT = ".wav,.mp3,.m4a,.aac,.flac,.ogg,.oga,.opus,audio/*";
 
@@ -53,7 +54,7 @@ function VoiceRow({
   onUpload: (file: File) => void;
   onAudition: () => void;
   auditioning: boolean;
-  onClear?: () => void;
+  onClear?: (e: SyntheticEvent) => void;
 }) {
   return (
     <div className="card p-3 space-y-2">
@@ -91,6 +92,7 @@ export default function VoicesWidget({ intro }: { intro?: string } = {}) {
   const qc = useQueryClient();
   const slotsQ = useVoiceSlots();
   const [msg, setMsg] = useState<string | null>(null);
+  const { ask, dialog } = useConfirm();
   const [auditionUrl, setAuditionUrl] = useState<string | null>(null);
   const [auditioning, setAuditioning] = useState<string | null>(null);
   const [sample, setSample] = useState(
@@ -152,7 +154,6 @@ export default function VoicesWidget({ intro }: { intro?: string } = {}) {
   };
 
   const clearSlot = async (slot: number) => {
-    if (!confirm(`Clear voice slot ${slot}?`)) return;
     try {
       await api(`/api/v1/reference/slots/${slot}`, { method: "DELETE" });
       invalidate();
@@ -228,9 +229,23 @@ export default function VoicesWidget({ intro }: { intro?: string } = {}) {
           }
           auditioning={auditioning === `slot-${s.slot}`}
           // The last filled slot has no Clear -- at least one voice must stay loaded.
-          onClear={s.filled && filledCount > 1 ? () => clearSlot(s.slot) : undefined}
+          onClear={
+            s.filled && filledCount > 1
+              ? (e) =>
+                  ask(
+                    {
+                      title: `Clear voice slot ${s.slot}?`,
+                      confirmLabel: "Clear",
+                      busyLabel: "Clearing...",
+                      onConfirm: () => clearSlot(s.slot),
+                    },
+                    e
+                  )
+              : undefined
+          }
         />
       ))}
+      {dialog}
     </div>
   );
 }

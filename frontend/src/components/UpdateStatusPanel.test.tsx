@@ -32,6 +32,7 @@ function status(patch: Partial<UpdateStatus> = {}): UpdateStatus {
     edge: release("1.0.0"),
     channel: "stable",
     update_available: false,
+    enabled: true,
     ...patch,
   };
 }

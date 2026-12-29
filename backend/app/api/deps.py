@@ -310,7 +310,7 @@ def require_voice_loaded(
     name (``TTS_API_VOICE``), so this gate would block every submission on a
     deployment that has no local slots and does not need any."""
 
-    if not voices.is_ready(settings):
+    if not voices.job_ready(settings):
         raise HTTPException(
             status_code=400,
             detail="no reference voice is loaded; add at least one voice slot in Settings first",

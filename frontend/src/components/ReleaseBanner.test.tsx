@@ -25,11 +25,11 @@ function status(patch: Partial<UpdateStatus> = {}): UpdateStatus {
     edge: release("1.2.0-rc1"),
     channel: "stable",
     update_available: true,
+    enabled: true,
     ...patch,
   };
 }
 
-let enabled = true;
 let current: UpdateStatus;
 
 function renderBanner() {
@@ -43,13 +43,8 @@ function renderBanner() {
 
 beforeEach(() => {
   localStorage.clear();
-  enabled = true;
   current = status();
-  apiMock.mockImplementation((path: string) =>
-    path === "/api/v1/settings/update-check"
-      ? Promise.resolve({ enabled, channel: "stable" })
-      : Promise.resolve(current)
-  );
+  apiMock.mockImplementation(() => Promise.resolve(current));
 });
 afterEach(() => {
   cleanup();
@@ -107,12 +102,17 @@ describe("ReleaseBanner", () => {
     expect(await screen.findByRole("status")).toHaveTextContent("Audicle 1.2.0 is available");
   });
 
-  it("stays hidden and never asks for the status when checks are off", async () => {
-    enabled = false;
+  it("stays hidden when checks are off, even if the cache holds a newer release", async () => {
+    current = status({ enabled: false });
     renderBanner();
-    await waitFor(() => expect(apiMock).toHaveBeenCalledWith("/api/v1/settings/update-check"));
-    expect(apiMock).not.toHaveBeenCalledWith("/api/v1/system/updates");
+    await waitFor(() => expect(apiMock).toHaveBeenCalledWith("/api/v1/system/updates"));
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
+
+  it("makes one request, to the status route only", async () => {
+    renderBanner();
+    await screen.findByRole("status");
+    expect(apiMock.mock.calls.map(([path]) => path)).toEqual(["/api/v1/system/updates"]);
   });
 
   it("stays hidden when no update is available", async () => {
