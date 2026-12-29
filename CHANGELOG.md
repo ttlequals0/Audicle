@@ -607,16 +607,16 @@ work lives under `[Unreleased]`.
   has a patched package in trixie yet.
 - Accepted CVE-2026-9856 (transformers, HIGH) in `.trivyignore.tts`. It is a
   `save_pretrained` path traversal via a chat template name, fixed in 5.10.0;
-  chatterbox-tts 0.1.7 pins 5.2.0 exactly, so `uv lock --upgrade-package
-  transformers` resolves to no change. The wrapper never calls
+  chatterbox-tts 0.1.7 pins 5.2.0 exactly, so
+  `uv lock --upgrade-package transformers` resolves to no change. The wrapper never calls
   `save_pretrained`, and a TTS model contains no chat templates.
 
 ## [0.56.8] - 2026-08-23
 
 ### Fixed
 
-- Scanned PDFs and image uploads no longer fail extraction with `RuntimeError:
-  no running event loop`. The job watchdog's `beat()` called
+- Scanned PDFs and image uploads no longer fail extraction with
+  `RuntimeError: no running event loop`. The job watchdog's `beat()` called
   `asyncio.Timeout.reschedule`, which resolves the event loop from whichever
   thread calls it. Every other beat site runs on the loop. The OCR fallback
   beats once per page from inside the `asyncio.to_thread` parse, where there is
@@ -722,8 +722,8 @@ work lives under `[Unreleased]`.
   gains "Remove from recents", and the RECENT header gains "clear failed" and
   "clear all" controls with an inline confirm step. All of it removes only job
   rows: queued and processing runs always remain, and episodes remain in the
-  feed. New API: `DELETE /api/v1/jobs/{id}` and `DELETE
-  /api/v1/jobs?scope=all|failed`.
+  feed. New API: `DELETE /api/v1/jobs/{id}` and
+  `DELETE /api/v1/jobs?scope=all|failed`.
 
 ## [0.56.1] - 2026-08-14
 
@@ -2041,8 +2041,8 @@ image could not start.
 ### Changed
 
 - The base `JOB_TIMEOUT_SECONDS` default is raised from 1800 to 3600 s, and the per-job
-  timeout now scales with the document: `max(JOB_TIMEOUT_SECONDS, chunks x
-  JOB_TIMEOUT_PER_CHUNK_SECONDS)`, applied once the chunk count is known (via an
+  timeout now scales with the document:
+  `max(JOB_TIMEOUT_SECONDS, chunks x JOB_TIMEOUT_PER_CHUNK_SECONDS)`, applied once the chunk count is known (via an
   `asyncio.timeout` reschedule). A long document receives proportionally more time.
 - Both `JOB_TIMEOUT_SECONDS` and the new `JOB_TIMEOUT_PER_CHUNK_SECONDS` (default 30 s)
   are operator-tunable from the Settings UI (Pipeline section), so a slower GPU or CPU can
@@ -2598,8 +2598,8 @@ Security and code-audit fixes.
   respelling and a respelling from IPA. It is applied to seed rows, the offline
   build, and every user-submitted correction.
 - `GET /api/v1/corrections/export?format=json|pls&scope=user|all` exports the
-  corrections as a JSON dictionary or a W3C PLS lexicon. `GET
-  /api/v1/corrections/lookup?q=` searches the full lexicon.
+  corrections as a JSON dictionary or a W3C PLS lexicon.
+  `GET /api/v1/corrections/lookup?q=` searches the full lexicon.
 - `scripts/build_base_lexicon.py` builds the base-lexicon artifact from all eight
   external sources (CMUdict, ISLEX, Wiktionary, balacoon abbreviations,
   WikipediaAbbreviationData, USA and world city names, and journalism acronyms).
@@ -2692,8 +2692,8 @@ Security and code-audit fixes.
 - `RETENTION_DAYS=0` no longer wipes every episode on the daily sweep. The
   background sweep now treats 0 (or any value at or below it) as "keep forever"
   and skips the automatic purge, matching what operators expect from a 0 value.
-  The deliberate wipe-everything path remains available via the explicit `POST
-  /api/v1/purge?older_than_days=0&confirm=true` admin action.
+  The deliberate wipe-everything path remains available via the explicit
+  `POST /api/v1/purge?older_than_days=0&confirm=true` admin action.
 - The session signing secret is now initialized atomically. Under the default
   two-worker deployment, a fresh install could have both workers generate and
   write different secrets at the same time. Each worker then signed cookies with
