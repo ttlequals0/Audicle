@@ -8,7 +8,7 @@ struct LaunchConfig: Equatable {
     let renderPort: Int
     // False once the render process failed: the app then runs on its extraction cascade, as it does without RENDER_URL.
     let renderEnabled: Bool
-    // True when the web process listens on all interfaces. Decided by NetworkExposure, never by the setting alone.
+    // True when the web process listens on all interfaces. Follows the "Allow other devices on my network" setting.
     let exposed: Bool
     let baseURL: String
 

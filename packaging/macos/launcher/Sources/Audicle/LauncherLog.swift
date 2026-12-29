@@ -19,6 +19,8 @@ final class LauncherLog: @unchecked Sendable {
     private let queue = DispatchQueue(label: "audicle.launcher-log")
     // Touched only on queue.
     private var fd: Int32 = -1
+    // Used only on queue; DateFormatter is not thread-safe.
+    private let formatter = LauncherLog.makeFormatter(timeZone: .autoupdatingCurrent)
 
     // Rotates a large file, then opens it for appending with mode 0600. Failure leaves the log on NSLog only.
     func open(at url: URL) {
@@ -40,12 +42,20 @@ final class LauncherLog: @unchecked Sendable {
         NSLog("Audicle: %@", message)
         queue.async { [self] in
             guard fd >= 0 else { return }
-            let line = Self.format(date: now, level: level, message: message) + "\n"
+            let line = Self.line(formatter, date: now, level: level, message: message) + "\n"
             let bytes = Array(line.utf8)
-            let written = bytes.withUnsafeBytes { Darwin.write(fd, $0.baseAddress, $0.count) }
-            if written != bytes.count {
-                Darwin.close(fd)
-                fd = -1
+            var offset = 0
+            while offset < bytes.count {
+                let written = bytes.withUnsafeBytes { Darwin.write(fd, $0.baseAddress! + offset, $0.count - offset) }
+                if written > 0 {
+                    offset += written
+                } else if written < 0 && errno == EINTR {
+                    continue
+                } else {
+                    Darwin.close(fd)
+                    fd = -1
+                    return
+                }
             }
         }
     }
@@ -57,10 +67,18 @@ final class LauncherLog: @unchecked Sendable {
 
     // "2026-01-31T14:03:05.123-05:00 INFO message". A newline in the message becomes a space so one event stays one line.
     static func format(date: Date, level: LogLevel, message: String, timeZone: TimeZone = .current) -> String {
+        line(makeFormatter(timeZone: timeZone), date: date, level: level, message: message)
+    }
+
+    private static func makeFormatter(timeZone: TimeZone) -> DateFormatter {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.timeZone = timeZone
         formatter.dateFormat = "yyyy-MM-dd'T'HH:mm:ss.SSSxxx"
+        return formatter
+    }
+
+    private static func line(_ formatter: DateFormatter, date: Date, level: LogLevel, message: String) -> String {
         let oneLine = message.components(separatedBy: .newlines).joined(separator: " ")
         return "\(formatter.string(from: date)) \(level.rawValue) \(oneLine)"
     }

@@ -83,9 +83,6 @@ final class ServerController {
 
     // MARK: start
 
-    // The setting alone decides whether the web process binds all interfaces; every start reads it when it begins.
-    private var wantsExposure: Bool { NetworkExposure.shouldBindAllInterfaces(allowNetwork: settings.allowNetwork) }
-
     // A start the user asked for tries the render process again.
     func start() {
         Self.log.log(.info, "start requested")
@@ -146,12 +143,13 @@ final class ServerController {
             Self.log.log(.warning, "no free port for the render service; running without it")
             renderDisabled = true
         }
-        let exposed = wantsExposure
+        // The setting alone decides the bind; every start reads it when it begins.
+        let exposed = settings.allowNetwork
         isExposed = exposed
         let renderText = renderDisabled ? "off" : "port \(renderPort ?? 0)"
         Self.log.log(
             .info,
-            "starting: network setting \(settings.allowNetwork ? "on" : "off"), bind \(exposed ? "0.0.0.0" : "127.0.0.1"), web port \(port), tts port \(ttsPort), render \(renderText)")
+            "starting: bind \(exposed ? "0.0.0.0" : "127.0.0.1"), web port \(port), tts port \(ttsPort), render \(renderText)")
         let config = LaunchConfig(
             webPort: port,
             ttsPort: ttsPort,
@@ -320,9 +318,13 @@ final class ServerController {
     // MARK: stop
 
     // Only a restart the user asked for tries a dropped render process again.
-    func restart(retryRender: Bool = false, reason: String = "user restart") {
+    func restart(retryRender: Bool, reason: String) {
         Self.log.log(.info, "restarting the stack: \(reason)")
-        if retryRender { renderDisabled = false }
+        if retryRender {
+            renderDisabled = false
+            stackPolicy.reset()
+            optionalPolicy.reset()
+        }
         stop { [weak self] in self?.launch() }
     }
 
@@ -532,8 +534,8 @@ final class ServerController {
         }
         switch policies[name, default: RestartPolicy()].recordExit(at: Date()) {
         case .giveUp:
-            specFailed(specs[index], reason: "stopped three times within a minute",
-                       giveUpMessage: "\(name) stopped three times within a minute, so Audicle stopped everything.")
+            let stopped = Self.stoppedRepeatedly(name)
+            specFailed(specs[index], reason: stopped.reason, giveUpMessage: stopped.message)
         case .restart(let delay):
             Self.log.log(.info, "restarting \(name) in \(Int(delay)) s: it crashed")
             let gen = generation
@@ -546,18 +548,23 @@ final class ServerController {
         }
     }
 
-    // Stops every process, then starts them all again with new secrets and ports.
-    private func restartStack(after name: String) {
+    private static func stoppedRepeatedly(_ name: String) -> (reason: String, message: String) {
+        let reason = "stopped three times within a minute"
+        return (reason, "\(name) \(reason), so Audicle stopped everything.")
+    }
+
+    // Stops every process, then starts them all again with new secrets and ports. Internal so the tests can drive it.
+    func restartStack(after name: String) {
         let optionalSpec = specs.first { $0.name == name && $0.optional }
         let decision = optionalSpec == nil ? stackPolicy.recordExit(at: Date()) : optionalPolicy.recordExit(at: Date())
         switch decision {
         case .giveUp:
-            let message = "\(name) stopped three times within a minute, so Audicle stopped everything."
+            let stopped = Self.stoppedRepeatedly(name)
             if let spec = optionalSpec {
                 optionalPolicy.reset()
-                specFailed(spec, reason: "stopped three times within a minute", giveUpMessage: message)
+                specFailed(spec, reason: stopped.reason, giveUpMessage: stopped.message)
             } else {
-                giveUp(message)
+                giveUp(stopped.message)
             }
         case .restart(let delay):
             Self.log.log(.info, "restarting the stack in \(Int(delay)) s: \(name) crashed")
