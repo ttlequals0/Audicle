@@ -311,8 +311,9 @@ class CamoufoxRenderer:
         submitted = False
         try:
             proxy = {"server": self._proxy_url} if self._proxy_url else None
-            # Camoucat reports anti-bot outcomes to its maintainers unless told not to.
-            kwargs = {"headless": self._headless, "proxy": proxy, "telemetry": False}
+            # Camoucat reports anti-bot outcomes to its maintainers unless told not to, and looks the exit
+            # IP up through public services when its geoip extra is installed and a proxy is set.
+            kwargs = {"headless": self._headless, "proxy": proxy, "telemetry": False, "geoip": False}
             if self._filtered:  # the filter is the only guard: no WebRTC, loopback and failover stay proxied
                 kwargs["block_webrtc"] = True
                 kwargs["firefox_user_prefs"] = {

@@ -108,7 +108,7 @@ async def test_renderer_default_launch_is_headful_without_proxy(monkeypatch) -> 
     monkeypatch.delenv("RENDER_HEADLESS", raising=False)
     monkeypatch.delenv("RENDER_PROXY_URL", raising=False)
     kwargs = await _launch_kwargs(monkeypatch)
-    assert kwargs == {"headless": False, "proxy": None, "telemetry": False}
+    assert kwargs == {"headless": False, "proxy": None, "telemetry": False, "geoip": False}
 
 
 async def test_renderer_passes_headless_proxy_and_block_webrtc(monkeypatch) -> None:
@@ -120,6 +120,7 @@ async def test_renderer_passes_headless_proxy_and_block_webrtc(monkeypatch) -> N
         "headless": True,
         "proxy": {"server": "http://127.0.0.1:5555"},
         "telemetry": False,
+        "geoip": False,
         "block_webrtc": True,
         "firefox_user_prefs": {
             "network.proxy.allow_hijacking_localhost": True,
