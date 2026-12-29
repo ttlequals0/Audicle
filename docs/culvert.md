@@ -112,7 +112,7 @@ The relay's own pages are the authority on these points: [privacy and retention]
 3. Read the prompt, **Turn on Culvert?** It says the feed address becomes public through the relay, and that feeds and audio pass through it. The official relay keeps no copy and no record of what you listen to, while another relay's operator decides what it keeps. It also says the server must stay on and, when feed keys are off, that they will be turned on and local feed URLs will change once. It links to the acceptable use policy and the privacy statement.
 4. Select **Turn on Culvert**. Audicle creates the address and connects. The worker notices the switch within 5 seconds.
 5. Wait for the status to read Connected. The status block displays the state, the last connection time while not connected, and the last error. Settings never displays the relay address or its token.
-6. In Settings > Publishing > Feeds, on the Feed page, and on the last setup step, each feed row now has a **Copy URL** menu with **Copy local feed** and **Copy remote feed**, and a QR button.
+6. In Settings > Publishing > Feeds and on the Feed page, each feed row now has a **Copy URL** menu with **Copy local feed** and **Copy remote feed**, and a QR button.
 
 Give podcast apps the remote feed URL when they live outside your network. Keep using the local feed URL inside it.
 

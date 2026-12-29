@@ -24,7 +24,7 @@ On a fresh install, `/setup` has five steps. Audicle adds a sixth if it generate
 
 See [Web interface](web-interface.md#setup) for what each screen does and [Secret encryption](secret-encryption.md#viewing-the-generated-key) for the key.
 
-On the AI provider, Voice, Feed, and Feed access steps, an unfinished step displays Do this later in Settings, and a finished step displays Continue. Progress comes from the server, so a reload resumes at the first step still open. The last screen shows the feed URL with Copy and QR, and Open Audicle ends setup.
+On the AI provider, Voice, Feed, and Feed access steps, an unfinished step displays Do this later in Settings, and a finished step displays Continue. Progress comes from the server, so a reload resumes at the first step still open. The last screen explains that most podcast apps reject a feed with no episodes, so you create a first episode and then add the feed from the Feed page. Open Audicle ends setup.
 
 An install that already has a password, or that is already configured, is not sent to the setup page. Until setup is complete, Settings displays a Finish setup link and a Skip setup button. Skip setup marks setup complete, so the link does not return after a reload.
 
