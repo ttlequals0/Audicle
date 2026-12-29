@@ -1,0 +1,210 @@
+"""In-process forward proxy that lets the browser reach only public addresses.
+
+The Mac app has no iptables, so the sidecar vets every destination itself: it resolves
+the host once, refuses unless every address is public, and connects to the vetted IP.
+CONNECT on 443 is tunneled. Plain HTTP on 80 is redirected to HTTPS and never relayed,
+so no vetted connection can carry a second request for another host.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import ipaddress
+import logging
+from asyncio import open_connection
+from collections.abc import Awaitable, Callable
+from urllib.parse import urlsplit
+
+from renderer import is_public_address
+
+logger = logging.getLogger("render.egress")
+
+MAX_CONNECTIONS = 20
+MAX_HEAD_BYTES = 64 * 1024
+HEAD_TIMEOUT_S = 10
+CONNECT_TIMEOUT_S = 30
+IDLE_TIMEOUT_S = 30
+REPLY_TIMEOUT_S = 5
+
+Resolver = Callable[[str, int], Awaitable[list[str]]]
+AddressCheck = Callable[[ipaddress.IPv4Address | ipaddress.IPv6Address], bool]
+
+
+async def _resolve(host: str, port: int) -> list[str]:
+    infos = await asyncio.get_running_loop().getaddrinfo(host, port, type=1)
+    return list(dict.fromkeys(info[4][0] for info in infos))
+
+
+class _Refusal(Exception):
+    def __init__(self, status: str, location: str | None = None) -> None:
+        self.reply = _reply(status, location)
+
+
+def _reply(status: str, location: str | None = None) -> bytes:
+    extra = f"Location: {location}\r\n" if location else ""
+    return f"HTTP/1.1 {status}\r\n{extra}Content-Length: 0\r\nConnection: close\r\n\r\n".encode()
+
+
+async def _send_reply(writer: asyncio.StreamWriter, data: bytes) -> None:
+    writer.write(data)
+    try:
+        async with asyncio.timeout(REPLY_TIMEOUT_S):
+            await writer.drain()
+    except (OSError, TimeoutError):
+        pass
+
+
+class EgressFilter:
+    def __init__(
+        self, resolver: Resolver = _resolve, is_public: AddressCheck = is_public_address
+    ) -> None:
+        self._resolver = resolver
+        self._is_public = is_public
+        self._server: asyncio.Server | None = None
+        self._tasks: set[asyncio.Task] = set()
+
+    async def start(self) -> str:
+        self._server = await asyncio.start_server(
+            self._handle, "127.0.0.1", 0, limit=MAX_HEAD_BYTES
+        )
+        return f"http://127.0.0.1:{self._server.sockets[0].getsockname()[1]}"
+
+    async def stop(self) -> None:
+        if self._server is None:
+            return
+        self._server.close()
+        for task in list(self._tasks):
+            task.cancel()
+        await asyncio.gather(*self._tasks, return_exceptions=True)
+        await self._server.wait_closed()
+        self._server = None
+
+    async def _handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        task = asyncio.current_task()
+        if task is not None:
+            self._tasks.add(task)
+        try:
+            if len(self._tasks) > MAX_CONNECTIONS:  # the task itself is counted
+                await _send_reply(writer, _reply("503 Service Unavailable"))
+                return
+            try:
+                await self._serve(reader, writer)
+            except _Refusal as refusal:
+                await _send_reply(writer, refusal.reply)
+        except Exception:  # a bad peer must never take the handler (or proxy) down
+            logger.debug("egress connection failed", exc_info=True)
+        finally:
+            if task is not None:
+                self._tasks.discard(task)
+            writer.close()
+
+    async def _serve(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        try:
+            async with asyncio.timeout(HEAD_TIMEOUT_S):
+                head = await reader.readuntil(b"\r\n\r\n")
+        except (asyncio.LimitOverrunError, asyncio.IncompleteReadError, TimeoutError):
+            raise _Refusal("400 Bad Request") from None
+        request_line = head.split(b"\r\n", 1)[0].decode("latin-1")
+        parts = request_line.split(" ")
+        if len(parts) != 3 or not parts[2].startswith("HTTP/"):
+            raise _Refusal("400 Bad Request")
+        method, target, _ = parts
+        if any(ord(char) < 0x21 or ord(char) == 0x7F for char in target):
+            raise _Refusal("400 Bad Request")
+        is_connect = method.upper() == "CONNECT"
+        try:
+            split = urlsplit(f"//{target}" if is_connect else target)
+            host, port = split.hostname, split.port
+        except ValueError:
+            raise _Refusal("400 Bad Request") from None
+        scheme = "https" if is_connect else split.scheme.lower()
+        if not host or not scheme or (not is_connect and not split.netloc):
+            raise _Refusal("400 Bad Request")
+        port = port or (80 if scheme == "http" else 443)
+        if not is_connect and scheme == "http" and port == 80:
+            path = split.path or "/"
+            if split.query:
+                path += f"?{split.query}"
+            shown = f"[{host}]" if ":" in host else host
+            raise _Refusal("307 Temporary Redirect", f"https://{shown}{path}")
+        if not is_connect or port != 443:
+            self._log_refusal(host, port)
+            raise _Refusal("403 Forbidden")
+
+        ips = await self._vet(host, port)
+        await self._tunnel(reader, writer, ips, port)
+
+    async def _tunnel(
+        self,
+        reader: asyncio.StreamReader,
+        writer: asyncio.StreamWriter,
+        ips: list[str],
+        port: int,
+    ) -> None:
+        upstream_reader, upstream = await self._connect(ips, port)
+        try:
+            writer.write(b"HTTP/1.1 200 Connection established\r\n\r\n")
+            await writer.drain()
+            await _relay_both(reader, writer, upstream_reader, upstream)
+        finally:
+            upstream.close()
+
+    async def _vet(self, host: str, port: int) -> list[str]:
+        try:
+            ips = await self._resolver(host, port)
+            ok = bool(ips) and all(self._is_public(ipaddress.ip_address(ip)) for ip in ips)
+        except (OSError, ValueError):
+            ok = False
+        if not ok:
+            self._log_refusal(host, port)
+            raise _Refusal("403 Forbidden")
+        return ips
+
+    @staticmethod
+    async def _connect(
+        ips: list[str], port: int
+    ) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
+        error: Exception = OSError("no address")
+        for ip in ips:
+            try:
+                return await asyncio.wait_for(
+                    open_connection(ip, port), CONNECT_TIMEOUT_S
+                )
+            except (OSError, TimeoutError) as exc:
+                error = exc
+        raise _Refusal("502 Bad Gateway") from error
+
+    @staticmethod
+    def _log_refusal(host: str | None, port: int | None) -> None:
+        logger.info("egress refused", extra={"event": "egress_refused", "host": host, "port": port})
+
+
+async def _pump(source: asyncio.StreamReader, sink: asyncio.StreamWriter) -> None:
+    try:
+        while True:
+            async with asyncio.timeout(IDLE_TIMEOUT_S):
+                chunk = await source.read(65536)
+            if not chunk:
+                break
+            sink.write(chunk)
+            await sink.drain()
+    except (OSError, TimeoutError):
+        pass
+
+
+async def _relay_both(
+    client_reader: asyncio.StreamReader,
+    client_writer: asyncio.StreamWriter,
+    upstream_reader: asyncio.StreamReader,
+    upstream_writer: asyncio.StreamWriter,
+) -> None:
+    tasks = [
+        asyncio.create_task(_pump(client_reader, upstream_writer)),
+        asyncio.create_task(_pump(upstream_reader, client_writer)),
+    ]
+    try:
+        await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)

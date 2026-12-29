@@ -1,10 +1,10 @@
 [project]
 name = "audicle-render"
-version = "0.64.6"
-description = "Stealth headful-render sidecar for Audicle (Camoufox)."
+version = "1.0.0"
+description = "Stealth headful-render sidecar for Audicle (Camoucat)."
 requires-python = ">=3.14,<3.15"
-# Camoufox and Playwright ship pure-Python wheels, so the browser stack follows
-# the image's Python (3.14); the native deps (lxml, greenlet) publish cp314 wheels.
+# Camoucat and Playwright ship pure-Python wheels, so the browser stack follows
+# the image's Python (3.14); the native dep (greenlet) publishes cp314 wheels.
 license = { text = "MIT" }
 authors = [{ name = "ttlequals0" }]
 
@@ -18,13 +18,14 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# camoufox: anti-fingerprint Firefox fork driven via Playwright; the image
-# installs this extra and runs `camoufox fetch` to bake the browser in.
-# Pin playwright < 1.60: camoufox 0.4.11 declares no playwright cap, but Playwright
-# 1.60.0 (microsoft/playwright#39767) crashes camoufox's Firefox driver on a page
-# error with no location ("Cannot read properties of undefined (reading 'url')" in
-# addPageError) -- daijro/camoufox#617. 1.59.0 is the last good release.
-render = ["camoufox>=0.5.6", "playwright<1.60"]
+# camoucat: anti-fingerprint Firefox fork driven via Playwright; the image installs this
+# extra and fetches the browser into the image.
+# playwright < 1.63 matches the bound camoucore 0.8.3 declares. Playwright 1.60.0 crashed the old
+# Firefox driver on a page error with no location (daijro/camoucat#617); the Juggler fix (PR 625,
+# merged 2026-06-04) is in browser 159.0-beta.48. Checked 2026-12-29: Playwright 1.62.0 with
+# camoucat 0.5.12 and that build renders and survives location-less page errors, headless and
+# under xvfb.
+render = ["camoucat>=0.5.12", "playwright<1.63"]
 
 [build-system]
 requires = ["setuptools>=83.0.0"]
@@ -33,7 +34,7 @@ build-backend = "setuptools.build_meta"
 # Flat layout: declare the top-level modules explicitly (modern setuptools won't
 # auto-discover a multi-module flat layout).
 [tool.setuptools]
-py-modules = ["main", "renderer", "camoufox_renderer", "log_config"]
+py-modules = ["main", "renderer", "camoufox_renderer", "log_config", "egress_filter", "fetch_browser"]
 
 [dependency-groups]
 dev = [

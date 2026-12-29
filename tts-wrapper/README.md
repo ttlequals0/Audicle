@@ -1,6 +1,6 @@
 # Audicle TTS Wrapper
 
-FastAPI service wrapping [Chatterbox](https://github.com/resemble-ai/chatterbox)
+This FastAPI service wraps [Chatterbox](https://github.com/resemble-ai/chatterbox)
 (Resemble AI's zero-shot voice cloning model) for narration synthesis. Audicle's
 main app POSTs cleaned text chunks here and receives WAV file paths on a shared
 volume.
@@ -46,24 +46,24 @@ model-load failure exits the process.
 
 ## Network
 
-The wrapper listens on port 8000, dual-stack (IPv6 plus IPv4) when the container
+The wrapper listens on port 8000 by default (set `TTS_PORT` to change it). It is dual-stack (IPv6 plus IPv4) when the container
 can bind `::`, and IPv4 only (`0.0.0.0`) otherwise. `listen.py` opens the socket
 at startup, logs the address, and serves uvicorn on it.
 
 ## Local dev
 
-CUDA hosts (compose pulls the published image and has no `build:` stanza, so build directly):
+On CUDA hosts, build the image directly, because compose pulls the published image and has no `build:` stanza:
 
 ```
 docker build -t audicle-tts:dev -f tts-wrapper/Dockerfile tts-wrapper/
 ```
 
-Then pin that tag in `docker-compose.yml` and `docker compose up tts-wrapper`.
+Then pin that tag in `docker-compose.yml` and run `docker compose up tts-wrapper`.
 The GPU image is amd64-only and uses CUDA 12.6 wheels with Python 3.14. The host
 driver must expose CUDA 12.6 or newer, or the container does not start. Use the
 CPU image when that requirement cannot be met.
 
-CPU-only hosts (5-10x slower):
+On CPU-only hosts (5-10x slower), build the CPU image:
 
 ```
 docker build -t audicle-tts:cpu -f tts-wrapper/Dockerfile.cpu tts-wrapper/
@@ -78,7 +78,7 @@ For a local build, set `TTS_DEVICE=cpu` in `.env` and pin the image name.
 The Chatterbox weights download on first run. `HF_HOME` and `TTS_HOME` default
 to `/data/hf_cache` and `/data/tts_home`, so the weights persist on the mounted
 `/data` volume and subsequent restarts load from disk instantly. These paths are
-writable by the non-root container user (uid 1000). Throwaway compile caches (`NUMBA_CACHE_DIR`, `MPLCONFIGDIR`,
+writable by the non-root container user (UID 1000). Throwaway compile caches (`NUMBA_CACHE_DIR`, `MPLCONFIGDIR`,
 `XDG_CACHE_HOME`, `HOME`) point to `/tmp`.
 
 ## Tunable generation params
@@ -100,14 +100,14 @@ falls back to these defaults; out-of-range values return 422.
 Exaggeration and CFG weight are not exposed: the Turbo model ignores both.
 Exaggeration is pinned to 0.0 (neutral read) when the reference voice is encoded.
 
-Structural environment variables (`TTS_DEVICE`, `TTS_LANGUAGE`, `TTS_SAMPLE_RATE`, the
-`WHISPER_*` verification settings, `TTS_MEMORY_SOFT_LIMIT_MB` and
-`TTS_MEMORY_HARD_LIMIT_MB`, `TTS_VRAM_LIMIT_PERCENT`, and `TTS_IDLE_UNLOAD_SECONDS`) are listed with defaults in
-[TTS wrapper settings](../docs/environment-variables.md#tts-wrapper-settings). The
-memory limits are explained in
+Structural environment variables are listed with defaults in
+[TTS wrapper settings](../docs/environment-variables.md#tts-wrapper-settings). They are
+`TTS_DEVICE`, `TTS_LANGUAGE`, `TTS_SAMPLE_RATE`, the `WHISPER_*` verification settings,
+`TTS_MEMORY_SOFT_LIMIT_MB` and `TTS_MEMORY_HARD_LIMIT_MB`, `TTS_VRAM_LIMIT_PERCENT`, and
+`TTS_IDLE_UNLOAD_SECONDS`. The memory limits are explained in
 [the memory ladder](../docs/how-it-works.md#the-wrappers-memory-ladder).
 
-`TTS_BIND_HOST` binds the wrapper to a single IP address rather than every interface; an empty value retains the default. `TTS_SERVICE_SECRET` requires the `X-Audicle-Service-Secret` header on every route except `/health/live`; an empty value disables the check.
+`TTS_BIND_HOST` binds the wrapper to a single IP address rather than every interface; an empty value retains the default. `TTS_PORT` sets the listening port (1 to 65535, default 8000). Set `TTS_URL` on the app to match this port. `TTS_SERVICE_SECRET` requires the `X-Audicle-Service-Secret` header on every route except `/health/live`; an empty value disables the check.
 
 ## GPU pinning
 
@@ -123,5 +123,5 @@ deploy:
           capabilities: [gpu]
 ```
 
-Pin by GPU UUID (`nvidia-smi -L`) rather than index if PCIe enumeration is
-unstable across reboots.
+If PCIe enumeration is unstable across reboots, pin by GPU UUID (`nvidia-smi -L`)
+rather than index.

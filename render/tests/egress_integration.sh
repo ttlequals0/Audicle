@@ -62,7 +62,7 @@ HTTPServer(("0.0.0.0", 80), Handler).serve_forever()
 PY
 
 docker build -t audicle-render-egress:integration render/egress-proxy >/dev/null
-# Forward a token (when set) as a BuildKit secret so camoufox fetch avoids the anonymous rate limit.
+# Forward a token (when set) as a BuildKit secret so camoucat fetch avoids the anonymous rate limit.
 if [ -n "${GITHUB_TOKEN:-}" ]; then
     docker build --secret id=github_token,env=GITHUB_TOKEN -t audicle-render:integration render >/dev/null
 else

@@ -1,0 +1,9 @@
+# Packages that exist only in the Mac app, resolved by refresh_requirements.sh into requirements-macos.txt.
+# torch and torchaudio must equal the versions in tts-wrapper/uv.lock; the refresh script fails if they drift.
+# They come from PyPI (the default macOS wheel), not from the CPU index that [tool.uv.sources] names.
+torch==2.13.0
+torchaudio==2.11.0
+# TTS runs on MLX. The build installs these three from the macosx_15_0_arm64 wheels.
+mlx==0.33.0
+mlx-metal==0.33.0
+mlx-audio==0.6.13

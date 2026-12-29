@@ -22,6 +22,8 @@ from uvicorn.config import STARTUP_FAILURE
 from uvicorn.supervisors import Multiprocess
 
 BIND_HOST_VAR = "TTS_BIND_HOST"
+BIND_PORT_VAR = "TTS_PORT"
+DEFAULT_PORT = 8000
 
 
 # Keep the bind-host handling in step with backend/app/listen.py and render/listen.py (separate Docker build contexts).
@@ -35,6 +37,18 @@ def bind_host() -> str | None:
         return str(ipaddress.ip_address(raw))
     except ValueError:
         raise SystemExit(f"{BIND_HOST_VAR} must be an IPv4 or IPv6 address, got {raw!r}") from None
+
+
+# Keep the port handling in step with the other two listen modules (separate Docker build contexts).
+def bind_port() -> int:
+    """The TCP port to bind from $TTS_PORT, or 8000 when unset or empty."""
+
+    raw = (os.environ.get(BIND_PORT_VAR) or "").strip()
+    if not raw:
+        return DEFAULT_PORT
+    if raw.isascii() and raw.isdigit() and 1 <= int(raw) <= 65535:
+        return int(raw)
+    raise SystemExit(f"{BIND_PORT_VAR} must be an integer from 1 to 65535, got {raw!r}")
 
 
 def listen_socket(port: int, host: str | None = None) -> tuple[socket.socket, str]:
@@ -87,7 +101,7 @@ def serve(config: uvicorn.Config, sock: socket.socket) -> None:
 
 def main() -> None:
     config = uvicorn.Config("main:create_app", factory=True, workers=1, timeout_keep_alive=300)
-    sock, host = listen_socket(8000, bind_host())
+    sock, host = listen_socket(bind_port(), bind_host())
     print(f"tts-wrapper: listening on {host}", file=sys.stderr, flush=True)
     serve(config, sock)
 

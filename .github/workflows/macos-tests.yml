@@ -1,0 +1,32 @@
+name: macOS launcher tests
+
+on:
+  pull_request:
+    paths:
+      - "packaging/macos/launcher/**"
+      - ".github/workflows/macos-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  launcher-tests:
+    name: Launcher build and tests (macOS arm64)
+    runs-on: macos-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: packaging/macos/launcher
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Build
+        run: swift build -c release
+
+      - name: Test
+        run: swift test

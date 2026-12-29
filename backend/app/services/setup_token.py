@@ -37,7 +37,7 @@ LAUNCHER_HEADER = "x-audicle-launcher-secret"
 LOCKOUT_PREFIX = "setup:"
 _TOKEN_BYTES = 32
 
-PROXY_MARKER_HEADERS = {"forwarded", "x-real-ip", "via"}
+_PROXY_MARKER_HEADERS = {"forwarded", "x-real-ip", "via"}
 
 # Loopback, RFC 1918 and link-local only; CGNAT (Tailscale) is deliberately absent. Not the
 # ssrf.py list: that one includes CGNAT and excludes loopback and link-local.
@@ -74,7 +74,7 @@ class SetupDecision:
 
 def has_proxy_headers(header_names: Iterable[str]) -> bool:
     names = {h.lower() for h in header_names}
-    return bool(names & PROXY_MARKER_HEADERS) or any(h.startswith("x-forwarded-") for h in names)
+    return bool(names & _PROXY_MARKER_HEADERS) or any(h.startswith("x-forwarded-") for h in names)
 
 
 def is_tokenless_peer(value: str | None) -> bool:
@@ -193,10 +193,16 @@ def announce_generated_token(conn: sqlite3.Connection, settings: Settings) -> No
     if source != SOURCE_GENERATED or token is None or token in _announced:
         return
     _announced.add(token)
+    where = (
+        "To find the token, open `web.log` in the Audicle log folder."
+        if settings.AUDICLE_MAC_APP
+        else "To find the token in Docker, run 'docker compose logs app'."
+    )
     logger.warning(
         "First-run setup token: %s. If Audicle prompts for a token, enter it with the first "
-        "admin password. To find the token in Docker, run 'docker compose logs app'.",
+        "admin password. %s",
         token,
+        where,
     )
 
 

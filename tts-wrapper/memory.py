@@ -30,6 +30,8 @@ import os
 import sys
 import threading
 
+from memory_devices import backends_for, stats_backend_for
+
 logger = logging.getLogger("tts.memory")
 
 _PAGE_SIZE = os.sysconf("SC_PAGE_SIZE") if hasattr(os, "sysconf") else 4096
@@ -69,20 +71,11 @@ def _malloc_trim() -> bool:
         return False
 
 
-def mps_available(torch_module: object) -> bool:
-    """True when this torch build has a usable Apple MPS backend."""
-
-    mps = getattr(getattr(torch_module, "backends", None), "mps", None)
-    return bool(mps is not None and mps.is_available())
-
-
 def empty_device_cache(torch_module: object) -> None:
     """Release cached allocator blocks on whichever GPU backend is in use."""
 
-    if torch_module.cuda.is_available():  # type: ignore[attr-defined]
-        torch_module.cuda.empty_cache()  # type: ignore[attr-defined]
-    if mps_available(torch_module):
-        torch_module.mps.empty_cache()  # type: ignore[attr-defined]
+    for backend in backends_for(torch_module):
+        backend.empty_cache(torch_module)
 
 
 _PROC_PIDTASKINFO = 4
@@ -223,23 +216,6 @@ def over_hard_limit(hard_limit_mb: int) -> bool:
     return hard_limit_mb > 0 and rss_mb() >= hard_limit_mb
 
 
-def _mps_vram_stats(torch_module: object) -> dict[str, int]:
-    """Unified-memory numbers: this process's tensors, the driver's total, the budget."""
-
-    if not mps_available(torch_module):
-        return {}
-    mps = torch_module.mps  # type: ignore[attr-defined]
-    stats: dict[str, int] = {}
-    for key, name in (
-        ("vram_allocated_mb", "current_allocated_memory"),
-        ("vram_used_mb", "driver_allocated_memory"),
-        ("vram_total_mb", "recommended_max_memory"),
-    ):
-        if hasattr(mps, name):
-            stats[key] = getattr(mps, name)() // _BYTES_PER_MB
-    return stats
-
-
 def vram_stats(torch_module: object | None, device: str | None = None) -> dict[str, int]:
     """Device-wide VRAM use plus this process's allocator numbers, in MB.
 
@@ -249,23 +225,7 @@ def vram_stats(torch_module: object | None, device: str | None = None) -> dict[s
 
     if torch_module is None or device == "cpu":
         return {}
-    try:
-        if device == "mps":
-            return _mps_vram_stats(torch_module)
-        cuda = torch_module.cuda  # type: ignore[attr-defined]
-        if not cuda.is_available():
-            return _mps_vram_stats(torch_module)
-        args = (device,) if device and device.startswith("cuda:") else ()
-        free, total = cuda.mem_get_info(*args)
-        return {
-            "vram_allocated_mb": cuda.memory_allocated(*args) // _BYTES_PER_MB,
-            "vram_reserved_mb": cuda.memory_reserved(*args) // _BYTES_PER_MB,
-            "vram_used_mb": (total - free) // _BYTES_PER_MB,
-            "vram_total_mb": total // _BYTES_PER_MB,
-        }
-    except Exception:
-        logger.debug("vram_stats failed", exc_info=True)
-        return {}
+    return stats_backend_for(torch_module, device).stats(torch_module, device)
 
 
 def over_vram_limit(stats: dict[str, int], limit_percent: int, baseline_mb: int | None) -> bool:

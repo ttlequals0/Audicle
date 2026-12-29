@@ -6,7 +6,7 @@
 
 Self-hosted Podcasting 2.0 service that turns saved articles into a personal podcast feed.
 
-Paste a URL or upload a document (PDF including scanned, DOCX, EPUB, Markdown, text, HTML, or an image), wait a few minutes, and get an episode with cloned-voice narration, chapters, artwork, an LLM-written episode summary, and a WebVTT transcript. EPUB and PDF books can be split into one episode per chapter. One install can publish several feeds, each with its own URL, artwork, key and retention. Subscribe in Pocket Casts, Overcast, or Apple Podcasts like any other show.
+Paste a URL or upload a document (PDF including scanned, DOCX, EPUB, Markdown, text, HTML, or an image), wait a few minutes, and get an episode with cloned-voice narration, chapters, artwork, an LLM-written episode summary, and a WebVTT transcript. EPUB and PDF books can be split into one episode per chapter. One install can publish several feeds, each with its own URL, artwork, key, and retention. Subscribe in Pocket Casts, Overcast, or Apple Podcasts like any other show.
 
 *Your reading list, as a podcast you own.*
 
@@ -33,7 +33,7 @@ I read too much, I like my hands free on the go, and the existing article-to-aud
 - keeps my reading list private
 - can be reached from anywhere through an optional relay, with no open port ([Culvert](docs/culvert.md), Beta)
 
-That's what this is. No GPU? It runs on CPU too (including Apple Silicon), just slower.
+That's what this is. No GPU? It runs on CPU as well (including Apple Silicon), but slower.
 
 ## Screenshots
 
@@ -68,7 +68,7 @@ https://github.com/user-attachments/assets/b7dbbcd5-902d-4fed-a2df-32c972f4589f
 
 ## Quickstart
 
-You need Docker with Compose. The app boots unconfigured. The first visit opens a setup page for the admin password, LLM provider, reference voice, feed details and feed access.
+You need Docker with Compose. The app boots unconfigured. The first visit opens a setup page for the admin password, LLM provider, reference voice, feed details, and feed access.
 
 ```bash
 git clone https://github.com/ttlequals0/Audicle && cd Audicle
@@ -94,7 +94,7 @@ The full index is [docs/README.md](docs/README.md). Start with these:
 | [Voices and TTS](docs/voices-and-tts.md) | Voice cloning, running Chatterbox or Whisper on other hosts |
 | [Feeds and Podcasting 2.0](docs/feeds-and-podcasting.md) | RSS feeds, multiple feeds, authenticated feeds, chapters, artwork, retention |
 | [Culvert](docs/culvert.md) | Optional relay for remote feed addresses (Beta), with what it exposes |
-| [Releasing](docs/releasing.md) | Versioning, build, CVE gate, ship |
+| [Releasing](docs/releasing.md) | Versioning, build, CVE gate, shipping |
 | [Deployment runbook](docs/DEPLOYMENT.md) | Health checks, logs, rollback, disk |
 
 ## What's in the repo
@@ -129,18 +129,18 @@ npm run dev
 
 Run `npm test` and `npm run build` from `frontend/` before submitting UI changes. The build fails on stale design tokens: edit `branding/tokens.json`, then run `node scripts/sync_design_tokens.mjs` from the repository root to regenerate the CSS.
 
-Follow the [UI design guide](branding/design-guide.md) and include before and after screenshots for UI changes.
+Follow the [UI design guide](branding/design-guide.md) and include before-and-after screenshots for UI changes.
 
 The `tts-wrapper/` and `render/` packages have their own test suites (`uv run pytest` in each). Lint with `uv run ruff check` from the root; one run covers everything. The OpenAPI schema lives at `openapi.yaml`; regenerate it with `uv run python scripts/dump_openapi.py`.
 
-CodeQL runs on every PR through GitHub's default-setup code scanning (there is no in-repo workflow file for it).
+CodeQL runs on every PR via GitHub's default-setup code scanning (there is no in-repo workflow file for it).
 
 ## Licensing notes
 
 The application code is MIT. A few things downstream of it have their own terms:
 
-- **Chatterbox** is the TTS engine. The `chatterbox-tts` library and its model weights are MIT, so there's no non-commercial restriction on the model itself. Every output includes Resemble's inaudible PerTh watermark for provenance, with no flag to turn it off.
-- **Runtimes**: the backend needs Python `>=3.13` and ships on `python:3.14-slim`. The wrapper and render images also use Python 3.14. The GPU wrapper image uses the CUDA 12.6 torch wheels and needs a host driver that exposes CUDA 12.6 or newer.
+- **Chatterbox** is the TTS engine. The `chatterbox-tts` library and its model weights are MIT, so there is no non-commercial restriction on the model itself. Every output includes Resemble's inaudible PerTh watermark for provenance, with no flag to turn it off.
+- **Runtimes**: the backend requires Python `>=3.13` and ships on `python:3.14-slim`. The wrapper and render images also use Python 3.14. The GPU wrapper image uses the CUDA 12.6 torch wheels and requires a host driver that exposes CUDA 12.6 or newer.
 
 The Audicle name and logo are reserved; see `branding/README.md`.
 

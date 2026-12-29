@@ -15,8 +15,8 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-_DEVICE_RE = re.compile(r"cuda(:\d+)?|cpu|mps")
-# faster-whisper (ctranslate2) has no MPS backend.
+_DEVICE_RE = re.compile(r"cuda(:\d+)?|cpu|mps|mlx")
+# faster-whisper (ctranslate2) has no MPS or MLX backend.
 WHISPER_DEVICE_RE = re.compile(r"cuda(:\d+)?|cpu")
 
 NUM_SLOTS = 5  # reference-voice slots; matches the backend's voices.NUM_SLOTS
@@ -51,7 +51,7 @@ def _str_env(name: str, default: str) -> str:
 
 @dataclass(frozen=True)
 class Config:
-    device: str  # cuda | cuda:N | cpu | mps
+    device: str  # cuda | cuda:N | cpu | mps | mlx
     language: str
     reference_path: str  # absolute path inside the container
     data_dir: str  # writes WAVs under {data_dir}/media
@@ -92,10 +92,14 @@ class Config:
     # Percent of device VRAM in use (after cleanup) that triggers a restart at a
     # chunk boundary. 0 disables.
     vram_limit_percent: int = 90
+    # MLX only: HF repo ids, and whether to apply the PerTh watermark the MLX ports skip.
+    mlx_turbo_repo: str = "mlx-community/chatterbox-turbo-8bit"
+    mlx_multilingual_repo: str = "mlx-community/chatterbox-multilingual-v3"
+    mlx_watermark: bool = True
 
     def __post_init__(self) -> None:
         if not _DEVICE_RE.fullmatch(self.device):
-            raise ValueError(f"TTS_DEVICE must be cuda, cuda:N, cpu or mps, got {self.device!r}")
+            raise ValueError(f"TTS_DEVICE must be cuda, cuda:N, cpu, mps or mlx, got {self.device!r}")
         if not WHISPER_DEVICE_RE.fullmatch(self.whisper_device):
             raise ValueError(f"WHISPER_DEVICE must be cuda, cuda:N or cpu, got {self.whisper_device!r}")
         if self.request_timeout_seconds <= 0:
@@ -117,10 +121,10 @@ class Config:
 
     @classmethod
     def from_env(cls) -> Config:
-        # ASR device defaults to the TTS device family (cpu on mps); compute_type then follows it
+        # ASR device defaults to the TTS device family (cpu on mps and mlx); compute_type then follows it
         # (float16 on GPU, int8 on CPU). Resolve once so the two can't drift.
         device = _str_env("TTS_DEVICE", "cuda")
-        whisper_device = _str_env("WHISPER_DEVICE", "cpu" if device == "mps" else device)
+        whisper_device = _str_env("WHISPER_DEVICE", "cpu" if device in {"mps", "mlx"} else device)
         return cls(
             device=device,
             language=os.environ.get("TTS_LANGUAGE", "en"),
@@ -140,6 +144,11 @@ class Config:
             memory_hard_limit_mb=_int_env("TTS_MEMORY_HARD_LIMIT_MB", 14000),
             idle_unload_seconds=_nonnegative_int_env("TTS_IDLE_UNLOAD_SECONDS", 300),
             vram_limit_percent=_int_env("TTS_VRAM_LIMIT_PERCENT", 90),
+            mlx_turbo_repo=_str_env("TTS_MLX_TURBO_REPO", "mlx-community/chatterbox-turbo-8bit"),
+            mlx_multilingual_repo=_str_env(
+                "TTS_MLX_MULTILINGUAL_REPO", "mlx-community/chatterbox-multilingual-v3"
+            ),
+            mlx_watermark=_bool_env("TTS_MLX_WATERMARK", True),
         )
 
     def slot_path(self, slot: int) -> Path:

@@ -90,7 +90,7 @@ COPY pyproject.toml uv.lock LICENSE ./
 # Every module main.py imports must be listed here. A missing one is not caught
 # by tests (they import from the source tree) and only surfaces as an
 # ImportError crash-loop after deploy.
-COPY config.py engine.py log_setup.py main.py memory.py chatterbox_engine.py whisper_verify.py install_engine.sh entrypoint.sh listen.py ./
+COPY config.py engine.py log_setup.py main.py memory.py memory_devices.py chatterbox_engine.py mlx_engine.py whisper_verify.py install_engine.sh entrypoint.sh listen.py ./
 # install_engine.sh is shared with Dockerfile.cpu.
 # spacy-pkuseg (a chatterbox dependency for Chinese segmentation) publishes no
 # cp314 wheel, so it is compiled from the locked sdist. git is needed so the
@@ -120,7 +120,7 @@ ENV AUDICLE_WRAPPER_VERSION=${WRAPPER_VERSION}
 # start-period is generous: the first boot downloads multi-GB model weights from
 # HuggingFace before the model loads and /health/live turns 200.
 HEALTHCHECK --interval=30s --timeout=10s --retries=5 --start-period=300s \
-    CMD python -I -c "import urllib.request,sys; sys.exit(0 if 200 <= urllib.request.urlopen('http://localhost:8000/health/live', timeout=4).status < 300 else 1)"
+    CMD python -I -c "import os,urllib.request,sys; sys.exit(0 if 200 <= urllib.request.urlopen('http://localhost:%s/health/live' % (os.environ.get('TTS_PORT','').strip() or 8000), timeout=4).status < 300 else 1)"
 
 # ``--factory`` so create_app() is called once with the configured engine.
 # ``--workers 1`` because the model holds GPU resources that don't survive

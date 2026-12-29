@@ -27,12 +27,6 @@ CVE-2025-69720
 # archives. The process runs as a nonroot UID with no capabilities.
 CVE-2026-9538
 
-# Owner: Audicle maintainers. Recheck: 2026-12-17. Added 0.64.0.
-# Debian 13 has no fixed openssl package. CVE-2026-107494 is a denial of
-# service through unbounded QUIC frame queueing; tinyproxy forwards TCP and
-# has no QUIC support.
-CVE-2026-107494
-
 # Owner: Audicle maintainers. Recheck: 2026-12-17. Added 0.62.1.
 # libsqlite3-0 (HIGH x3): the image installs 3.54.1-2 from Debian sid, which the
 # Debian security tracker lists as the fixed version, and the Dockerfile build
@@ -42,9 +36,30 @@ CVE-2026-119373
 CVE-2026-119374
 CVE-2026-119379
 
-# Owner: Audicle maintainers. Recheck: 2026-12-22. Added 0.63.0.
-# openssl, libssl3t64, openssl-provider-legacy (HIGH): memory-leak denial of
-# service in QUIC. Debian trixie has no fixed package (trivy status "affected").
-# Accepted by the operator on 2026-11-22; the 0.62.1 images carry the same
-# finding. Remove when trixie ships the fix.
-CVE-2026-124709
+# Owner: Audicle maintainers. Recheck: 2027-01-05. Added 1.0.0. Accepted 2026-12-29.
+# No fixed package available as of 2026-12-29. Remove each entry when a fixed
+# package is published.
+# dpkg (HIGH x1): CVE-2026-91094 is a flaw in dpkg's handling of quilt-format
+# source packages. The images run dpkg only while the image is built and never
+# unpack source packages at runtime.
+CVE-2026-91094
+
+# glibc, libc6 and libc-bin (HIGH x1): CVE-2026-146838 is a buffer overflow in
+# the character conversion routines. Debian has no fixed package; the installed
+# 2.41-12+deb13u6 is the newest available. Exposure depends on converting
+# attacker-supplied text between character sets through glibc. In the proxy
+# image, tinyproxy does not reference iconv, and the entrypoint and health check
+# run only sh, awk, sed, iptables, setpriv, nc, and tinyproxy. Accepted because
+# no fix exists and the deployed 0.64.6 images contain the same package.
+CVE-2026-146838
+
+# libsqlite3-0 (HIGH x3): CVE-2026-119586 is in the .recover command of the
+# sqlite3 command-line shell; the images install only the library.
+# CVE-2026-154739 and CVE-2026-154740 are heap overflows in FTS5. In the proxy
+# image, tinyproxy links only libc. The one installed package that links the
+# library is liblastlog2-2, which util-linux lslogins uses, and nothing in the
+# entrypoint or health check runs it. The image has no lastlog2 database,
+# Python, or sqlite3 shell, so no process opens a SQLite database.
+CVE-2026-119586
+CVE-2026-154739
+CVE-2026-154740

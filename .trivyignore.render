@@ -3,7 +3,7 @@
 # Do not pass this file to the app or tts scans.
 # Owner: Audicle maintainers. Recheck all retained entries: 2026-12-17.
 
-# -- render image only (python:3.12-slim + xvfb + mesa for Camoufox browser):
+# -- render image only (python:3.14-slim + xvfb + mesa for Camoufox browser):
 
 # Owner: Audicle maintainers. Recheck: 2026-12-17.
 # xserver-common / xvfb: Xvfb runs as uid 1000 with one screen and
@@ -23,15 +23,6 @@ CVE-2023-5574
 CVE-2026-6653
 
 # Owner: Audicle maintainers. Recheck: 2026-12-17.
-# libtiff6 (HIGH x1, "will_not_fix"): CVE-2026-36849 is a DoS via a large
-# SamplesPerPixel tag. libtiff is linked only by GTK's dynamically loaded GDK
-# Pixbuf TIFF loader; Camoufox/Gecko does not link it and does not route hostile
-# page images through GDK Pixbuf. The sidecar has no path that asks GTK to open a
-# local TIFF, so the vulnerable decoder is installed but unreachable. Debian
-# marks it will_not_fix for trixie. Added 0.48.3. Remove if a patch ships.
-CVE-2026-36849
-
-# Owner: Audicle maintainers. Recheck: 2026-12-17.
 # libtiff6 (HIGH x1, "affected"), added 0.56.9: CVE-2026-52490 is arbitrary
 # code execution in process_command_opts() in tools/tiffcrop.c. That code is
 # the tiffcrop CLI, which ships in libtiff-tools; the render image installs
@@ -42,15 +33,14 @@ CVE-2026-52490
 # Owner: Audicle maintainers. Recheck: 2026-12-17.
 # Debian 13 has no fixed package versions. The system libxml2 is present through
 # shared-mime-info and Mesa; its vulnerable Python bindings are not installed.
-# Python lxml bundles its own libxml2. Camoufox uses its own XML parser for
+# Camoufox uses its own XML parser for
 # pages; libxul has no undefined XML_Parse or XML_Parser symbols.
 CVE-2026-74860
 CVE-2026-86140
 # Added 0.58.0 under the same reasoning, no fixed Debian package yet:
-# libxml2 CVE-2026-86138, CVE-2026-86139, CVE-2026-86142, CVE-2026-86143,
+# libxml2 CVE-2026-86138, CVE-2026-86142, CVE-2026-86143,
 # CVE-2026-86144.
 CVE-2026-86138
-CVE-2026-86139
 CVE-2026-86142
 CVE-2026-86143
 CVE-2026-86144
@@ -90,12 +80,9 @@ CVE-2026-93523
 
 # xserver-common / xvfb 2:21.1.26-1 (CVE-2026-93516 added 0.61.0).
 CVE-2026-93516
-CVE-2026-109091
 CVE-2026-109092
-CVE-2026-109093
 CVE-2026-109095
 CVE-2026-109096
-CVE-2026-109903
 
 # libxi6 2:1.8.4-1.
 CVE-2026-109089
@@ -119,3 +106,17 @@ CVE-2026-137992
 # the fixes.
 CVE-2026-109094
 CVE-2026-109908
+
+# Owner: Audicle maintainers. Recheck: 2027-01-05. Added 1.0.0. Accepted 2026-12-29.
+# orjson (CRITICAL x1, HIGH x2): CVE-2026-120506 and CVE-2026-111186 (heap
+# buffer overflows during serialization) and CVE-2026-111182 (key cache
+# poisoning). orjson is installed as a dependency of the browser package
+# (camoucat -> camoucore -> fpgen). Only fpgen imports it: it parses fpgen's
+# hash-pinned model files, baked at build time, and serializes fpgen's own
+# constraint values. No Audicle render code imports it. Accepted by the owner
+# 2026-12-29: no fixed release exists (3.13.0 is the latest on PyPI, and the
+# scan of the rebuilt 1.0.0 image reports all three). Remove when a fixed
+# orjson is published; recheck 2027-01-05.
+CVE-2026-120506
+CVE-2026-111182
+CVE-2026-111186

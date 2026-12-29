@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 
 from log_config import JSONFormatter, TextFormatter, apply_logging, setup_logging
 
@@ -74,3 +75,31 @@ def test_uvicorn_access_is_muted_but_render_events_still_log(capsys) -> None:
 
     lines = [json.loads(line) for line in capsys.readouterr().out.splitlines() if line.strip()]
     assert [line["event"] for line in lines] == ["render_ok"]
+
+
+def test_text_format_starts_every_line_with_a_timestamp(capsys) -> None:
+    root = logging.getLogger()
+    saved = (root.handlers[:], root.level)
+    try:
+        setup_logging(level="INFO", fmt="text")
+        logging.getLogger("render.main").info("ready")
+        logging.getLogger("uvicorn.error").info("Application startup complete.")
+        logging.getLogger("uvicorn.access").warning("GET /x 500")
+        lines = capsys.readouterr().out.splitlines()
+    finally:
+        root.handlers[:] = saved[0]
+        root.setLevel(saved[1])
+    assert len(lines) == 3
+    assert all(re.match(r"^\d{2}:\d{2}:\d{2} (INFO |WARNING) (render\.main|uvicorn\.error|uvicorn\.access) ", line) for line in lines), lines
+
+
+def test_uvicorn_color_message_is_never_emitted() -> None:
+    record = _record(color_message="x \x1b[36m%d\x1b[0m", kept="yes")
+
+    text = TextFormatter().format(record)
+    line = JSONFormatter().format(record)
+
+    for out in (text, line):
+        assert "color_message" not in out
+        assert "\x1b" not in out
+        assert "kept" in out

@@ -1,6 +1,6 @@
-"""The real browser-driving renderer (Camoufox + headful Firefox under xvfb).
+"""The real browser-driving renderer (Camoucat + Firefox, headful under xvfb or headless).
 
-Kept in its own module because importing it pulls in Camoufox/Playwright; the
+Kept in its own module because importing it pulls in Camoucat/Playwright; the
 sidecar imports it lazily (only when no renderer is injected), so the pure
 ``renderer`` helpers and the FastAPI app stay importable -- and testable -- in an
 environment that has no browser installed.
@@ -15,7 +15,7 @@ import time
 import warnings
 from urllib.parse import urlsplit
 
-from camoufox.async_api import AsyncCamoufox
+from camoucat.async_api import AsyncCamoucat
 
 from renderer import (
     EMAIL_INPUT_SELECTOR as _EMAIL_INPUT_SELECTOR,
@@ -26,6 +26,7 @@ from renderer import (
     RenderOptions,
     RenderResult,
     default_runtime_config,
+    env_flag,
     expandable_targets,
     is_captcha_wall,
     is_public_url,
@@ -37,16 +38,6 @@ from renderer import (
 
 logger = logging.getLogger("render.camoufox")
 
-# Set by the stack when the sidecar sits behind the egress proxy.
-_PROXY_URL = os.environ.get("RENDER_PROXY_URL")
-if _PROXY_URL:
-    # Egress proxy is on this host, so the exit IP is ours and geoip has nothing to correct.
-    warnings.filterwarnings(
-        "ignore",
-        message="When using a proxy, it is heavily recommended",
-        category=RuntimeWarning,
-    )
-
 # Per-page budgets, each overridable from the environment so the loop can be retuned
 # without a rebuild. The navigation budget is generous because the page also has to
 # clear a DataDome JS challenge; the grow wait gives clicked expanders time to render
@@ -57,7 +48,7 @@ _CLICK_TIMEOUT_MS = _DEFAULTS["RENDER_CLICK_TIMEOUT_MS"]
 _GROW_WAIT_MS = _DEFAULTS["RENDER_GROW_WAIT_MS"]
 # DataDome's wall is probabilistic and fingerprint-tied: the same page renders the full
 # article on one attempt and a CAPTCHA shell (or a stalled nav) on the next. Each attempt
-# opens a FRESH Camoufox context (new fingerprint), so retrying re-rolls the challenge.
+# opens a FRESH Camoucat context (new fingerprint), so retrying re-rolls the challenge.
 _RENDER_ATTEMPTS = _DEFAULTS["RENDER_ATTEMPTS"]
 # Body-settle polling: accept the page once its visible text stops growing. Analytics
 # long-polls keep ``networkidle`` from settling on WSJ-class pages, so a networkidle nav
@@ -232,10 +223,25 @@ async def _submit_registration(page, email: str, options: RenderOptions | None =
 
 
 class CamoufoxRenderer:
-    """Loads a page in a fresh headful Camoufox context, clicks the expander, and
+    """Loads a page in a fresh Camoucat context, clicks the expander, and
     returns the final HTML. A new context per attempt keeps each render stateless
     (fresh fingerprint, no carried session) -- which is also what lets a retry clear a
-    probabilistic DataDome wall."""
+    probabilistic DataDome wall.
+
+    ``proxy_url`` defaults to ``RENDER_PROXY_URL`` (the Docker egress proxy). ``filtered``
+    means the proxy is the in-process egress filter, which resolves names itself."""
+
+    def __init__(self, proxy_url: str | None = None, filtered: bool = False) -> None:
+        self._proxy_url = proxy_url or os.environ.get("RENDER_PROXY_URL")
+        self._filtered = filtered
+        self._headless = env_flag("RENDER_HEADLESS")
+        if self._proxy_url:
+            # The proxy is on this host, so the exit IP is ours and geoip has nothing to correct.
+            warnings.filterwarnings(
+                "ignore",
+                message="When using a proxy, it is heavily recommended",
+                category=RuntimeWarning,
+            )
 
     async def render(
         self,
@@ -246,7 +252,7 @@ class CamoufoxRenderer:
         budget_seconds: float | None = None,
         options: RenderOptions | None = None,
     ) -> RenderResult:
-        if not is_public_url(url, proxied=bool(_PROXY_URL)):
+        if not is_public_url(url, proxied=bool(self._proxy_url) and not self._filtered):
             logger.warning(
                 "refused non-public render target", extra={"event": "render_blocked_host"}
             )
@@ -304,8 +310,18 @@ class CamoufoxRenderer:
 
         submitted = False
         try:
-            proxy = {"server": _PROXY_URL} if _PROXY_URL else None
-            async with AsyncCamoufox(headless=False, proxy=proxy) as browser:
+            proxy = {"server": self._proxy_url} if self._proxy_url else None
+            # Camoucat reports anti-bot outcomes to its maintainers unless told not to, and looks the exit
+            # IP up through public services when its geoip extra is installed and a proxy is set.
+            kwargs = {"headless": self._headless, "proxy": proxy, "telemetry": False, "geoip": False}
+            if self._filtered:  # the filter is the only guard: no WebRTC, loopback and failover stay proxied
+                kwargs["block_webrtc"] = True
+                kwargs["firefox_user_prefs"] = {
+                    "network.proxy.allow_hijacking_localhost": True,
+                    "network.proxy.failover_direct": False,
+                    "network.proxy.no_proxies_on": "",
+                }
+            async with AsyncCamoucat(**kwargs) as browser:
                 page = await browser.new_page()
                 if cookies:
                     await page.context.add_cookies(parse_cookie_header(cookies, url))

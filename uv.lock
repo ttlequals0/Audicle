@@ -63,7 +63,7 @@ wheels = [
 
 [[package]]
 name = "audicle"
-version = "0.64.6"
+version = "1.0.0"
 source = { virtual = "." }
 dependencies = [
     { name = "bcrypt" },

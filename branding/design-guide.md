@@ -43,7 +43,7 @@ Change a token in `tokens.json`, then run `node scripts/sync_design_tokens.mjs`.
 
 Use black text on filled green controls. Pair status colors with a readable label; color alone must not communicate success, failure, or selection. Use opacity only for disabled controls, not secondary text.
 
-Normal text must meet the [WCAG minimum contrast ratio of 4.5:1](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html). These pairs are calculated from the token values using relative luminance, rounded here to two decimal places:
+Normal text must meet the [WCAG minimum contrast ratio of 4.5:1](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html). These pairs are calculated from the token values using relative luminance, rounded to two decimal places:
 
 | Pair | Contrast ratio |
 | --- | --- |
@@ -57,7 +57,7 @@ Normal text must meet the [WCAG minimum contrast ratio of 4.5:1](https://www.w3.
 
 Use `font-sans` for headings, navigation, labels, explanations, buttons, and episode metadata. It resolves to Satoshi, then system fonts. Reserve `font-mono` for code editors and raw diagnostic values. Home, Feed, login, settings help, player controls, and notices use Satoshi throughout. The wordmark uses Satoshi at weight 700 with `-0.02em` tracking.
 
-Satoshi loads from the single-family Fontshare URL in `frontend/index.html`; font files are not committed. A computed font-family does not prove the webfont loaded, so check for a loaded Satoshi face in `document.fonts`. If Fontshare is unreachable, the system sans fallback stays readable.
+Satoshi loads from the single-family Fontshare URL in `frontend/index.html`; font files are not committed. A computed font-family does not prove the webfont loaded, so check for a loaded Satoshi face in `document.fonts`. If Fontshare is unreachable, the system sans fallback remains readable.
 
 The following scale uses the default root size of 16 px. Use rem units in CSS so browser text settings still apply.
 
@@ -72,7 +72,7 @@ The following scale uses the default root size of 16 px. Use rem units in CSS so
 | Compact action or navigation detail | 0.8125 rem / 13 px | 400 or 700 | Category description |
 | Compact metadata | 0.75 rem / 12 px | 400 or 500 | Version, duration, episode source |
 
-Touch-device form controls use at least 16 px to avoid automatic input zoom. Use sentence case for new labels. Keep acronyms, such as API, RSS, and TTS, uppercase. Show units in labels, such as "Target chapter length (seconds)". Do not use environment variable names as the only user-facing label.
+Touch-device form controls use at least 16 px to avoid automatic input zoom. Use sentence case for new labels. Keep acronyms, such as API, RSS, and TTS, uppercase. Display units in labels, such as "Target chapter length (seconds)". Do not use environment variable names as the only user-facing label.
 
 ## Layout and spacing
 
@@ -92,52 +92,52 @@ Touch-device form controls use at least 16 px to avoid automatic input zoom. Use
 | Major group gap | 1.5 rem / 24 px |
 | Numeric field maximum width (`.field-num`) | 10 rem / 160 px |
 | Short dropdown maximum width (`.field-select-sm`) | 16 rem / 256 px |
-| Small / medium / large radius | 6 px / 8 px / 12 px |
+| Small, medium, and large radius | 6 px / 8 px / 12 px |
 | Interactive target | At least 44 px high; icon and compact buttons also at least 44 px wide |
 
-Keep a single content column inside settings categories. On smaller screens, replace the side navigation with the labeled native category selector. Allow descriptions and save feedback to wrap. Do not squeeze desktop navigation into horizontally scrolling tabs. Size numeric inputs and short fixed-option selects to fit their content rather than stretching them across the full column. Give selects with long option labels, such as Site overrides strategy selectors, enough width to avoid truncation on desktop.
+Keep a single content column within settings categories. On smaller screens, replace the side navigation with the labeled native category selector. Allow descriptions and save feedback to wrap. Do not squeeze desktop navigation into horizontally scrolling tabs. Size numeric inputs and short fixed-option selects to fit their content rather than stretching them across the full column. Give selects with long option labels, such as the strategy selectors in Site overrides, enough width to avoid truncation on desktop.
 
 ## Components and states
 
 | Component | Rules |
 | --- | --- |
-| `.btn-primary` | Filled green with black text. Use for the main action in a form. Show progress and disable while submitting. |
+| `.btn-primary` | Filled green with black text. Use for the main action in a form. Display progress and disable the button while submitting. |
 | `.btn-ghost` | Secondary action with a quiet border. Buttons, links, and upload labels share its inline-flex target. Upload labels display focus when their hidden file input is focused. |
 | `.btn-danger` | Reserve for deletion or destructive changes. Explain consequences and retain existing confirmation behavior. |
 | Search | Use the shared magnifying-glass icon and clear action. Clear and Escape reset the query and return focus to the input. Keep `.settings-search-status` in a single horizontal flex row when space allows. |
 | `.field`, `.field-num`, `.field-select-sm`, and `.label` | Every control requires an associated label. Placeholders supplement labels. Keep focus visible and secret fields masked. Use `.field-num` for numeric values and `.field-select-sm` for short fixed-option dropdowns. |
 | `.toggle` | Use a button with `role="switch"`, `aria-checked`, and a readable name. Retain the visible keyboard focus outline. |
-| `.section` | Show a short heading and a one-sentence summary before expansion. Avoid repeating long instructions in the collapsed header. |
+| `.section` | Display a short heading and a one-sentence summary before expansion. Avoid repeating long instructions in the collapsed header. |
 | `.card` | Use for feed or job content. Do not make a passive card look like a button. |
 | Home list headers | The Books and Articles sections share one muted, collapsible header: a small `text-mute` toggle with a count, `aria-expanded`, and a rotating chevron. Separate Book metadata items with middle dots, and place upload errors directly beneath the file dropzone. |
-| `.rule-card` | One bordered block per editable item in a list, including Site overrides, Feed rules, and Pronunciation corrections. Passive, with no hover state. Keep one rule per card and nest its details inside. |
-| `.feed-pill-btn` | Wrap clickable filter badges in a transparent 44 px button that contains a compact `.format-badge`, so touch targets remain at least 44 px without inflating the visible pill. |
+| `.rule-card` | One bordered block per editable item in a list, including Site overrides, Feed rules, and Pronunciation corrections. Passive, with no hover state. Keep one rule per card and nest its details within the card. |
+| `.feed-pill-btn` | Wrap clickable filter badges in a transparent 44-px button that contains a compact `.format-badge`, so touch targets remain at least 44 px without inflating the visible pill. |
 | `ActionMenu` | Label menu triggers with text and a chevron; omit unrelated prefix glyphs. |
-| `AudioPlayer` | Paint a 4 px progress rail inside a 44 px `<input type="range">` touch target. Retain browser controls for voice and chime previews; use `AudioPlayer` for episodes. |
+| `AudioPlayer` | Paint a 4-px progress rail within a 44-px `<input type="range">` touch target. Retain browser controls for voice and chime previews; use `AudioPlayer` for episodes. |
 | `EpisodeArtwork` | Fall back to `/media/default.jpg` before rendering a solid tile if a per-episode cover image fails to load. |
-| `Setup` and `VoicesWidget` | Use the 42 rem card width, a `Step N of M` counter over `.setup-steps`, and a bordered footer for step navigation. Hide `OpenModeBanner` and duplicate open-mode password warnings on `/setup`. Hide the `Audition sample text` box until at least one voice slot is filled. |
+| `Setup` and `VoicesWidget` | Use the 42-rem card width, a `Step N of M` counter over `.setup-steps`, and a bordered footer for step navigation. Hide `OpenModeBanner` and duplicate open-mode password warnings on `/setup`. Hide the `Audition sample text` box until at least one voice slot is filled. |
 | `.tag` | Keep the status word visible. Processing and queued animation stops with reduced motion enabled. |
 | `.save-bar` | Appears for pending generic settings or save feedback. Remains available across categories, reports the total unsaved count, and uses `surface`, `line_strong`, and a shadow to separate from scrolling cards behind it. |
 | Reset to defaults | Secondary action for generic settings. It modifies the draft and still requires Save settings. Prompt resets and clearing corrections save immediately. |
 
-Loading must say what is loading. Errors must explain the failure and offer the available recovery action. Empty search results must show the query and a way back. Use `role="alert"` for errors and `role="status"` for nonblocking results.
+Loading must say what is loading. Errors must explain the failure and offer the available recovery action. Empty search results must display the query and a way back. Use `role="alert"` for errors and `role="status"` for nonblocking results.
 
 ## Settings information architecture
 
 | Category | Put these settings here |
 | --- | --- |
-| Content | Article extraction, website overrides, cleanup, prompts, uploaded documents |
-| Voice | Reference voices, speech generation, pronunciation, verification, audio output |
-| Publishing | Podcast metadata, artwork, chapters, RSS access, episode retention |
-| Services | AI provider, endpoint URLs, external request budgets, webhooks, sidecar configuration |
-| System | Admin access, login/session policies, job limits, logging, version and diagnostics |
+| Content | Article extraction, website overrides, cleanup, prompts, and uploaded documents |
+| Voice | Reference voices, speech generation, pronunciation, verification, and audio output |
+| Publishing | Podcast metadata, artwork, chapters, RSS access, and episode retention |
+| Services | AI provider, endpoint URLs, external request budgets, webhooks, and sidecar configuration |
+| System | Admin access, login and session policies, job limits, logging, version, and diagnostics |
 
 - Put every section in exactly one category. Add a summary that answers what the user can change there.
 - Default to Content. Use `/settings?category=publishing` for a category link. Unknown categories fall back to Content.
 - Search all categories regardless of the selection. Match section names, summaries, readable labels, and technical keys. Add widget control names to `WIDGET_SEARCH_TERMS`. Keep provider-dependent fields scoped to the selected provider.
 - Open matching sections during search, then restore the previous disclosure state when search clears. Escape and Clear search return focus to the search input.
-- Preserve drafts across category changes, collapsed sections, search, and browser Back while Settings remains mounted. Reloading or leaving Settings still discards unsaved drafts.
-- Mount an editor when first opened; retain it while hidden. Do not load every widget merely to search its text.
+- Preserve drafts across category changes, collapsed sections, search, and browser Back as long as Settings remains mounted. Reloading or leaving Settings still discards unsaved drafts.
+- Mount an editor when first opened; retain it when hidden. Do not load every widget merely to search its text.
 - Include every runtime key in a group or dedicated widget, with a readable label and search coverage.
 - Keep generic settings saves and independent widget saves distinct. Changing categories must not save anything automatically.
 

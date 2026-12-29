@@ -157,6 +157,19 @@ def test_generated_token_is_created_once_and_logged_once(
     assert len(lines) == 1
     assert lines[0].levelno == logging.WARNING
     assert "setup" in lines[0].getMessage().lower()
+    assert "docker compose logs app" in lines[0].getMessage()
+
+
+def test_mac_app_token_log_names_the_launcher_log(
+    open_env: Path, caplog, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AUDICLE_MAC_APP", "true")
+    get_settings.cache_clear()
+    with _client():
+        token = _stored_token(open_env)
+    line = next(r.getMessage() for r in caplog.records if token in r.getMessage())
+    assert "web.log" in line
+    assert "docker" not in line
 
 
 def test_token_is_never_returned_by_a_route(open_env: Path) -> None:

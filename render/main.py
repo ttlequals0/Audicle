@@ -17,6 +17,8 @@ from __future__ import annotations
 import hmac
 import logging
 import os
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from importlib import metadata
 from pathlib import Path
 from typing import Literal
@@ -26,8 +28,9 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from egress_filter import EgressFilter
 from log_config import apply_logging, setup_logging
-from renderer import Renderer, RenderOptions, RenderResult, default_runtime_config
+from renderer import Renderer, RenderOptions, RenderResult, default_runtime_config, env_flag
 
 setup_logging()
 logger = logging.getLogger("render.main")
@@ -90,13 +93,13 @@ class LoggingRequest(BaseModel):
     values: LoggingValues
 
 
-def _default_renderer() -> Renderer:
+def _default_renderer(proxy_url: str | None = None, filtered: bool = False) -> Renderer:
     """Construct the real Camoufox renderer. Imported here, not at module top, so
     the app imports without Camoufox present (tests inject a fake instead)."""
 
     from camoufox_renderer import CamoufoxRenderer
 
-    return CamoufoxRenderer()
+    return CamoufoxRenderer(proxy_url=proxy_url, filtered=filtered)
 
 
 SECRET_HEADER = "X-Audicle-Service-Secret"
@@ -126,10 +129,30 @@ class ServiceSecretMiddleware:
 
 
 def create_app(renderer: Renderer | None = None) -> FastAPI:
-    app = FastAPI(title="Audicle render sidecar", version=__version__)
+    filter_enabled = env_flag("RENDER_EGRESS_FILTER")
+    if filter_enabled and os.environ.get("RENDER_PROXY_URL"):
+        raise ValueError("RENDER_EGRESS_FILTER and RENDER_PROXY_URL cannot both be set")
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        if not filter_enabled:
+            yield
+            return
+        egress = EgressFilter()
+        url = await egress.start()
+        if app.state.renderer is None:
+            app.state.renderer = _default_renderer(proxy_url=url, filtered=True)
+        try:
+            yield
+        finally:
+            await egress.stop()
+
+    app = FastAPI(title="Audicle render sidecar", version=__version__, lifespan=lifespan)
     if secret := os.environ.get("RENDER_SERVICE_SECRET"):
         app.add_middleware(ServiceSecretMiddleware, secret=secret)
-    app.state.renderer = renderer if renderer is not None else _default_renderer()
+    if renderer is None and not filter_enabled:
+        renderer = _default_renderer()
+    app.state.renderer = renderer  # with the filter, built in lifespan once its port is known
     log_defaults = {
         "LOG_LEVEL": os.environ.get("LOG_LEVEL", "INFO").upper(),
         "LOG_FORMAT": os.environ.get("LOG_FORMAT", "json"),

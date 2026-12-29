@@ -196,15 +196,25 @@ class HealthResponse(BaseModel):
 
 
 def _turbo_factory() -> Engine:
+    cfg = Config.from_env()
+    if cfg.device == "mlx":
+        from mlx_engine import MlxEngine  # lazy: keeps mlx out of every other device
+
+        return MlxEngine(cfg)
     from chatterbox_engine import ChatterboxEngine  # lazy: heavy deps
 
-    return ChatterboxEngine(Config.from_env())
+    return ChatterboxEngine(cfg)
 
 
 def _multilingual_factory() -> Engine:
+    cfg = Config.from_env()
+    if cfg.device == "mlx":
+        from mlx_engine import MlxMultilingualEngine  # lazy: keeps mlx out of every other device
+
+        return MlxMultilingualEngine(cfg)
     from chatterbox_engine import ChatterboxMultilingualEngine  # lazy: heavy deps
 
-    return ChatterboxMultilingualEngine(Config.from_env())
+    return ChatterboxMultilingualEngine(cfg)
 
 
 # name -> factory. Language tables come from the engine classes; constructing

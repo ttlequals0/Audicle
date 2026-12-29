@@ -59,7 +59,7 @@ services:
         max-file: "3"
 
   render:
-    # Stealth headful-render sidecar (Camoufox + xvfb), CPU-only. Clicks the
+    # Stealth headful-render sidecar (Camoucat + xvfb), CPU-only. Clicks the
     # "EXPAND TO CONTINUE READING" gate to recover full article bodies (e.g.
     # inc.com). Internal only -- never expose this; the app reaches it at
     # RENDER_URL=http://render:8000 by default. Disable it in Settings.

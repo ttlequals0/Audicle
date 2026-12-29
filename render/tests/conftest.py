@@ -1,14 +1,14 @@
-"""Camoufox is not installed in the test environment (the sidecar imports it lazily so
+"""Camoucat is not installed in the test environment (the sidecar imports it lazily so
 the pure helpers stay testable), so a stub module stands in for it."""
 
 import sys
 import types
 
-_camoufox = types.ModuleType("camoufox")
-_async_api = types.ModuleType("camoufox.async_api")
-_async_api.AsyncCamoufox = object
-sys.modules.setdefault("camoufox", _camoufox)
-sys.modules.setdefault("camoufox.async_api", _async_api)
+_camoucat = types.ModuleType("camoucat")
+_async_api = types.ModuleType("camoucat.async_api")
+_async_api.AsyncCamoucat = object
+sys.modules.setdefault("camoucat", _camoucat)
+sys.modules.setdefault("camoucat.async_api", _async_api)
 
 import pytest  # noqa: E402
 

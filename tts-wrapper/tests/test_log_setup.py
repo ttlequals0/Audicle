@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import json
 import logging
+import re
 import subprocess
 import sys
 import threading
@@ -160,3 +161,29 @@ def test_progress_bars_are_disabled_before_tqdm_can_import() -> None:
         check=False,
     )
     assert result.stdout.strip() == "1", result.stderr
+
+
+_TEXT_LINE = re.compile(r"^\d{2}:\d{2}:\d{2} (INFO |WARNING) (tts\.main|uvicorn\.error|uvicorn\.access) ")
+
+
+def test_text_format_starts_every_line_with_a_timestamp(json_logging) -> None:
+    logging.captureWarnings(False)
+    setup_logging("INFO", "text")
+    logging.getLogger("tts.main").info("ready")
+    logging.getLogger("uvicorn.error").info("Application startup complete.")
+    logging.getLogger("uvicorn.access").warning("GET /x 500")
+    lines = json_logging.readouterr().out.splitlines()
+    assert len(lines) == 3
+    assert all(_TEXT_LINE.match(line) for line in lines), lines
+
+
+@pytest.mark.parametrize("fmt", ["text", "json"])
+def test_uvicorn_color_message_is_never_emitted(json_logging, fmt) -> None:
+    setup_logging("INFO", fmt)
+    logging.getLogger("uvicorn.error").info(
+        "Started", extra={"color_message": "x \x1b[36m%d\x1b[0m", "kept": "yes"}
+    )
+    out = json_logging.readouterr().out
+    assert "color_message" not in out
+    assert "\x1b" not in out
+    assert "kept" in out
