@@ -187,11 +187,11 @@ The allow-list, the request building, and the cookie rules are pure functions in
 | `GET /api/v1/jobs?status=processing` and `status=queued`, `per_page=1` | Job count from the `X-Total-Count` header: keep awake, quit and restart confirmations |
 | `GET /api/v1/culvert` | Culvert state for the status line and keep awake |
 | `GET /api/v1/feeds` | The feed address for Add to my phone |
-| `GET https://api.github.com/repos/ttlequals0/Audicle/releases/latest` | Update notice every 6 hours |
+| `GET /api/v1/app/update` on the local server, every 30 minutes while the server runs | Update notice |
 | Hugging Face download of `mlx-community/chatterbox-turbo-8bit` | First-run model download |
 | `render/fetch_browser.py` for the build in `CAMOUFOX_BROWSER` and the digest in `CAMOUFOX_BROWSER_SHA256` (runs `camoufox fetch`) | First-run browser download |
 
-Audicle has no launcher-only endpoints. The admin calls reuse the session cookie from the app window's web view, so they respond only after you sign in there or when no password is set. Until then, the job count reads as 0. The launcher sends no analytics and makes no other network calls.
+`GET /api/v1/app/update` is launcher-only: the server responds only to a loopback peer that sends the launcher secret, and the launcher sends no session cookie with the request. The server performs the release check, and the "Check for updates daily" switch in Settings controls it. The launcher does not contact GitHub. The other admin calls reuse the session cookie from the app window's web view, so they respond only after you sign in there or when no password is set. Until then, the job count reads as 0. The launcher sends no analytics. Its only network calls other than those to the local server are the two first-run downloads in the table.
 
 ## Menu and behavior
 
