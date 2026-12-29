@@ -46,7 +46,7 @@ def _remote_backend(settings: Settings) -> bool:
 
 
 def job_ready(settings: Settings) -> bool:
-    """Use to gate job submission and spot a configured install: any filled slot, named or not, or a remote backend."""
+    """Use to gate job submission: any filled slot or a remote backend."""
 
     return _remote_backend(settings) or bool(filled_slots())
 
