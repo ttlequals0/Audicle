@@ -46,6 +46,7 @@ _STANDARD_RECORD_ATTRS = frozenset(
         "message",
         "asctime",
         "taskName",
+        "color_message",
     }
 )
 # uvicorn installs its own handlers; folding them into the root logger keeps the

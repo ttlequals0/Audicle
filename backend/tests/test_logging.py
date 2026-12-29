@@ -121,3 +121,17 @@ def test_setup_logging_is_idempotent_and_does_not_leak_handlers(
     logging.getLogger("test.once").info("single")
     lines = [ln for ln in capsys.readouterr().out.strip().splitlines() if "single" in ln]
     assert len(lines) == 1
+
+
+@pytest.mark.parametrize("fmt", ["text", "json"])
+def test_uvicorn_color_message_is_never_emitted(
+    capsys: pytest.CaptureFixture[str], fmt: str
+) -> None:
+    setup_logging(level="INFO", fmt=fmt)
+    logging.getLogger("test.color").info(
+        "Started", extra={"color_message": "x \x1b[36m%d\x1b[0m", "kept": "yes"}
+    )
+    out = capsys.readouterr().out
+    assert "color_message" not in out
+    assert "\x1b" not in out
+    assert "kept" in out

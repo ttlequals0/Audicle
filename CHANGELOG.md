@@ -66,6 +66,7 @@ work lives under `[Unreleased]`.
 
 ### Fixed
 
+- The app and render logs no longer include uvicorn's `color_message` field, which contained raw ANSI escape codes in JSON and text output.
 - A feed with an author but no email, or an email but no author, returned 500 for every RSS request. The feed now omits `itunes:owner` unless both are set, and it omits the author tag if only an email is set.
 - Whisper and the wrapper's memory checks now use the GPU selected by `cuda:N`.
 - Error and hint wording is consistent. The setup token refusal reads "Setup token is missing or incorrect." The lockout reads "Account locked until <ISO time>." on both the login and setup routes. The key step refusal ends with a period. The encryption notice uses "it" for one secret and "they" for more. The setup page load error reads "Setup progress could not be loaded." Format lists use a serial comma.
