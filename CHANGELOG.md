@@ -6,6 +6,8 @@ work lives under `[Unreleased]`.
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-28
+
 ### Added
 
 - `TTS_DEVICE=mlx` runs Chatterbox Turbo and Multilingual on Apple GPUs through MLX, for the Mac app. `TTS_MLX_TURBO_REPO`, `TTS_MLX_MULTILINGUAL_REPO`, and `TTS_MLX_WATERMARK` set the model repositories and whether the wrapper applies the PerTh watermark that the MLX ports skip. The model names, voice slots, `/health` memory fields, and out-of-memory restart behave as on the other devices, and `/health` adds `vram_peak_mb` on MLX only. MLX is imported only when this device is selected, so Docker and Linux installs need no change.
