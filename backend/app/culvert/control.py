@@ -83,14 +83,17 @@ async def update(
     server_url: str | None = None,
     confirm: bool | None = None,
     feed_access: str | None = None,
-) -> None:
-    """Apply the change in one settings transaction."""
+) -> bool:
+    """Apply the change in one settings transaction.
+
+    Returns whether feed keys were required before the change, read in that transaction."""
     db = settings_db(settings)
     if feed_access is not None:
         enabled = feed_access == "culvert"
     if enabled is not False or server_url is not None:
         await warm_crypto(db)
     with db.settings_transaction() as txn:
+        keys_before = feeds.default_auth_enabled(txn)
         current = runtime_settings.overlay_from_conn(settings, txn)
         if feed_access is not None:
             setup.set_feed_access(txn, feed_access)
@@ -98,7 +101,7 @@ async def update(
         want_enabled = was_enabled if enabled is None else enabled
         supplied = server_url is not None
         if not want_enabled and not was_enabled and not supplied:
-            return
+            return keys_before
 
         old_url = current.CULVERT_SERVER_URL
         new_url = old_url if server_url is None else server_url
@@ -136,3 +139,4 @@ async def update(
     if want_enabled or moved or was_enabled:
         status.request_reconnect(db)
     logger.info("culvert updated", extra={"enabled": want_enabled, "relay_moved": moved})
+    return keys_before

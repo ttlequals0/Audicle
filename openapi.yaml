@@ -4786,8 +4786,13 @@ components:
           type: boolean
           title: Configured
         available:
-          type: boolean
+          anyOf:
+          - type: boolean
+          - type: 'null'
           title: Available
+        degraded:
+          type: boolean
+          title: Degraded
         probed:
           type: boolean
           title: Probed
@@ -4825,6 +4830,7 @@ components:
       - backend
       - configured
       - available
+      - degraded
       - probed
       - detail
       - model_loaded

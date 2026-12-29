@@ -54,7 +54,6 @@ def _view(settings: Settings, conn: sqlite3.Connection) -> CulvertOut:
     db = settings_db(settings)
     state = culvert_state(settings, db, identity_when_off=True)
     exists = identity.identity_exists(db)
-    default = feeds.get_default(conn)
     return CulvertOut(
         enabled=state.enabled,
         server_url=state.server_url,
@@ -63,7 +62,7 @@ def _view(settings: Settings, conn: sqlite3.Connection) -> CulvertOut:
         rotation=status.rotation_view(db),
         identity_exists=exists,
         crypto_ready=secrets_crypto.is_available(),
-        feed_auth_enabled=bool(feeds.effective(default, default).auth_enabled),
+        feed_auth_enabled=feeds.default_auth_enabled(conn),
     )
 
 
@@ -81,15 +80,15 @@ async def put_culvert(
     conn: Annotated[sqlite3.Connection, Depends(get_conn)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> CulvertPutOut:
-    keys_before = _view(settings, conn).feed_auth_enabled
     try:
-        await control.update(
+        keys_before = await control.update(
             settings, enabled=body.enabled, server_url=body.server_url, confirm=body.confirm
         )
     except control.CulvertUpdateError as exc:
         raise exc.to_http() from exc
     view = _view(settings, conn)
-    return CulvertPutOut(**view.model_dump(), feed_auth_turned_on=view.feed_auth_enabled and not keys_before)
+    turned_on = view.feed_auth_enabled and not keys_before
+    return CulvertPutOut(**view.model_dump(), feed_auth_turned_on=turned_on)
 
 
 @router.post(

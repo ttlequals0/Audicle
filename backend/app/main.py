@@ -25,6 +25,7 @@ from app.api.health import router as health_router
 from app.api.media import router as media_router
 from app.api.openapi import schema_for
 from app.api.rss import router as rss_router
+from app.api.v1 import system as system_status
 from app.api.v1.auth import _LOGIN_LIMITER
 from app.api.v1.router import router as v1_router
 from app.config import Settings, get_settings
@@ -40,6 +41,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
     bootstrap(settings, process_label="web")
     app.state.started_at = time.monotonic()
+
     async def refresh_logging() -> None:
         while True:
             try:
@@ -57,6 +59,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         task.cancel()
         with suppress(asyncio.CancelledError):
             await task
+        await system_status.stop_probe()
     logging.getLogger("app.main").info("Audicle shutting down", extra={"event": "app_stopping"})
 
 

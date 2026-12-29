@@ -275,6 +275,13 @@ def effective(feed: Feed, default: Feed) -> Feed:
     )
 
 
+def default_auth_enabled(conn: sqlite3.Connection) -> bool:
+    """Whether the default feed requires a key, environment fallback included."""
+
+    default = get_default(conn)
+    return bool(effective(default, default).auth_enabled)
+
+
 def effective_auth(feed: Feed, default: Feed) -> tuple[bool, str | None]:
     """Effective ``(enabled, key)`` of ``feed`` for the route guard.
 

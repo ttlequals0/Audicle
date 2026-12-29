@@ -3880,3 +3880,83 @@ async def test_stage_tts_logs_metrics_on_accepted_chunk(
     assert rec.secs_per_input_char == pytest.approx(2.0 / len("original chunk text"))
     assert rec.duration_ratio_punct > 0
     assert hasattr(rec, "rms_cv") and hasattr(rec, "repeat_max_similarity")
+
+
+def _tts_outcome(env: Path) -> dict | None:
+    from app.services import service_events
+
+    with database.connection(env) as conn:
+        return service_events.last(conn, service_events.KIND_TTS)
+
+
+async def _run_observed(env: Path) -> None:
+    job = _seed_job(env)
+    await pipeline._stage_tts_observed(job, ["a"], get_settings(), ["a"])
+
+
+async def test_tts_outcome_success_when_a_chunk_was_synthesized(
+    env: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    database.run_migrations(env)
+    from app.services import tts
+
+    async def _fake_generate(**_kw):
+        return tts.GenerateResult(wav_path="/tmp/x.wav", duration_secs=1.0, sample_rate=24000)
+
+    async def _stage(*_a, **_kw):
+        await pipeline._synthesize(text="a")
+        return []
+
+    monkeypatch.setattr(tts, "generate_chunk_with_retry", _fake_generate)
+    monkeypatch.setattr(pipeline, "_stage_tts", _stage)
+    await _run_observed(env)
+    assert _tts_outcome(env)["outcome"] == "success"
+
+
+async def test_tts_outcome_failure_carries_the_client_exception_class(
+    env: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    database.run_migrations(env)
+    from app.services import tts
+
+    async def _fake_generate(**_kw):
+        raise tts.TTSProviderError("down")
+
+    async def _stage(*_a, **_kw):
+        await pipeline._synthesize(text="a")
+        return []
+
+    monkeypatch.setattr(tts, "generate_chunk_with_retry", _fake_generate)
+    monkeypatch.setattr(pipeline, "_stage_tts", _stage)
+    with pytest.raises(tts.TTSProviderError):
+        await _run_observed(env)
+    event = _tts_outcome(env)
+    assert event["outcome"] == "failure"
+    assert event["error_class"] == "TTSProviderError"
+
+
+async def test_tts_outcome_not_recorded_when_nothing_was_synthesized(
+    env: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    database.run_migrations(env)
+
+    async def _all_cached(*_a, **_kw):
+        return []
+
+    monkeypatch.setattr(pipeline, "_stage_tts", _all_cached)
+    await _run_observed(env)
+    assert _tts_outcome(env) is None
+
+
+async def test_non_tts_failure_in_the_stage_is_not_a_tts_failure(
+    env: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    database.run_migrations(env)
+
+    async def _disk_full(*_a, **_kw):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(pipeline, "_stage_tts", _disk_full)
+    with pytest.raises(OSError):
+        await _run_observed(env)
+    assert _tts_outcome(env) is None

@@ -24,6 +24,17 @@ logger = logging.getLogger("app.services.service_events")
 KIND_LLM = "llm"
 KIND_TTS = "tts"
 _WRITE_TIMEOUT_SECONDS = 2.0
+_warned_kinds: set[str] = set()
+
+
+def _log_write_failure(kind: str, exc: Exception) -> None:
+    if kind in _warned_kinds:
+        return
+    _warned_kinds.add(kind)
+    logger.warning(
+        "Recording service event failed",
+        extra={"kind": kind, "error_class": type(exc).__name__},
+    )
 
 
 def record(
@@ -49,15 +60,15 @@ def record(
                 "error_class = excluded.error_class",
                 (kind, at, "success" if success else "failure", provider, model, error_class),
             )
-    except Exception:
-        logger.debug("Recording service event failed", extra={"kind": kind}, exc_info=True)
+    except Exception as exc:
+        _log_write_failure(kind, exc)
 
 
-async def _record_off_loop(data_dir: Path, kind: str, **fields: Any) -> None:
+async def record_off_loop(data_dir: Path, kind: str, **fields: Any) -> None:
     try:
         await asyncio.to_thread(record, data_dir, kind, **fields)
-    except Exception:
-        logger.debug("Recording service event failed", extra={"kind": kind}, exc_info=True)
+    except Exception as exc:
+        _log_write_failure(kind, exc)
 
 
 @contextlib.asynccontextmanager
@@ -72,11 +83,11 @@ async def observe(
     try:
         yield
     except Exception as exc:
-        await _record_off_loop(
+        await record_off_loop(
             data_dir, kind, success=False, provider=provider, model=model, error=exc
         )
         raise
-    await _record_off_loop(data_dir, kind, success=True, provider=provider, model=model)
+    await record_off_loop(data_dir, kind, success=True, provider=provider, model=model)
 
 
 def last(conn: sqlite3.Connection, kind: str) -> dict[str, Any] | None:
