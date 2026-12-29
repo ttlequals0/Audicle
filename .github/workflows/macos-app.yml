@@ -115,9 +115,7 @@ jobs:
     if: github.event_name != 'schedule' || needs.resolve.outputs.tag != ''
     runs-on: macos-latest
     timeout-minutes: 90
-    env:
-      SIGNING: ${{ github.event_name != 'pull_request' && (needs.resolve.outputs.tag != '' || needs.resolve.outputs.sign == 'true') }}
-    # Secrets are used only in steps gated on SIGNING: a release tag or a signing rehearsal, never a pull request.
+    # Secret-using steps repeat one condition from the event and the resolve job, never from env, which earlier steps can write.
     # One build per tag; PRs fall back to the ref.
     concurrency:
       group: macos-app-${{ needs.resolve.outputs.tag || github.ref }}
@@ -175,7 +173,7 @@ jobs:
 
       - name: Check for signing certificate
         id: cert
-        if: env.SIGNING == 'true'
+        if: github.event_name != 'pull_request' && (needs.resolve.outputs.tag != '' || needs.resolve.outputs.sign == 'true')
         env:
           CERT_P12_BASE64: ${{ secrets.MACOS_CERT_P12_BASE64 }}
         run: |
@@ -186,13 +184,13 @@ jobs:
           fi
 
       - name: Refuse an unsigned signed-build request
-        if: env.SIGNING == 'true' && steps.cert.outputs.present != 'true'
+        if: github.event_name != 'pull_request' && (needs.resolve.outputs.tag != '' || needs.resolve.outputs.sign == 'true') && steps.cert.outputs.present != 'true'
         run: |
           echo "A signed build was requested but the signing secrets are missing" >&2
           exit 1
 
       - name: Import signing certificate
-        if: env.SIGNING == 'true' && steps.cert.outputs.present == 'true'
+        if: github.event_name != 'pull_request' && (needs.resolve.outputs.tag != '' || needs.resolve.outputs.sign == 'true') && steps.cert.outputs.present == 'true'
         env:
           CERT_P12_BASE64: ${{ secrets.MACOS_CERT_P12_BASE64 }}
           CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
@@ -216,7 +214,7 @@ jobs:
           echo "AUDICLE_KEYCHAIN=$KEYCHAIN" >> "$GITHUB_ENV"
 
       - name: Sign and package (Developer ID)
-        if: env.SIGNING == 'true'
+        if: github.event_name != 'pull_request' && (needs.resolve.outputs.tag != '' || needs.resolve.outputs.sign == 'true')
         env:
           NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
           NOTARY_ISSUER_ID: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
@@ -229,7 +227,7 @@ jobs:
         run: security delete-keychain "$AUDICLE_KEYCHAIN" || true
 
       - name: Sign and package (ad hoc)
-        if: env.SIGNING != 'true'
+        if: "!(github.event_name != 'pull_request' && (needs.resolve.outputs.tag != '' || needs.resolve.outputs.sign == 'true'))"
         env:
           SIGN_IDENTITY: "-"
         run: packaging/macos/sign_and_package.sh
@@ -250,7 +248,7 @@ jobs:
       # sign_and_package.sh already runs codesign --verify --deep --strict on the app and fails on error. It only
       # warns when the notary credentials are missing, so this step is what fails a rehearsal or release then.
       - name: Verify the signed and notarized result
-        if: env.SIGNING == 'true'
+        if: github.event_name != 'pull_request' && (needs.resolve.outputs.tag != '' || needs.resolve.outputs.sign == 'true')
         run: |
           set -euo pipefail
           APP=dist/Audicle.app
