@@ -279,6 +279,8 @@ def test_every_v1_get_route_is_gated_when_password_set(auth_env) -> None:
         "/api/v1/docs",
         "/api/v1/docs/oauth2-redirect",
         "/api/v1/redoc",
+        # Launcher-only: no session, gated by the launcher secret (covered in test_api_updates).
+        "/api/v1/app/update",
     }
     app = create_app()
     get_paths = {
