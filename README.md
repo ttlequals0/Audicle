@@ -33,7 +33,7 @@ I read too much, I like my hands free on the go, and the existing article-to-aud
 - keeps my reading list private
 - can be reached from anywhere through an optional relay, with no open port ([Culvert](docs/culvert.md), Beta)
 
-That's what this is. No GPU? It runs on CPU as well (including Apple Silicon), but slower.
+That's what this is. No GPU? It runs on CPU as well, but slower. On an Apple Silicon Mac, the [Mac app](#mac-app) uses the Apple GPU.
 
 ## Screenshots
 
@@ -68,7 +68,11 @@ https://github.com/user-attachments/assets/b7dbbcd5-902d-4fed-a2df-32c972f4589f
 
 ## Quickstart
 
-You need Docker with Compose. The app boots unconfigured. The first visit opens a setup page for the admin password, LLM provider, reference voice, feed details, and feed access.
+Audicle runs in Docker or as an app on an Apple Silicon Mac. Both boot unconfigured. The first visit opens a setup page for the admin password, LLM provider, reference voice, feed details, and feed access.
+
+### Docker
+
+You need Docker with Compose.
 
 ```bash
 git clone https://github.com/ttlequals0/Audicle && cd Audicle
@@ -80,6 +84,16 @@ The web UI is at `http://localhost:8000/`, and it installs as a PWA on a phone h
 
 Full setup, including CPU-only deployment, IPv6, and file permissions, is in [Installation](docs/installation.md).
 
+### Mac app
+
+The Mac app requires an Apple Silicon Mac with macOS 15 or later and runs without Docker.
+
+1. Download `Audicle-<version>-arm64.dmg` from the [latest release](https://github.com/ttlequals0/Audicle/releases/latest).
+2. Open the DMG and drag Audicle into Applications.
+3. Open Audicle. The setup page appears in the app window.
+
+On first launch, the app downloads the speech model and a 1268-MB browser. See [Mac app](docs/installation.md#mac-app) for details.
+
 ## Documentation
 
 The full index is [docs/README.md](docs/README.md). Start with these:
@@ -87,7 +101,7 @@ The full index is [docs/README.md](docs/README.md). Start with these:
 | Topic | Covers |
 |---|---|
 | [How it works](docs/how-it-works.md) | Pipeline from URL to episode, extraction cascade, quality gates |
-| [Installation](docs/installation.md) | Requirements, CPU-only, Apple Silicon, IPv6 |
+| [Installation](docs/installation.md) | Requirements, Mac app, CPU-only, Apple Silicon, IPv6 |
 | [Web interface](docs/web-interface.md) | Home, Feed, and Settings pages |
 | [Configuration](docs/configuration.md) | Every settings category, what saves where |
 | [Environment variables](docs/environment-variables.md) | Every variable, runtime-editable ones flagged |
