@@ -405,13 +405,17 @@ export default function Feed() {
                   {
                     label: "Reprocess article",
                     hint: "re-runs the whole pipeline",
-                    run: () =>
-                      ask({
-                        title: `Reprocess "${ep.title ?? ep.source_filename ?? ep.original_url}"?`,
-                        confirmLabel: "Reprocess",
-                        busyLabel: "Reprocessing...",
-                        onConfirm: () => reprocessM.mutateAsync(ep),
-                      }),
+                    run: (trigger) =>
+                      ask(
+                        {
+                          title: `Reprocess "${ep.title ?? ep.source_filename ?? ep.original_url}"?`,
+                          confirmLabel: "Reprocess",
+                          busyLabel: "Reprocessing...",
+                          destructive: false,
+                          onConfirm: () => reprocessM.mutateAsync(ep),
+                        },
+                        trigger
+                      ),
                   },
                   {
                     label: "Regenerate chapters",

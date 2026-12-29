@@ -5,7 +5,7 @@ export interface MenuAction {
   label: string;
   hint: string;
   /** Click handler. Mutually exclusive with `href`. */
-  run?: () => void;
+  run?: (trigger: HTMLElement | null) => void;
   /** Renders the row as a real link, so middle-click and copy-address work. */
   href?: string;
 }
@@ -207,7 +207,7 @@ export default function ActionMenu({
                   className="menu-item"
                   onClick={() => {
                     close(true);
-                    a.run?.();
+                    a.run?.(trigger.current);
                   }}
                 >
                   {body}
