@@ -20,6 +20,7 @@ import { DANGER_TONE, WARNING_TONE } from "../lib/tones";
 import CollapsibleSection from "./CollapsibleSection";
 import ExpandChevron from "./ExpandChevron";
 import { SettingsSearchContext } from "./SettingsSearchContext";
+import UpdateStatusPanel from "./UpdateStatusPanel";
 
 const PILL: Record<Rollup, string> = {
   checking: "border-line text-dim",
@@ -240,6 +241,7 @@ export default function SystemStatusSection() {
               <Stat label="Uptime" value={formatUptime(q.data.uptime_seconds)} />
             </div>
             <SystemHealthPanel status={q.data} />
+            <UpdateStatusPanel />
           </>
         )}
       </CollapsibleSection>

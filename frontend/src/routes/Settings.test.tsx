@@ -10,6 +10,8 @@ import { ApiError } from "../lib/api";
 
 const { apiMock } = vi.hoisted(() => ({ apiMock: vi.fn() }));
 
+// Covered by UpdateStatusPanel.test.tsx; this file's api mock answers unknown paths with other payloads.
+vi.mock("../components/UpdateStatusPanel", () => ({ default: () => null }));
 vi.mock("../lib/api", () => ({
   api: apiMock,
   postForm: vi.fn(),

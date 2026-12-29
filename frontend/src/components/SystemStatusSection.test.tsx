@@ -9,6 +9,8 @@ import type { SystemStatus } from "../lib/systemStatus";
 
 const { apiMock } = vi.hoisted(() => ({ apiMock: vi.fn() }));
 vi.mock("../lib/api", () => ({ api: apiMock }));
+// Covered by UpdateStatusPanel.test.tsx; this file's api mock answers every path with a system status.
+vi.mock("./UpdateStatusPanel", () => ({ default: () => <p>update panel</p> }));
 
 const AGO = new Date(Date.now() - 3 * 60_000).toISOString();
 
@@ -72,6 +74,15 @@ describe("SystemStatusSection", () => {
     expect(screen.getByText("1d 1h 0m")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /System health/ })).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByText("LLM provider")).not.toBeInTheDocument();
+  });
+
+  it("puts the update panel right after the system health panel", async () => {
+    apiMock.mockResolvedValue(status());
+    renderSection();
+    const health = await screen.findByRole("button", { name: /System health/ });
+    const panel = screen.getByText("update panel");
+    expect(health.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(health.closest("div")?.nextElementSibling).toBe(panel);
   });
 
   it("says what is loading", () => {
