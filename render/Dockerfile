@@ -94,6 +94,11 @@ RUN useradd --create-home --uid 1000 render \
     && chmod +x entrypoint.sh \
     && chown -R render:render /app
 ENV HOME=/home/render
+# The fingerprint model goes into site-packages (fpgen/data), which only root can write and the unprivileged browser
+# fetch below cannot. Install it here as root: camoucore pins it and checks its SHA-256; the fetch and every launch
+# then fail instead of downloading it.
+RUN python -I fetch_browser.py --model-only \
+    || { echo "ERROR: fpgen model installation failed" >&2; exit 1; }
 # fetch_browser.py fetches the pinned build, then checks that the launcher resolves and that the install
 # records the pinned build and SHA-256. Move the build pin with the camoucat package in render/uv.lock
 # (`python -m camoucat list all`; pin stable builds only). Both arch digests are the `digest` values GitHub

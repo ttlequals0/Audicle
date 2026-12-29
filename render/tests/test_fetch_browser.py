@@ -26,7 +26,18 @@ class Cache:
         pkgman.INSTALL_DIR = self.install_dir
         pkgman.launch_path = self.launch_path
         monkeypatch.setitem(sys.modules, "camoucat.pkgman", pkgman)
+        self.model_present = True
+        self.model_installs = 0
+        model = types.ModuleType("camoucore.fpgen_model")
+        model.is_pinned = lambda: self.model_present
+        model.fpgen_data_dir = lambda: tmp_path / "fpgen" / "data"
+        model.ensure_fpgen_model = self.ensure_model
+        monkeypatch.setitem(sys.modules, "camoucore.fpgen_model", model)
         monkeypatch.setattr(fetch_browser.runpy, "run_module", self.run_module)
+
+    def ensure_model(self) -> None:
+        self.model_installs += 1
+        self.model_present = True
 
     def launch_path(self, browser_path: Path | None = None) -> str:
         exe = Path(browser_path or self.folder) / "Camoucat.app" / "Contents" / "Resources" / "camoucat-bin"
@@ -245,3 +256,48 @@ def test_staging_refuses_to_clear_the_live_folder(tmp_path: Path) -> None:
     live = tmp_path / "live"
     with pytest.raises(fetch_browser.FetchError):
         fetch_browser.clear_staging(live / "camoucat", live / "camoucat")
+
+
+def test_model_only_installs_the_model_and_fetches_no_browser(cache: Cache, capsys: pytest.CaptureFixture[str]) -> None:
+    cache.model_present = False
+    assert fetch_browser.main(["fetch_browser.py", "--model-only"]) == 0
+    assert (cache.model_installs, cache.fetch_calls) == (1, [])
+
+
+def test_model_only_fails_when_the_installed_files_do_not_match_the_pin(
+    cache: Cache, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    cache.model_present = False
+    monkeypatch.setattr(cache, "ensure_model", lambda: None)
+    sys.modules["camoucore.fpgen_model"].ensure_fpgen_model = cache.ensure_model
+    assert fetch_browser.main(["fetch_browser.py", "--model-only"]) == fetch_browser.EXIT_PERMANENT
+    assert "does not match its pin" in json.loads(capsys.readouterr().out)["message"]
+
+
+def test_model_only_install_error_is_retryable(
+    cache: Cache, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def boom() -> None:
+        raise OSError("network down")
+
+    sys.modules["camoucore.fpgen_model"].ensure_fpgen_model = boom
+    assert fetch_browser.main(["fetch_browser.py", "--model-only"]) == fetch_browser.EXIT_RETRY
+
+
+def test_fetch_fails_closed_when_the_model_is_missing(cache: Cache, capsys: pytest.CaptureFixture[str]) -> None:
+    cache.model_present = False
+    code, events = run(capsys)
+    assert code == fetch_browser.EXIT_PERMANENT
+    assert "--model-only" in events[0]["message"]
+    assert cache.fetch_calls == [] and cache.model_installs == 0
+
+
+def test_staging_fails_closed_when_the_model_is_missing_even_with_a_verified_live_pin(
+    cache: Cache, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    live = tmp_path / "live"
+    cache.install_dir = live / "camoucat"
+    cache.model_present = False
+    code, _ = run(capsys, live=live)
+    assert code == fetch_browser.EXIT_PERMANENT
+    assert cache.fetch_calls == []
