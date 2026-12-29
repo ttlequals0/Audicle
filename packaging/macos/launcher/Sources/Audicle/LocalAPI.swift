@@ -46,7 +46,8 @@ final class LocalAPI {
     }
 
     private func send(_ request: URLRequest) async -> Response? {
-        guard let (data, response) = try? await URLSession.shared.data(for: request),
+        // A 3xx comes back as its own status, so neither credential is sent to a redirect target.
+        guard let (data, response) = try? await URLSession.shared.data(for: request, delegate: RefuseRedirects()),
               let http = response as? HTTPURLResponse else { return nil }
         return Response(
             data: data, status: http.statusCode,

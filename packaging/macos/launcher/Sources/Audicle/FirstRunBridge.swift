@@ -182,8 +182,8 @@ enum FirstRunBridge {
     }
 }
 
-// Refuses every redirect, so the launcher secret never follows one to another address.
-private final class RefuseRedirects: NSObject, URLSessionTaskDelegate {
+// Refuses every redirect, so the launcher secret and the session cookie never follow one to another address.
+final class RefuseRedirects: NSObject, URLSessionTaskDelegate {
     func urlSession(
         _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
         newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void
