@@ -159,6 +159,18 @@ def test_generated_token_is_created_once_and_logged_once(
     assert "setup" in lines[0].getMessage().lower()
 
 
+def test_mac_app_never_logs_the_token_value(
+    open_env: Path, monkeypatch: pytest.MonkeyPatch, caplog
+) -> None:
+    monkeypatch.setenv("AUDICLE_MAC_APP", "1")
+    get_settings.cache_clear()
+    with _client():
+        token = _stored_token(open_env)
+    assert token
+    assert not [r for r in caplog.records if token in r.getMessage()]
+    assert not [r for r in caplog.records if "setup token" in r.getMessage().lower()]
+
+
 def test_token_is_never_returned_by_a_route(open_env: Path) -> None:
     with _client() as client:
         token = _stored_token(open_env)

@@ -48,6 +48,7 @@ CACHE_KEY = "update_check_cache"
 
 _fetch_lock = threading.Lock()
 _memo: tuple[str, float, dict[str, Any]] | None = None
+_skip_logged = False
 
 
 def parse_version(text: object) -> tuple[int, int, int] | None:
@@ -323,6 +324,15 @@ def _parse_iso(text: str | None) -> datetime | None:
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
 
+def _log_skip(reason: str) -> None:
+    """Log a skipped tick once per process, not on every retry pass."""
+
+    global _skip_logged
+    if not _skip_logged:
+        _skip_logged = True
+        logger.info("Update check skipped", extra={"event": "update_check_skipped", "reason": reason})
+
+
 def run_tick(conn: sqlite3.Connection, settings: Settings) -> dict[str, Any] | None:
     """Daily update check. Returns the ``update.available`` webhook payload when
     a version newer than the last one reported is on the selected channel, else
@@ -330,10 +340,12 @@ def run_tick(conn: sqlite3.Connection, settings: Settings) -> dict[str, Any] | N
 
     try:
         if not is_enabled(conn):
+            _log_skip("disabled")
             return None
         last_run = _parse_iso(settings_store.get(conn, LAST_RUN_KEY))
         now = datetime.now(UTC)
         if last_run is not None and (now - last_run).total_seconds() < CHECK_INTERVAL_SECONDS:
+            _log_skip("checked within the last 24 hours")
             return None
         status = get_update_status(conn, settings)
         failure = last_failure(conn, settings)
@@ -345,17 +357,28 @@ def run_tick(conn: sqlite3.Connection, settings: Settings) -> dict[str, Any] | N
             )
             return None
         settings_store.set_(conn, LAST_RUN_KEY, now.isoformat())
-        if not status["update_available"]:
-            return None
+        payload = None
         target = status[status["channel"]]
-        remote = parse_version(target["version"])
-        last_notified = parse_version(settings_store.get(conn, LAST_NOTIFIED_KEY))
-        if last_notified and remote and remote <= last_notified:
-            return None
-        settings_store.set_(conn, LAST_NOTIFIED_KEY, target["version"])
-        return webhooks.build_update_payload(
-            target["version"], status["channel"], target["release_date"], target["url"]
+        if status["update_available"]:
+            remote = parse_version(target["version"])
+            last_notified = parse_version(settings_store.get(conn, LAST_NOTIFIED_KEY))
+            if not (last_notified and remote and remote <= last_notified):
+                settings_store.set_(conn, LAST_NOTIFIED_KEY, target["version"])
+                payload = webhooks.build_update_payload(
+                    target["version"], status["channel"], target["release_date"], target["url"]
+                )
+        logger.info(
+            "Update check complete",
+            extra={
+                "event": "update_check_complete",
+                "current": status["current"]["version"],
+                "channel": status["channel"],
+                "latest": target["version"] if target else None,
+                "update_available": status["update_available"],
+                "notified": payload is not None,
+            },
         )
+        return payload
     except Exception as exc:
         logger.warning(
             "Update check failed",

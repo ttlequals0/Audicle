@@ -42,6 +42,7 @@ def dmg(version: str, **kw: Any) -> dict:
 @pytest.fixture(autouse=True)
 def _reset_state() -> None:
     update_check._memo = None
+    update_check._skip_logged = False
 
 
 @pytest.fixture
@@ -348,6 +349,51 @@ def test_tick_24_hour_gate(conn, fetch: FakeFetch, env: Path) -> None:
     assert update_check.run_tick(conn, settings) is not None
 
 
+def _events(caplog, event: str) -> list[logging.LogRecord]:
+    return [r for r in caplog.records if getattr(r, "event", None) == event]
+
+
+def test_tick_logs_one_complete_line_per_check(conn, fetch: FakeFetch, env: Path, caplog) -> None:
+    settings = get_settings()
+    _seed_release(fetch)
+    with caplog.at_level(logging.INFO, logger="app.services.update_check"):
+        update_check.run_tick(conn, settings)
+    (record,) = _events(caplog, "update_check_complete")
+    assert (record.channel, record.latest, record.update_available, record.notified) == (
+        "stable",
+        "9.0.0",
+        True,
+        True,
+    )
+    assert record.current
+
+
+def test_tick_complete_line_reports_not_notified_for_a_repeat(
+    conn, fetch: FakeFetch, env: Path, caplog
+) -> None:
+    settings = get_settings()
+    _seed_release(fetch)
+    update_check.run_tick(conn, settings)
+    settings_store.delete(conn, update_check.LAST_RUN_KEY)
+    caplog.clear()
+    with caplog.at_level(logging.INFO, logger="app.services.update_check"):
+        update_check.run_tick(conn, settings)
+    (record,) = _events(caplog, "update_check_complete")
+    assert record.update_available is True
+    assert record.notified is False
+
+
+def test_tick_logs_a_skip_once_only(conn, fetch: FakeFetch, env: Path, caplog) -> None:
+    settings = get_settings()
+    update_check.set_enabled(conn, False)
+    with caplog.at_level(logging.INFO, logger="app.services.update_check"):
+        for _ in range(3):
+            update_check.run_tick(conn, settings)
+    (record,) = _events(caplog, "update_check_skipped")
+    assert record.reason == "disabled"
+    assert not _events(caplog, "update_check_complete")
+
+
 def test_tick_failure_does_not_stamp_and_never_raises(
     conn, fetch: FakeFetch, env: Path, caplog
 ) -> None:
@@ -358,6 +404,8 @@ def test_tick_failure_does_not_stamp_and_never_raises(
     assert settings_store.get(conn, update_check.LAST_RUN_KEY) is None
     record = next(r for r in caplog.records if r.name == "app.services.update_check")
     assert record.error_class == "ExtractionPermanentError"
+    assert record.levelno == logging.WARNING
+    assert record.exc_info is None
 
 
 def test_tick_with_stale_list_and_outage_does_not_stamp(conn, fetch: FakeFetch, env: Path) -> None:
