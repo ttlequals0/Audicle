@@ -1,9 +1,9 @@
 """``/api/v1/culvert`` -- the Culvert relay switch, server URL and address.
 
 The worker owns the connection; these routes change the settings and read the
-status it publishes. The route token is part of ``remote_base`` by design (it is
-the address); the instance secret and slug key are never returned. Admin session
-+ CSRF come from the router-level ``require_admin`` gate.
+status it publishes. The route token, the instance secret and the slug key are
+never returned, so the bare relay address cannot be copied by mistake. Admin
+session + CSRF come from the router-level ``require_admin`` gate.
 """
 
 from __future__ import annotations
@@ -36,7 +36,10 @@ class CulvertOut(BaseModel):
     identity_exists: bool
     crypto_ready: bool
     feed_auth_enabled: bool
-    remote_base: str | None
+
+
+class CulvertPutOut(CulvertOut):
+    feed_auth_turned_on: bool
 
 
 class CulvertPut(BaseModel):
@@ -51,8 +54,6 @@ def _view(settings: Settings, conn: sqlite3.Connection) -> CulvertOut:
     db = settings_db(settings)
     state = culvert_state(settings, db, identity_when_off=True)
     exists = identity.identity_exists(db)
-    address = state.address
-    default = feeds.get_default(conn)
     return CulvertOut(
         enabled=state.enabled,
         server_url=state.server_url,
@@ -61,8 +62,7 @@ def _view(settings: Settings, conn: sqlite3.Connection) -> CulvertOut:
         rotation=status.rotation_view(db),
         identity_exists=exists,
         crypto_ready=secrets_crypto.is_available(),
-        feed_auth_enabled=bool(feeds.effective(default, default).auth_enabled),
-        remote_base=None if address is None else address.base,
+        feed_auth_enabled=feeds.default_auth_enabled(conn),
     )
 
 
@@ -74,19 +74,21 @@ async def get_culvert(
     return _view(settings, conn)
 
 
-@router.put("/culvert", response_model=CulvertOut, summary="Enable, disable or move Culvert")
+@router.put("/culvert", response_model=CulvertPutOut, summary="Enable, disable or move Culvert")
 async def put_culvert(
     body: CulvertPut,
     conn: Annotated[sqlite3.Connection, Depends(get_conn)],
     settings: Annotated[Settings, Depends(get_settings)],
-) -> CulvertOut:
+) -> CulvertPutOut:
     try:
-        await control.update(
+        keys_before = await control.update(
             settings, enabled=body.enabled, server_url=body.server_url, confirm=body.confirm
         )
     except control.CulvertUpdateError as exc:
         raise exc.to_http() from exc
-    return _view(settings, conn)
+    view = _view(settings, conn)
+    turned_on = view.feed_auth_enabled and not keys_before
+    return CulvertPutOut(**view.model_dump(), feed_auth_turned_on=turned_on)
 
 
 @router.post(

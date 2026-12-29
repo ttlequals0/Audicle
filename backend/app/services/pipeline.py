@@ -33,6 +33,7 @@ import uuid
 from collections.abc import Awaitable, Callable
 from contextlib import contextmanager
 from contextvars import ContextVar
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from difflib import SequenceMatcher
 from pathlib import Path
@@ -60,6 +61,7 @@ from app.services import (
     lexicon,
     llm,
     pronounce_convert,
+    service_events,
     source_fallbacks_store,
     transcript,
     tts,
@@ -203,6 +205,63 @@ class _Watchdog:
 # regen loop) sit several frames deep behind call signatures that have no
 # business carrying it.
 _watchdog_ctx: ContextVar[_Watchdog | None] = ContextVar("pipeline_watchdog", default=None)
+
+
+@dataclass
+class _SynthesisLog:
+    """What the synthesis calls of one TTS stage run did, for the status outcome."""
+
+    synthesized: int = 0
+    error: Exception | None = None
+
+
+_synthesis_log_ctx: ContextVar[_SynthesisLog | None] = ContextVar(
+    "pipeline_synthesis_log", default=None
+)
+
+
+async def _synthesize(**kwargs: Any) -> tts.GenerateResult:
+    """``tts.generate_chunk_with_retry`` that notes its outcome in the stage's log."""
+
+    log = _synthesis_log_ctx.get()
+    try:
+        result = await tts.generate_chunk_with_retry(**kwargs)
+    except Exception as exc:
+        if log is not None:
+            log.error = exc
+        raise
+    if log is not None:
+        log.synthesized += 1
+    return result
+
+
+async def _record_synthesis(settings: Settings, log: _SynthesisLog) -> None:
+    """One outcome per stage run; nothing when no chunk reached the TTS backend."""
+
+    if log.error is not None:
+        await service_events.record_off_loop(
+            settings.DATA_DIR, service_events.KIND_TTS, success=False, error=log.error
+        )
+    elif log.synthesized:
+        await service_events.record_off_loop(
+            settings.DATA_DIR, service_events.KIND_TTS, success=True
+        )
+
+
+async def _stage_tts_observed(
+    job: jobs.Job, narrations: list[str], settings: Settings, chunks: list[str]
+) -> list[tts.GenerateResult]:
+    log = _SynthesisLog()
+    token = _synthesis_log_ctx.set(log)
+    try:
+        results = await _stage_tts(job, narrations, settings, source_chunks=chunks)
+    except Exception:
+        await _record_synthesis(settings, log)
+        raise
+    finally:
+        _synthesis_log_ctx.reset(token)
+    await _record_synthesis(settings, log)
+    return results
 
 
 def _beat() -> None:
@@ -523,9 +582,10 @@ async def _run_stages(
             job.id,
             settings,
         )
+
         chunk_results = await _run_stage(
             "tts",
-            lambda: _stage_tts(job, narrations, settings, source_chunks=chunks),
+            lambda: _stage_tts_observed(job, narrations, settings, chunks),
             job.id,
             settings,
         )
@@ -1604,7 +1664,7 @@ async def _generate_chunk_quality_checked(
         if attempt == 0 and cached_result is not None:
             result = cached_result
         else:
-            result = await tts.generate_chunk_with_retry(
+            result = await _synthesize(
                 text=text,
                 episode_id=job.episode_id,
                 chunk_index=index,

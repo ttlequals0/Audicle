@@ -21,6 +21,7 @@ from typing import Any
 import httpx
 
 from app.config import Settings
+from app.services import service_events
 
 logger = logging.getLogger("app.services.llm")
 
@@ -102,8 +103,29 @@ async def generate(
     """Send a prompt to the configured provider and return the response text.
 
     Per-call ``temperature`` and ``max_tokens`` override the config defaults
-    when supplied.
+    when supplied. The outcome is recorded as the last LLM call; the Settings
+    "Test provider" probe does not go through here, so it is never recorded.
     """
+
+    async with service_events.observe(
+        settings.DATA_DIR,
+        service_events.KIND_LLM,
+        provider=settings.LLM_PROVIDER,
+        model=settings.LLM_MODEL,
+    ):
+        return await _generate(
+            system_prompt, user_message, settings, temperature=temperature, max_tokens=max_tokens
+        )
+
+
+async def _generate(
+    system_prompt: str,
+    user_message: str,
+    settings: Settings,
+    *,
+    temperature: float | None,
+    max_tokens: int | None,
+) -> str:
 
     effective_temp = temperature if temperature is not None else settings.LLM_TEMPERATURE
     effective_max = max_tokens if max_tokens is not None else settings.LLM_MAX_TOKENS

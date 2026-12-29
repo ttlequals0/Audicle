@@ -111,10 +111,10 @@ The relay's own pages are the authority on these points: [privacy and retention]
 2. Switch **Use Culvert** on.
 3. Read the prompt, **Turn on Culvert?** It says the feed address becomes public through the relay, and that feeds and audio pass through it. The official relay keeps no copy and no record of what you listen to, while another relay's operator decides what it keeps. It also says the server must stay on and, when feed keys are off, that they will be turned on and local feed URLs will change once. It links to the acceptable use policy and the privacy statement.
 4. Select **Turn on Culvert**. Audicle creates the address and connects. The worker notices the switch within 5 seconds.
-5. Wait for the status to read Connected. The public address appears below the status.
-6. In Settings > Publishing > Feeds, or on the Feed page, each feed now has a Local and a Remote URL, each with Copy and QR.
+5. Wait for the status to read Connected. The status block displays the state, the last connection time while not connected, and the last error. Settings never displays the relay address or its token.
+6. In Settings > Publishing > Feeds, on the Feed page, and on the last setup step, each feed row now has a **Copy URL** menu with **Copy local feed** and **Copy remote feed**, and a QR button.
 
-Give podcast apps the Remote URL when they live outside your network. Keep using the Local URL inside it.
+Give podcast apps the remote feed URL when they live outside your network. Keep using the local feed URL inside it.
 
 The first-run setup page can also turn Culvert on. Its Culvert relay choice shows the same notice and a **Turn on Culvert and continue** button, and nothing is switched on before you select it.
 
@@ -128,7 +128,7 @@ https://culvert.minuspod.app/r/<address token>/rss/<hashed show name>.xml?key=<f
 
 The address token is the same for every feed on this server and is created on first use. Treat a remote address like a password: the token and the key are both in it.
 
-- **Copy and QR.** Each feed's Local and Remote URL has its own Copy and QR buttons, in Settings > Publishing > Feeds and on the Feed page. For the Remote URL, when the relay has an add page, the QR code opens it. Scan it with the phone's camera, then pick your podcast app on that page. The feed address stays after the `#` in the link, so the relay does not receive it in the page request. A subscription button can pass it to the selected app or service. Otherwise the Remote QR asks whether the phone is an iPhone or iPad or an Android phone, then shows a code for the subscribe link. The row's **Copy URL** button copies the plain remote address as a fallback. On Android the link keeps the secure `https://` address. Apple Podcasts turns any subscribe link into plain `http://` and would send the feed key in clear text, so on iPhone or iPad the code holds the `https://` address itself. Scan it, copy the address, then in Apple Podcasts open Library, the menu (three dots) and **Follow a Show by URL**, and paste it. The code and link contain the feed key, so treat a screenshot of either like the address. The Local QR code holds the local feed address. Drawing a code sends no network request.
+- **Copy URL and QR.** Each feed row has a single **Copy URL** control and a QR button. While the feed has a remote address, **Copy URL** is a menu: **Copy local feed** copies the local address, and **Copy remote feed** copies the remote one. The QR button opens an **Add to your phone** popup for the remote address. When the relay has an add page, the code opens it. Scan it with the phone's camera, then pick your podcast app on that page. The feed address stays after the `#` in the link, so the relay does not receive it in the page request. A subscription button can pass it to the selected app or service. Otherwise the popup asks whether the phone is an iPhone or iPad or an Android phone, then displays a code for the subscribe link. **Copy link** in the popup copies the plain remote address as a fallback. On Android the link retains the secure `https://` address. Apple Podcasts turns any subscribe link into plain `http://` and would send the feed key in clear text, so on iPhone or iPad the code contains the `https://` address itself. Scan it, copy the address, then in Apple Podcasts open Library, the menu (three dots) and **Follow a Show by URL**, and paste it. The code and link contain the feed key, so treat a screenshot of either like the address. A feed without a remote address displays a popup with the QR code of its local address, and a note about the feed key when the address includes one. Drawing a code sends no network request.
 - **Both addresses work.** A request that arrives directly gets the local address in its links. A request that arrives through Culvert gets the remote address in its links, so the audio and artwork follow the address the feed was fetched through.
 - **Moving a subscription means re-adding it.** A podcast app subscription is one URL. To move a show between local and remote, add it again in the app.
 - **Feed keys.** Remote requests always need the feed's key. A request without a valid key is refused with 401.
@@ -142,10 +142,18 @@ Switch **Use Culvert** off. Audicle closes the connection and keeps the address.
 - Local feeds are not affected.
 - The relay forgets an address that has not connected for its idle period. The idle period comes from the relay. After that the old remote URLs cannot be used again. Turn Culvert on before then to keep them.
 - Feed keys stay on.
+- When Culvert is off and an address exists, Settings displays the date until which the relay retains the address, and the time remaining. If the date is unknown or has passed, the notice indicates this and suggests turning Culvert on to verify the address.
+
+## Reset the address and rotate the secret
+
+The **Address** block in Settings > Services > Culvert appears once an address exists.
+
+- **Reset address** creates a new address. It opens **Reset the Culvert address?** and changes only after **Reset address** is selected in that prompt. Every remote feed URL changes, and podcast apps that use a remote URL stop updating until the feeds are re-added. Local feed URLs do not change. The request is `POST /api/v1/culvert/reset?confirm=true`.
+- **Rotate secret** replaces the secret this server uses to prove it owns the address. It is available when Culvert is enabled and connected, and the label reads **Rotating secret...** until the relay responds. Remote URLs remain the same. The result appears below the buttons: rotated with the time, not connected, failed with a reason, or unknown. Unknown means the relay may already hold the new secret, and the next connection settles it. The request is `POST /api/v1/culvert/rotate`.
 
 ## Run your own relay
 
-The relay is open source. To use your own, put its address in the **Relay server** field. Changing server creates a new address, as below. See the [Culvert repository](https://github.com/ttlequals0/Culvert) for how to deploy one. Whoever runs a relay sets its own limits and rules, and its own privacy practices.
+The relay is open source. To use your own, put its address in the **Relay server** field. Changing server creates a new address, as below. **Reset to default** returns to the official relay. It is disabled when the official relay is in use. If an address exists, **Reset to default** prompts for confirmation first. See the [Culvert repository](https://github.com/ttlequals0/Culvert) for how to deploy one. Whoever runs a relay sets its own limits and rules, and its own privacy practices.
 
 ## Known limitations
 
@@ -171,7 +179,7 @@ Local URLs gain a key too, so a subscription made before you turned Culvert on n
 
 Settings > Services > Culvert > Relay server takes an HTTPS URL with a host and no path, such as `https://relay.example.com`. Use the final address. Audicle rejects redirects to keep the relay credentials on the server you chose.
 
-A different relay needs a new address. If you already have an address, Audicle warns you before switching. Every remote feed URL changes. Add the new URLs to your podcast apps to keep receiving updates. The old server forgets the old address on its own. Audicle switches servers only after you confirm. `PUT /api/v1/culvert` with a new `server_url` returns 409 unless `confirm` is `true`.
+A different relay needs a new address. If an address exists, Audicle opens **Change the relay server?** before switching, or **Reset the relay server to the default?** for the default relay. Every remote feed URL changes. Add the new URLs to your podcast apps to keep receiving updates. The old server forgets the old address on its own. Audicle switches servers only after you confirm. `PUT /api/v1/culvert` with a new `server_url` returns 409 unless `confirm` is `true`.
 
 ## Limits
 
@@ -198,13 +206,15 @@ The address and secret are stored in the database. Restoring an old backup resto
 | Reconnecting | The connection dropped | Wait. Act only if it lasts |
 | Offline | The relay cannot be reached | Check this server's internet access and the relay server setting |
 | Limited | The relay is limiting this instance | Wait. Audicle retries |
-| Address lost | The relay no longer has this address | Audicle does not create a new one for you |
-| Secret rejected | The relay refused the secret | Often a restored backup. Remote URLs have to be replaced |
-| In use by another instance | Another Audicle holds this address | Turn Culvert off on the other one |
+| Address lost | The relay no longer has this address | Audicle does not create a new one. Reset the address, then re-add the feeds in the podcast apps |
+| Secret rejected | The relay refused the secret | Often a backup from before a reset or a rotation was restored. Reset the address, which changes every remote URL |
+| In use by another instance | Another Audicle holds this address | Turn Culvert off on the other one, or reset the address here |
 | Relay version not supported | Audicle and the relay disagree on version | Update Audicle. It checks again every hour |
 | No status yet | The background worker has not reported | Wait a minute and reload. If it stays, read the server log |
 
-The last error is shown under the status as a short phrase, for example "the relay answered with status 502".
+The last error is displayed under the status as a short phrase, for example "the relay answered with status 502".
+
+The same state appears as the **Culvert** row under **System health** in the System status section at the top of Settings. The row is hidden when Culvert is disabled. See [Deployment](DEPLOYMENT.md#system-status).
 
 If a remote URL returns 401, the key is missing or wrong. Copy the URL again from Feeds.
 
@@ -212,8 +222,8 @@ If a remote URL returns 401, the key is missing or wrong. Copy the URL again fro
 
 | Route | Use |
 | --- | --- |
-| `GET /api/v1/culvert` | State, status and the public address |
-| `PUT /api/v1/culvert` | Set `enabled`, `server_url` and `confirm` |
+| `GET /api/v1/culvert` | State, status, `rotation`, `identity_exists`, `crypto_ready`, `feed_auth_enabled`, `server_url`, and `default_server_url`. The response includes no address, route token, secret, or slug key |
+| `PUT /api/v1/culvert` | Set `enabled`, `server_url` and `confirm`. The response adds `feed_auth_turned_on`, true when the change enabled feed keys |
 | `POST /api/v1/culvert/rotate` | Replace the secret; remote URLs stay the same |
 | `POST /api/v1/culvert/reset?confirm=true` | Create a new address; every remote URL changes |
 

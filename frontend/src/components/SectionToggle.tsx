@@ -1,4 +1,5 @@
 import { ReactNode } from "react";
+import ExpandChevron from "./ExpandChevron";
 
 export default function SectionToggle({
   expanded,
@@ -16,9 +17,7 @@ export default function SectionToggle({
       onClick={onToggle}
       aria-expanded={expanded}
     >
-      <span className={`transition-transform ${expanded ? "rotate-90" : ""}`}>
-        &rsaquo;
-      </span>
+      <ExpandChevron expanded={expanded} className="" />
       {children}
     </button>
   );

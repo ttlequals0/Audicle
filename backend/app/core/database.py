@@ -1031,6 +1031,18 @@ def _m035_book_m4b(conn: sqlite3.Connection) -> None:
     )
 
 
+def _m036_service_events(conn: sqlite3.Connection) -> None:
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS service_events ("
+        "kind TEXT PRIMARY KEY, "
+        "at TEXT NOT NULL, "
+        "outcome TEXT NOT NULL, "
+        "provider TEXT, "
+        "model TEXT, "
+        "error_class TEXT)"
+    )
+
+
 MIGRATIONS: list[tuple[str, Migration]] = [
     ("001_initial_schema", _m001_initial_schema),
     ("002_settings_kv", _m002_settings_kv),
@@ -1067,6 +1079,7 @@ MIGRATIONS: list[tuple[str, Migration]] = [
     ("033_short_chapters_selectable", _m033_short_chapters_selectable),
     ("034_feeds", _m034_feeds),
     ("035_book_m4b", _m035_book_m4b),
+    ("036_service_events", _m036_service_events),
 ]
 
 

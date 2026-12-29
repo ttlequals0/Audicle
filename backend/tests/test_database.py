@@ -46,6 +46,7 @@ def test_run_migrations_creates_tables(tmp_path: Path) -> None:
         "033_short_chapters_selectable",
         "034_feeds",
         "035_book_m4b",
+        "036_service_events",
     ]
 
     conn = database.connect(database.db_path(tmp_path))
@@ -97,6 +98,7 @@ def test_second_run_is_a_noop(tmp_path: Path) -> None:
         "033_short_chapters_selectable",
         "034_feeds",
         "035_book_m4b",
+        "036_service_events",
     ]
     assert second == []
 
@@ -628,6 +630,7 @@ def test_m031_is_additive(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> No
         "033_short_chapters_selectable",
         "034_feeds",
         "035_book_m4b",
+        "036_service_events",
     ]
     conn = database.connect(database.db_path(tmp_path))
     try:
@@ -685,6 +688,7 @@ def test_migration_032_adds_recovery_count_and_keeps_rows(
         "033_short_chapters_selectable",
         "034_feeds",
         "035_book_m4b",
+        "036_service_events",
     ]
     conn = database.connect(database.db_path(tmp_path))
     try:

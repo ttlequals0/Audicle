@@ -28,6 +28,26 @@ const settings = {
   feed_url: "",
 };
 
+const systemStatus = {
+  version: "9.9.9",
+  uptime_seconds: 3700,
+  llm: { configured: false, provider: null, model: null, last_call: null },
+  tts: {
+    backend: "wrapper",
+    configured: true,
+    available: true,
+    degraded: false,
+    probed: true,
+    detail: null,
+    model_loaded: true,
+    reference_loaded: true,
+    device: "cuda",
+    checked_at: "2026-05-01T12:00:00Z",
+    last_job: null,
+  },
+  culvert: { enabled: false, status: null },
+};
+
 let sidecarOnline = false;
 let secretNote: string | null = null;
 
@@ -84,6 +104,7 @@ beforeEach(() => {
     if (path === "/api/v1/tts/models") return Promise.resolve({ active: null, models: [] });
     if (path.startsWith("/api/v1/jobs")) return Promise.resolve([]);
     if (path === "/health/live") return Promise.resolve({ version: "test", uptime_seconds: 0 });
+    if (path === "/api/v1/system/status") return Promise.resolve(systemStatus);
     if (path === "/api/v1/reference/slots" || path === "/api/v1/feeds") return Promise.resolve([]);
     if (path === "/api/v1/feed-rules") return Promise.resolve({ rules: [] });
     return Promise.resolve({});
@@ -143,6 +164,7 @@ describe("SettingsRoute saves", () => {
         return new Promise((resolve) => { resolveSave = resolve; });
       }
       if (path === "/api/v1/settings") return Promise.resolve(settings);
+      if (path === "/api/v1/system/status") return Promise.resolve(systemStatus);
       if (path === "/api/v1/prompt") return Promise.resolve({ prompt: "" });
       if (path === "/api/v1/corrections") return Promise.resolve({});
       if (path === "/api/v1/source-fallbacks") return Promise.resolve({ default_proxy: "", min_chars: 0, rules: [], available_proxies: [], builtin: [] });
@@ -204,6 +226,7 @@ describe("SettingsRoute saves", () => {
         return Promise.resolve({ render: state, tts_wrapper: state });
       }
       if (path === "/api/v1/settings") return Promise.resolve(settings);
+      if (path === "/api/v1/system/status") return Promise.resolve(systemStatus);
       if (path === "/api/v1/prompt") return Promise.resolve({ prompt: "" });
       if (path === "/api/v1/corrections") return Promise.resolve({});
       if (path === "/api/v1/source-fallbacks") return Promise.resolve({ default_proxy: "", min_chars: 0, rules: [], available_proxies: [], builtin: [] });
@@ -904,5 +927,32 @@ describe("SettingsRoute secret encryption", () => {
     fireEvent.change(await screen.findByLabelText("Site domain"), { target: { value: "y.com" } });
     await user.click(screen.getByRole("button", { name: "Save site overrides" }));
     expect(await screen.findByText(`Save failed: ${message}`)).toBeInTheDocument();
+  });
+});
+
+describe("SettingsRoute system status", () => {
+  it("renders the section above the search, in every category", async () => {
+    for (const category of ["services", "security"]) {
+      const { unmount } = render(
+        <QueryClientProvider client={createClient()}>
+          <MemoryRouter initialEntries={[`/settings?category=${category}`]}>
+            <SettingsRoute />
+          </MemoryRouter>
+        </QueryClientProvider>
+      );
+      const heading = await screen.findByText("System status");
+      const search = screen.getByRole("searchbox", { name: "Search settings" });
+      expect(heading.compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(await screen.findByText("9.9.9")).toBeInTheDocument();
+      unmount();
+    }
+  });
+
+  it("stays visible while a search is running", async () => {
+    const user = userEvent.setup();
+    renderSettings();
+    await screen.findByText("9.9.9");
+    await user.type(screen.getByRole("searchbox", { name: "Search settings" }), "timeout");
+    expect(screen.getByText("9.9.9")).toBeVisible();
   });
 });

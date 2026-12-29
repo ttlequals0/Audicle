@@ -10,7 +10,6 @@ import {
 } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { sectionSlug } from "../lib/settingsSections";
-import { useHealthLive } from "../lib/useHealthLive";
 import { useUnsavedChanges } from "../lib/useUnsavedChanges";
 import CollapsibleSection from "../components/CollapsibleSection";
 import CulvertSettings from "../components/CulvertSettings";
@@ -25,6 +24,7 @@ import FinishSetupLink from "../components/setup/FinishSetupLink";
 import ModelField from "../components/ModelField";
 import SecuritySection from "../components/SecuritySection";
 import Toggle from "../components/Toggle";
+import SystemStatusSection from "../components/SystemStatusSection";
 import VoicesWidget from "../components/VoicesWidget";
 
 /**
@@ -342,13 +342,13 @@ const SECTION_SUMMARIES: Record<string, string> = {
   Timeouts: "Set request time limits for upstream services.",
   Webhooks: "Send episode notifications to another service.",
   "Sidecar settings": "Configure the browser renderer and speech wrapper.",
-  Culvert: "Reach your feeds from anywhere through a relay, with no open port.",
+  Culvert: "Reach your feeds from anywhere without opening a port",
   "Job timeouts": "Set limits for stalled jobs and total processing time.",
   Operations: "Set how often the worker checks the queue.",
   Logging: "Choose the log level and output format.",
   Security: "Configure login limits, trusted proxies and session cookies.",
   "Admin access": "Set or change the password for the admin interface.",
-  "System info": "View the app version, uptime and API documentation.",
+  "System info": "View the sign-in state and API documentation.",
 };
 
 // A setting that belongs to the rule row above it: indented, tied to it by an accent line.
@@ -475,7 +475,7 @@ const SIDECAR_LABELS: Record<string, string> = {
 
 const WIDGET_SEARCH_TERMS: Record<string, string[]> = {
   "Sidecar settings": SIDECAR_GROUPS.flatMap(group => [group.title, ...group.keys, ...group.keys.map(key => SIDECAR_LABELS[key])]),
-  Culvert: ["relay", "remote feed", "remote URL", "public address", "tunnel", "CULVERT_ENABLED", "CULVERT_SERVER_URL", "relay server"],
+  Culvert: ["relay", "remote feed", "remote URL", "tunnel", "CULVERT_ENABLED", "CULVERT_SERVER_URL", "relay server"],
   "Site overrides": ["domain", "default strategy", "teaser threshold", "proxy template", "cookie jar", "subscriber login", "test URL"],
   Voices: ["reference voice slots", "audition sample text", "upload", "replace", "rename"],
   "End chime": ["CHIME_ENABLED", "upload clip", "preview"],
@@ -707,7 +707,6 @@ export default function SettingsRoute() {
   const encryption = settingsQ.data?.encryption;
   const keyUnconfirmed = !!authStatus?.password_set && encryption?.key_source === "generated" && !encryption.key_acknowledged;
   const jobRunning = (activeJobsQ.data?.length ?? 0) > 0;
-  const healthQ = useHealthLive();
   const [draft, setDraft] = useState<Record<string, string>>({});
   const [resetKeys, setResetKeys] = useState<Set<string>>(new Set());
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
@@ -965,8 +964,6 @@ export default function SettingsRoute() {
     Culvert: <CulvertSettings />,
     "System info": (
       <>
-        <ReadOnlyRow label="Version" value={healthQ.data?.version ?? "loading"} />
-        <ReadOnlyRow label="Uptime" value={formatUptime(healthQ.data?.uptime_seconds)} />
         <ReadOnlyRow label="Password set" value={String(authStatus?.password_set ?? "loading")} />
         <ReadOnlyRow label="Authenticated" value={String(authStatus?.authenticated ?? "loading")} />
         <div className="flex flex-wrap items-center justify-between gap-2 text-sm pt-1">
@@ -1053,6 +1050,7 @@ export default function SettingsRoute() {
       </div>
       <EncryptionNotice encryption={encryption} keyUnconfirmed={keyUnconfirmed} />
       <FinishSetupLink />
+      <SystemStatusSection />
       <div className="search-wrap">
         <span className="search-icon" aria-hidden="true" />
         <input
@@ -1326,18 +1324,6 @@ export default function SettingsRoute() {
     </div>
     </SettingsSearchContext.Provider>
   );
-}
-
-function formatUptime(seconds: number | undefined): string {
-  if (seconds === undefined) return "loading";
-  const d = Math.floor(seconds / 86400);
-  const h = Math.floor((seconds % 86400) / 3600);
-  const m = Math.floor((seconds % 3600) / 60);
-  const parts = [];
-  if (d) parts.push(`${d}d`);
-  if (h) parts.push(`${h}h`);
-  parts.push(`${m}m`);
-  return parts.join(" ");
 }
 
 function ReadOnlyRow({ label, value }: { label: string; value: string }) {

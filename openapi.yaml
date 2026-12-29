@@ -1387,7 +1387,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/CulvertOut'
+                $ref: '#/components/schemas/CulvertPutOut'
         '400':
           description: Invalid request
           content:
@@ -2429,6 +2429,40 @@ paths:
       security:
       - {}
       - AdminSession: []
+  /api/v1/system/status:
+    get:
+      tags:
+      - system
+      summary: System status
+      operationId: system_status_api_v1_system_status_get
+      parameters:
+      - name: probe
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 1
+          minimum: 0
+          description: 1 forces a fresh TTS probe (at most one per 5 s).
+          default: 0
+          title: Probe
+        description: 1 forces a fresh TTS probe (at most one per 5 s).
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SystemStatus'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+      security:
+      - {}
+      - AdminSession: []
   /rss/{slug}.xml:
     head:
       tags:
@@ -3340,11 +3374,6 @@ components:
         feed_auth_enabled:
           type: boolean
           title: Feed Auth Enabled
-        remote_base:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Remote Base
       type: object
       required:
       - enabled
@@ -3355,7 +3384,6 @@ components:
       - identity_exists
       - crypto_ready
       - feed_auth_enabled
-      - remote_base
       title: CulvertOut
     CulvertPut:
       properties:
@@ -3377,6 +3405,67 @@ components:
       additionalProperties: false
       type: object
       title: CulvertPut
+    CulvertPutOut:
+      properties:
+        enabled:
+          type: boolean
+          title: Enabled
+        server_url:
+          type: string
+          title: Server Url
+        default_server_url:
+          type: string
+          title: Default Server Url
+        status:
+          additionalProperties: true
+          type: object
+          title: Status
+        rotation:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Rotation
+        identity_exists:
+          type: boolean
+          title: Identity Exists
+        crypto_ready:
+          type: boolean
+          title: Crypto Ready
+        feed_auth_enabled:
+          type: boolean
+          title: Feed Auth Enabled
+        feed_auth_turned_on:
+          type: boolean
+          title: Feed Auth Turned On
+      type: object
+      required:
+      - enabled
+      - server_url
+      - default_server_url
+      - status
+      - rotation
+      - identity_exists
+      - crypto_ready
+      - feed_auth_enabled
+      - feed_auth_turned_on
+      title: CulvertPutOut
+    CulvertStatus:
+      properties:
+        enabled:
+          type: boolean
+          title: Enabled
+        status:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Status
+      type: object
+      required:
+      - enabled
+      - status
+      title: CulvertStatus
     DeleteEpisodeResponse:
       properties:
         id:
@@ -4010,6 +4099,88 @@ components:
       required:
       - key_acknowledged
       title: KeyAcknowledged
+    LastCall:
+      properties:
+        at:
+          type: string
+          title: At
+        outcome:
+          type: string
+          enum:
+          - success
+          - failure
+          title: Outcome
+        provider:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Provider
+        model:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Model
+        error_class:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Error Class
+      type: object
+      required:
+      - at
+      - outcome
+      - provider
+      - model
+      - error_class
+      title: LastCall
+    LastJob:
+      properties:
+        at:
+          type: string
+          title: At
+        outcome:
+          type: string
+          enum:
+          - success
+          - failure
+          title: Outcome
+        error_class:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Error Class
+      type: object
+      required:
+      - at
+      - outcome
+      - error_class
+      title: LastJob
+    LlmStatus:
+      properties:
+        configured:
+          type: boolean
+          title: Configured
+        provider:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Provider
+        model:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Model
+        last_call:
+          anyOf:
+          - $ref: '#/components/schemas/LastCall'
+          - type: 'null'
+      type: object
+      required:
+      - configured
+      - provider
+      - model
+      - last_call
+      title: LlmStatus
     LoginRequest:
       properties:
         password:
@@ -4549,6 +4720,28 @@ components:
       - episode_id
       - status
       title: SubmitResponse
+    SystemStatus:
+      properties:
+        version:
+          type: string
+          title: Version
+        uptime_seconds:
+          type: integer
+          title: Uptime Seconds
+        llm:
+          $ref: '#/components/schemas/LlmStatus'
+        tts:
+          $ref: '#/components/schemas/TtsStatus'
+        culvert:
+          $ref: '#/components/schemas/CulvertStatus'
+      type: object
+      required:
+      - version
+      - uptime_seconds
+      - llm
+      - tts
+      - culvert
+      title: SystemStatus
     TtsModel:
       properties:
         name:
@@ -4581,6 +4774,71 @@ components:
       - active
       - models
       title: TtsModelsResponse
+    TtsStatus:
+      properties:
+        backend:
+          type: string
+          enum:
+          - wrapper
+          - api
+          title: Backend
+        configured:
+          type: boolean
+          title: Configured
+        available:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Available
+        degraded:
+          type: boolean
+          title: Degraded
+        probed:
+          type: boolean
+          title: Probed
+        detail:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Detail
+        model_loaded:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Model Loaded
+        reference_loaded:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Reference Loaded
+        device:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Device
+        checked_at:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Checked At
+        last_job:
+          anyOf:
+          - $ref: '#/components/schemas/LastJob'
+          - type: 'null'
+      type: object
+      required:
+      - backend
+      - configured
+      - available
+      - degraded
+      - probed
+      - detail
+      - model_loaded
+      - reference_loaded
+      - device
+      - checked_at
+      - last_job
+      title: TtsStatus
     ValidationError:
       properties:
         loc:

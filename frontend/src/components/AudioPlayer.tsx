@@ -1,6 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { api } from "../lib/api";
+import { parseChapters, type PlayerChapter } from "../lib/chapters";
 import { formatEpisodeDuration } from "../lib/format";
+import ChapterBar from "./ChapterBar";
 
+const NO_CHAPTERS: PlayerChapter[] = [];
 const SPEEDS = [0.75, 1, 1.25, 1.5, 2];
 const POSITION_SAVE_INTERVAL_MS = 5000;
 
@@ -26,10 +30,12 @@ export default function AudioPlayer({
   src,
   context,
   persistenceKey,
+  chaptersUrl,
 }: {
   src: string;
   context?: string;
   persistenceKey: string;
+  chaptersUrl?: string;
 }) {
   const audioRef = useRef<HTMLAudioElement>(null);
   const lastSavedAt = useRef(0);
@@ -41,7 +47,17 @@ export default function AudioPlayer({
   const [duration, setDuration] = useState(0);
   const [rate, setRate] = useState(1);
   const [error, setError] = useState<string | null>(null);
+  const [wantedChaptersId, setWantedChaptersId] = useState<string | null>(null);
+  const [chapterAttempt, setChapterAttempt] = useState(0);
+  const [loadedChapters, setLoadedChapters] = useState<{
+    id: string;
+    list: PlayerChapter[];
+    failed: boolean;
+  } | null>(null);
   const storageKey = `${STORAGE_PREFIX}${encodeURIComponent(persistenceKey)}`;
+  // The path names the episode; the query only carries the feed key.
+  const chaptersId = chaptersUrl?.split("?")[0];
+  const wantChapters = !!chaptersId && wantedChaptersId === chaptersId;
 
   useEffect(() => {
     const el = audioRef.current;
@@ -78,10 +94,11 @@ export default function AudioPlayer({
       }
     };
     const restorePosition = () => {
-      if (restored.current) return;
-      restored.current = true;
       const nextDuration = Number.isFinite(el.duration) ? el.duration : 0;
       setDuration(nextDuration);
+      // A seek before the metadata already chose the position; only the duration is missing.
+      if (restored.current) return;
+      restored.current = true;
       if (saved.current > 0 && nextDuration > 0 && saved.current < nextDuration) {
         el.currentTime = saved.current;
         setCurrent(saved.current);
@@ -132,10 +149,25 @@ export default function AudioPlayer({
     };
   }, [src, storageKey, context]);
 
+  // Fetch once per episode: on first play or when the list is first opened.
+  useEffect(() => {
+    if (!chaptersUrl || !chaptersId || !wantChapters) return;
+    let stale = false;
+    api<unknown>(chaptersUrl)
+      .then((json) => !stale && setLoadedChapters({ id: chaptersId, list: parseChapters(json), failed: false }))
+      .catch(() => !stale && setLoadedChapters({ id: chaptersId, list: [], failed: true }));
+    return () => {
+      stale = true;
+    };
+  }, [chaptersUrl, chaptersId, wantChapters, chapterAttempt]);
+
+  const requestChapters = useCallback(() => setWantedChaptersId(chaptersId ?? null), [chaptersId]);
+
   const toggle = () => {
     const el = audioRef.current;
     if (!el) return;
     if (el.paused) {
+      requestChapters();
       document.querySelectorAll("audio[data-audicle-player]").forEach((other) => {
         if (other !== el) (other as HTMLAudioElement).pause();
       });
@@ -212,6 +244,21 @@ export default function AudioPlayer({
     }
   };
 
+  const chapterState = chaptersId && loadedChapters?.id === chaptersId ? loadedChapters : null;
+  const chapters = chapterState?.list ?? NO_CHAPTERS;
+  const chaptersFailed = chapterState?.failed ?? false;
+  const showChapterBar = !!chaptersUrl && !chaptersFailed && (!chapterState || chapters.length > 0);
+  const tickFractions = useMemo(
+    () =>
+      duration
+        ? chapters.filter((c) => c.startTime > 0 && c.startTime < duration).map((c) => c.startTime / duration)
+        : [],
+    [chapters, duration],
+  );
+  const seekChapter = (seconds: number) => {
+    seek(seconds);
+    flushSeek();
+  };
   const pct = duration ? (current / duration) * 100 : 0;
   const accessibleContext = context ? ` ${context}` : "";
 
@@ -238,6 +285,10 @@ export default function AudioPlayer({
         <button className="audio-skip" onClick={() => skip(-15)} aria-label={`Back 15 seconds${accessibleContext}`}>
           -15
         </button>
+        <div className="audio-scrub-wrap">
+          {tickFractions.map((f, i) => (
+            <span key={i} className="audio-tick" aria-hidden="true" style={{ "--tick": f } as React.CSSProperties} />
+          ))}
         <input
           type="range"
           className="audio-scrub"
@@ -253,6 +304,7 @@ export default function AudioPlayer({
           aria-label={`Seek${accessibleContext}`}
           aria-valuetext={`${formatEpisodeDuration(current)} of ${formatEpisodeDuration(duration)}`}
         />
+        </div>
         <button className="audio-skip" onClick={() => skip(15)} aria-label={`Forward 15 seconds${accessibleContext}`}>
           +15
         </button>
@@ -269,6 +321,31 @@ export default function AudioPlayer({
           {rate}x
         </button>
       </div>
+      {showChapterBar && (
+        <ChapterBar
+          chapters={chapters}
+          loaded={!!chapterState}
+          time={current}
+          canSeek={duration > 0}
+          onSeek={seekChapter}
+          onOpen={requestChapters}
+        />
+      )}
+      {chaptersFailed && (
+        <div className="audio-error audio-chapter-retry" role="alert">
+          <p>Could not load chapters.</p>
+          <button
+            type="button"
+            className="btn-ghost"
+            onClick={() => {
+              setLoadedChapters(null);
+              setChapterAttempt((n) => n + 1);
+            }}
+          >
+            Retry chapters
+          </button>
+        </div>
+      )}
       {error && <p className="audio-error" role="alert">{error}</p>}
     </div>
   );

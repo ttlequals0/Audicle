@@ -24,11 +24,14 @@ export default function ActionMenu({
   pending,
   label = "Redo",
   context,
+  ariaLabel,
 }: {
   actions: MenuAction[];
   pending?: boolean;
   label?: string;
   context?: string;
+  /** Replaces the trigger's accessible name when the visible label changes (for example "Copied"). */
+  ariaLabel?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<{ left: string; top: number } | null>(null);
@@ -141,7 +144,7 @@ export default function ActionMenu({
         disabled={pending}
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label={context ? `${label} actions for ${context}` : label}
+        aria-label={ariaLabel ?? (context ? `${label} actions for ${context}` : label)}
         onKeyDown={(e) => {
           if (e.key === "ArrowDown" || e.key === "ArrowUp") {
             e.preventDefault();
