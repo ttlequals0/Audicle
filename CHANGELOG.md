@@ -2638,58 +2638,59 @@ Security and code-audit fixes.
 
 ### Fixed
 
-- Mobile: focusing a text field no longer zooms the whole UI in (and leaves it
-  zoomed). iOS Safari auto-zooms when a focused input is under 16px, and the app's
-  form controls were 14-15px (the cleanup textarea 12px). Form controls are now
-  raised to 16px on touch devices via `@media (pointer: coarse)`, so the zoom
-  never triggers; the compact desktop sizing is unchanged and pinch-to-zoom is
+- Mobile: focusing a text field no longer zooms the whole UI in and leaves it
+  zoomed. iOS Safari auto-zooms when a focused input is below 16px, and the app's
+  form controls were 14 to 15px (the cleanup textarea was 12px). Form controls are
+  now raised to 16px on touch devices via `@media (pointer: coarse)`, so the zoom
+  never triggers. The compact desktop sizing is unchanged, and pinch-to-zoom is
   preserved (no `user-scalable` viewport hack).
 
 ## [0.19.1] - 2026-06-06
 
 ### Fixed
 
-- Audio-QA `overlong` check no longer false-positives on 1-2 word chunks. The
-  words-per-second estimate ignored the fixed per-chunk overhead (inter-piece
-  silence plus a single-word floor), so a 1-word chunk that reads in about a
-  second looked roughly 3.5x too long and got regenerated up to the cap for
-  nothing. A configurable `AUDIO_ANALYSIS_DURATION_OVERHEAD_SECS` (default 1.0)
-  is added to the expected duration; genuine over-long repetitions and truncated
-  chunks are still caught.
+- Audio-QA `overlong` check no longer produces false positives on one- or two-word
+  chunks. The words-per-second estimate ignored the fixed per-chunk overhead
+  (inter-piece silence plus a single-word floor). A 1-word chunk that reads in
+  about a second therefore looked roughly 3.5x too long and was regenerated up to
+  the cap for nothing. A configurable `AUDIO_ANALYSIS_DURATION_OVERHEAD_SECS`
+  (default 1.0) is added to the expected duration; genuine over-long repetitions
+  and truncated chunks are still caught.
 
 ## [0.19.0] - 2026-06-05
 
 ### Added
 
-- Post-TTS audio quality pass. After each chunk is synthesized, the backend
-  scores the audio with cheap numpy metrics (per-frame RMS envelope variation,
-  crest factor, zero-crossing rate, silent fraction, and a duration-vs-word-count
-  ratio) and regenerates the chunk when it came back as a flat drone, steady
-  noise, near-silence, or an over-long repetition. Chatterbox is
-  non-deterministic, so a re-gen usually recovers; on persistent failure the last
-  attempt is kept and logged, never failing the episode. Each regeneration sends
-  a distinct seed override so a fixed `CHATTERBOX_SEED` still yields different
-  audio on retry (otherwise the bad take would reproduce exactly). Lives in
-  `backend/app/services/audio_analysis.py`, hooked into the TTS stage. Tunable via
-  the `AUDIO_ANALYSIS_*` settings (also operator-tunable at runtime), or disabled
-  with `AUDIO_ANALYSIS_ENABLED=false`.
-- `CHATTERBOX_SEED` (default 1234) seeds Chatterbox generation so a chunk reads
-  the same way run-to-run; set 0 to restore the prior random behavior. The
-  wrapper's `/generate` accepts an optional per-request `seed` override that the
-  backend uses to vary regenerations.
+- Post-TTS audio quality pass. After each chunk is synthesized, the backend scores
+  the audio with inexpensive numpy metrics (per-frame RMS envelope variation,
+  crest factor, zero-crossing rate, silent fraction, and a duration-to-word-count
+  ratio). It regenerates the chunk when the audio is a flat drone, steady noise,
+  near-silence, or an over-long repetition. Chatterbox is non-deterministic, so a
+  regeneration usually succeeds; on persistent failure, the last attempt is kept
+  and logged, and the episode never fails. Each regeneration sends a distinct seed
+  override, so a fixed `CHATTERBOX_SEED` still yields different audio on retry
+  (otherwise, the bad take would reproduce exactly). The pass is in
+  `backend/app/services/audio_analysis.py` and is hooked into the TTS stage. It is
+  tunable via the `AUDIO_ANALYSIS_*` settings (also tunable by operators at
+  runtime) and can be disabled with `AUDIO_ANALYSIS_ENABLED=false`.
+- `CHATTERBOX_SEED` (default 1234) seeds Chatterbox generation, so a chunk reads
+  the same way from run to run. Set it to 0 to restore the prior random behavior.
+  The wrapper's `/generate` accepts an optional per-request `seed` override that
+  the backend uses to vary regenerations.
 - `scripts/retune_respellings.py` (the one-time lowercase transform of the seed
   list) and `scripts/tts_respell_probe.py` (synthesizes respelling variants on the
   wrapper for listening, to validate pronunciation by ear).
 
 ### Changed
 
-- Chatterbox sampling temperature default lowered from 0.8 to 0.5 to cut the
-  variance that made a word read correctly most of the time then wrong once.
+- The default Chatterbox sampling temperature was lowered from 0.8 to 0.5 to cut
+  the variance that made a word read correctly most of the time and then
+  incorrectly once.
 - Seed pronunciation list re-tuned for Chatterbox: every ALL-CAPS stress syllable
   in a respelling is lowercased (`FEB-roo-air-ee` becomes `feb-roo-air-ee`,
-  `LIN-uks` becomes `lin-uks`), since Chatterbox reads a run of capitals as
-  letters to spell out. Letter-spelling rows (`A P I`) keep their single capitals.
-  The same change is applied to the month respelling map.
+  `LIN-uks` becomes `lin-uks`). This is because Chatterbox reads a run of capitals
+  as letters to spell out. Letter-spelling rows (`A P I`) retain their single
+  capitals. The same change is applied to the month respelling map.
 - The five manual corrections from the live dictionary (OS, VMs, Opex, OpenAI,
   retry) are now part of the bundled seed list, with the `opemai` typo fixed to
   `OpenAI`. The `CUDA` respelling is corrected from `KYOO-dah` (cue-dah) to
@@ -2697,41 +2698,42 @@ Security and code-audit fixes.
 
 ### Fixed
 
-- Currency amounts written with a spelled-out magnitude now read correctly:
-  "$3 million" was spoken as "three dollars million" and is now "three million
-  dollars". A following noun is left alone, so "$3 millionaire" still expands only
+- Currency amounts written with a spelled-out magnitude now read correctly: "$3
+  million" was spoken as "three dollars million" and is now "three million
+  dollars". A following noun is unchanged, so "$3 millionaire" still expands only
   the amount.
 
 ## [0.18.0] - 2026-06-05
 
 ### Added
 
-- Source-specific extraction fallbacks: when a direct Firecrawl scrape of a known
-  paywall/JS-gated host comes back below that source's bar, the extractor retries
-  against a reader-proxy rewrite of the URL. Ships with a Medium rule (retries via
-  `freedium.cfd`, then the `freedium-mirror.cfd` mirror), since a direct Medium
-  scrape returns only a paywalled teaser. Rules live in
+- Source-specific extraction fallbacks. When a direct Firecrawl scrape of a known
+  paywalled or JS-gated host falls below that source's threshold, the extractor
+  retries against a reader-proxy rewrite of the URL. The feature includes a Medium
+  rule (retries via `freedium.cfd`, then the `freedium-mirror.cfd` mirror), since
+  a direct Medium scrape returns only a paywalled teaser. Rules are in
   `backend/app/services/source_fallbacks.py` as a plain-data registry: a new
   problem source is a one-line entry (host suffixes, reader-proxy URL templates,
-  per-source `min_chars`). Gated by `EXTRACTION_FALLBACKS_ENABLED` (default on);
-  disabling reverts to direct scrapes only.
+  per-source `min_chars`). The feature is gated by `EXTRACTION_FALLBACKS_ENABLED`
+  (default enabled). Disabling it reverts to direct scrapes only.
 
 ### Notes
 
 - Freedium circumvents Medium's paywall (Medium ToS) and is a third-party service
-  that can be unavailable; the mirror is tried as a fallback, and a failed chain
-  surfaces the original too-short result. Self-hosted Firecrawl has no stealth/
+  that may be unavailable; the mirror is tried as a fallback, and a failed chain
+  returns the original too-short result. Self-hosted Firecrawl has no stealth or
   anti-bot engine, so this reader-proxy rewrite is the reliable path for Medium.
 
 ## [0.17.1] - 2026-06-05
 
 ### Fixed
 
-- Chatterbox wrapper crash-looped on model load (`perth.PerthImplicitWatermarker`
-  was `None` -> `TypeError`). The image's security upgrade pulled setuptools 82,
-  which removed the bundled `pkg_resources` that `resemble-perth` imports. Capped
-  setuptools to `>=78.1.1,<81` in `install_engine.sh` (keeps the CVE-2025-47273
-  fix, restores `pkg_resources`). 0.17.0 never ran; 0.17.1 is the first working
+- The Chatterbox wrapper crash-looped on model load
+  (`perth.PerthImplicitWatermarker` was `None`, causing `TypeError`). The image's
+  security upgrade installed setuptools 82, which removed the bundled
+  `pkg_resources` that `resemble-perth` imports. Setuptools is now capped to
+  `>=78.1.1,<81` in `install_engine.sh` (retains the CVE-2025-47273 fix and
+  restores `pkg_resources`). 0.17.0 never ran; 0.17.1 is the first working
   Chatterbox build.
 
 ## [0.17.0] - 2026-06-04
@@ -2739,26 +2741,26 @@ Security and code-audit fixes.
 ### Added
 
 - Chatterbox (Resemble AI) TTS engine in the wrapper (`TTS_ENGINE=chatterbox`),
-  behind the existing engine abstraction and now the default backend. Uses the
-  `chatterbox-tts` Turbo model for zero-shot voice cloning; the reference voice
-  is encoded once into the model conditionals and reused per chunk. Neutral
-  straight-read defaults, tunable via `CHATTERBOX_EXAGGERATION` /
+  behind the existing engine abstraction and now the default backend. It uses the
+  `chatterbox-tts` Turbo model for zero-shot voice cloning; the reference voice is
+  encoded once into the model conditionals and reused per chunk. The defaults are
+  neutral and straight-read, and are tunable via `CHATTERBOX_EXAGGERATION` /
   `CHATTERBOX_CFG_WEIGHT` / `CHATTERBOX_TEMPERATURE`.
 
 ### Changed
 
-- Default TTS engine moves from Coqui XTTS-v2 to Chatterbox. Coqui shut down and
-  XTTS-v2 is no longer maintained; XTTS and StyleTTS2 remain selectable engines
-  for fallback. The HTTP contract (`/generate`, `/reload`, `/health`), the
+- The default TTS engine changes from Coqui XTTS-v2 to Chatterbox. Coqui shut down
+  and XTTS-v2 is no longer maintained; XTTS and StyleTTS2 remain selectable
+  engines for fallback. The HTTP contract (`/generate`, `/reload`, `/health`), the
   pipeline, and the reference-voice flow are unchanged; only the wrapper's
-  inference engine swaps.
-- Wrapper dependencies restructured so each engine is a mutually-exclusive
-  optional extra (`xtts` / `styletts2` / `chatterbox`), selected at build time
-  via the Dockerfile `TTS_BACKEND` arg (replaces `INSTALL_STYLETTS2`). The
-  engines cannot share an image because their pinned transformers versions
-  conflict (chatterbox needs 5.2.0, coqui needs <4.49).
-- Wrapper healthcheck `start_period` raised to 300s to cover the first-boot model
-  download from HuggingFace.
+  inference engine changes.
+- The wrapper dependencies are restructured so each engine is a mutually exclusive
+  optional extra (`xtts`, `styletts2`, or `chatterbox`), selected at build time
+  via the Dockerfile `TTS_BACKEND` arg (replaces `INSTALL_STYLETTS2`). The engines
+  cannot share an image because their pinned transformers versions conflict
+  (chatterbox requires 5.2.0, coqui requires <4.49).
+- The wrapper healthcheck `start_period` was raised to 300s to cover the
+  first-boot model download from HuggingFace.
 
 ### Notes
 
@@ -2767,81 +2769,85 @@ Security and code-audit fixes.
 
 ### Security
 
-- The wrapper's `chatterbox` backend pulls `diffusers==0.29.0` transitively
-  (chatterbox-tts pins it), which carries two HIGH advisories, CVE-2026-44513 and
-  CVE-2026-45804, both `trust_remote_code` / TOCTOU remote-code-load bypasses
-  fixed only in diffusers 0.38.0. The path is not reachable here: chatterbox
-  imports diffusers only for its flow-matching decoder and never calls
-  `trust_remote_code`, and the wrapper loads only the trusted Chatterbox weights.
-  Accepted as an unavoidable transitive pin, same as the existing transformers
-  advisories. Revisit when chatterbox-tts bumps diffusers.
+- The wrapper's `chatterbox` backend installs `diffusers==0.29.0` transitively
+  (chatterbox-tts pins it). That version has two HIGH advisories, CVE-2026-44513
+  and CVE-2026-45804, both `trust_remote_code` and TOCTOU remote-code-load
+  bypasses that are fixed only in diffusers 0.38.0. The path is not reachable
+  here: chatterbox imports diffusers only for its flow-matching decoder and never
+  calls `trust_remote_code`, and the wrapper loads only the trusted Chatterbox
+  weights. This is accepted as an unavoidable transitive pin, as with the existing
+  transformers advisories. Revisit when chatterbox-tts bumps diffusers.
 
 ## [0.16.2] - 2026-06-03
 
 ### Security
 
-- TTS wrapper path-injection guard rewritten from an `os.path.commonpath`
-  containment check to the `os.path.realpath` + `startswith(root + os.sep)`
+- The TTS wrapper path-injection guard was rewritten from an `os.path.commonpath`
+  containment check to the `os.path.realpath` and `startswith(root + os.sep)`
   form. Runtime behavior is unchanged (traversal still rejected with 400), but
-  CodeQL's path-injection query recognizes the new form as a sanitizer, which
-  it did not for `commonpath`.
-- Bumped aiohttp from 3.13.5 to 3.14.0 in the TTS wrapper lockfile, clearing
-  two advisories (cross-origin redirect with per-request cookies, and
-  deserialization of untrusted data).
+  CodeQL's path-injection query recognizes the new form as a sanitizer, which it
+  did not for `commonpath`.
+- Bumped aiohttp from 3.13.5 to 3.14.0 in the TTS wrapper lockfile, clearing two
+  advisories (cross-origin redirect with per-request cookies and deserialization
+  of untrusted data).
 
 ## [0.16.1] - 2026-06-02
 
 ### Fixed
 
-- Dotted acronyms ("A.I.", "U.S.", "U.S.A.") are collapsed to spaced letters
-  ("A I", "U S", "U S A") before synthesis, since XTTS reads each period as a
-  pause ("A <pause> I"). Applied as the final normalize step so it catches both
-  article text and any dotted correction; the seed's `AI` entry now uses the
-  spaced form too.
-- Home page "recent" section is collapsed by default and remembers its
-  open/closed state across reloads (persisted), instead of resetting each visit.
+- Dotted acronyms ("A.I.", "U.S.", "U.S.A.") are collapsed to spaced letters ("A
+  I", "U S", "U S A") before synthesis, since XTTS reads each period as a pause
+  ("A <pause> I"). The change is applied as the final normalize step, so it
+  catches both article text and any dotted correction; the seed's `AI` entry also
+  uses the spaced form.
+- The Home page "recent" section is collapsed by default and retains its open or
+  closed state across reloads (persisted), instead of resetting on each visit.
 
 ## [0.16.0] - 2026-06-02
 
 ### Added
 
-- Pronunciation corrections moved to a single `lexicon` SQLite table with three
-  tiers: the curated seed list and an optional bundled base lexicon (both
+- Pronunciation corrections were moved to a single `lexicon` SQLite table with
+  three tiers: the curated seed list and an optional bundled base lexicon (both
   read-only), plus editable user rows. Lookup precedence is user > seed > base.
-- Corrections now use a richer schema: `mode` (spell / word / override), a required
-  `spoken` respelling, an optional `ipa`, and a per-entry `case_sensitive` flag
-  (default case-insensitive, so "kubernetes"/"Kubernetes" match one entry).
-- Shared `convert_entry` pipeline (gruut + CMUdict) derives IPA from a respelling
-  and a respelling from IPA, and is applied to seed rows, the offline build, and
-  every user-submitted correction.
+- Corrections now use a richer schema. It has `mode` (spell, word, or override), a
+  required `spoken` respelling, an optional `ipa`, and a per-entry
+  `case_sensitive` flag (default case-insensitive, so "kubernetes" and
+  "Kubernetes" match one entry).
+- The shared `convert_entry` pipeline (gruut and CMUdict) derives IPA from a
+  respelling and a respelling from IPA. It is applied to seed rows, the offline
+  build, and every user-submitted correction.
 - `GET /api/v1/corrections/export?format=json|pls&scope=user|all` exports the
   corrections as a JSON dictionary or a W3C PLS lexicon. `GET
   /api/v1/corrections/lookup?q=` searches the full lexicon.
 - `scripts/build_base_lexicon.py` builds the base-lexicon artifact from all eight
   external sources (CMUdict, ISLEX, Wiktionary, balacoon abbreviations,
-  WikipediaAbbreviationData, USA + world city names, journalism acronyms), ~1.3M
-  entries, shipped gzipped and imported into the read-only rows by a versioned
-  startup sync that runs in a background thread (non-blocking) under the migration
-  lock. Source attributions in `THIRD_PARTY_NOTICES.md`.
+  WikipediaAbbreviationData, USA and world city names, and journalism acronyms).
+  The artifact has about 1.3M entries and is shipped gzipped. A versioned startup
+  sync imports it into the read-only rows; the sync runs in a non-blocking
+  background thread under the migration lock. Source attributions are in
+  `THIRD_PARTY_NOTICES.md`.
 - Optional StyleTTS2 phoneme engine in the TTS wrapper (`TTS_ENGINE=styletts2`),
-  behind the existing engine abstraction with XTTS the default. It honors a
-  per-chunk IPA override map (`pronunciations`) so curated phonemes are used
-  directly. Selected at deploy time; XTTS remains the default and fallback.
+  behind the existing engine abstraction with XTTS as the default. It honors a
+  per-chunk IPA override map (`pronunciations`), so curated phonemes are used
+  directly. The engine is selected at deploy time; XTTS remains the default and
+  fallback.
 
 ### Changed
 
 - Acronym spelling is now deterministic (a normalize pass) rather than relying on
-  the cleanup LLM: unknown all-caps and ticker symbols (e.g. "CRWV") are spelled
-  out, plural acronyms read correctly ("GPUs" -> "G P yoos"), and read-as-word
-  acronyms (NASA) are left alone.
-- Numeric ranges read "to" ("2017 - 2021" -> "2017 to 2021").
-- All twelve months are respelled phonetically (e.g. "February" ->
-  "FEB-roo-air-ee"); capitalized-only matching avoids the "august"/"may"/"march"
-  homographs.
-- The cleanup prompt does broader context disambiguation (9/11 vs 911, Dr./St./No.
-  by context) and the pronunciation prompt reinforces homograph-by-context.
-- Feed page hides the (truncated) feed URL on mobile and keeps the copy button;
-  the URL still shows on wider screens.
+  the cleanup LLM. Unknown all-caps and ticker symbols (e.g., "CRWV") are spelled
+  out, plural acronyms read correctly ("GPUs" becomes "G P yoos"), and
+  read-as-word acronyms (NASA) are unchanged.
+- Numeric ranges read "to" ("2017 - 2021" becomes "2017 to 2021").
+- All twelve months are respelled phonetically (e.g., "February" becomes
+  "FEB-roo-air-ee"); capitalized-only matching avoids the "august", "may", and
+  "march" homographs.
+- The cleanup prompt disambiguates more broadly by context (9/11 vs 911, Dr., St.,
+  and No. by context), and the pronunciation prompt reinforces disambiguating
+  homographs by context.
+- The Feed page hides the (truncated) feed URL on mobile and retains the copy
+  button; the URL is still displayed on wider screens.
 
 ## [0.15.1] - 2026-06-01
 
@@ -2849,7 +2855,7 @@ Security and code-audit fixes.
 
 - A feed cover set to a GitHub *blob* URL (`github.com/<owner>/<repo>/blob/...`,
   which serves an HTML page, not the image) is now rewritten to its raw
-  `raw.githubusercontent.com` form when the feed renders, so the artwork
+  `raw.githubusercontent.com` form when the feed renders. The artwork therefore
   resolves in podcast apps. Pasting the address-bar URL of an image in a GitHub
   repo no longer produces a broken cover. Any non-blob URL is left unchanged.
 
@@ -2857,40 +2863,40 @@ Security and code-audit fixes.
 
 ### Changed
 
-- The RSS feed is now served at a slug derived from `FEED_TITLE` instead of the
+- The RSS feed is now served at a slug derived from `FEED_TITLE` rather than the
   fixed `/rss/rss.xml`. "Articles of Interest" is served at
-  `/rss/articles_of_interest.xml` (lowercase, underscores, ASCII-folded). The
-  atom `rel="self"` link and the Feed page's subscribe URL track the slug; the
-  backend computes the URL so the client never reimplements the slug rule.
-  **The old `/rss/rss.xml` path is gone and now returns 404**; resubscribe at
-  the slug URL shown on the Feed page.
+  `/rss/articles_of_interest.xml` (lowercase, underscores, ASCII-folded). The atom
+  `rel="self"` link and the Feed page's subscribe URL track the slug; the backend
+  computes the URL, so the client never reimplements the slug rule. **The old
+  `/rss/rss.xml` path is gone and now returns 404**; resubscribe at the slug URL
+  shown on the Feed page.
 - Renaming the feed is treated as a new feed: when the slug changes, the channel
-  `podcast:guid` is rotated and `feed_guid_epoch` is bumped, which re-salts every
-  episode `<guid>`, so podcast apps resubscribe and re-download. A save that does
-  not change the slug leaves the GUIDs untouched.
+  `podcast:guid` is rotated and `feed_guid_epoch` is bumped. This re-salts every
+  episode `<guid>`, so podcast apps resubscribe and re-download. If a save does
+  not change the slug, the GUIDs are unchanged.
 
 ## [0.14.0] - 2026-05-31
 
 ### Added
 
 - Firecrawl API key support. A new `FIRECRAWL_API_KEY` is sent as an
-  `Authorization: Bearer` header when set, so a Firecrawl instance behind auth
-  (the hosted API or a self-hosted deployment with a key) can be reached. The key
-  is settable in the Settings UI under Connections and is masked on read like the
-  LLM keys; leaving it blank preserves the open self-hosted default.
+  `Authorization: Bearer` header when set. A Firecrawl instance behind auth (the
+  hosted API or a self-hosted deployment with a key) can therefore be reached. The
+  key can be set in the Settings UI under Connections and is masked on read like
+  the LLM keys; leaving it blank preserves the open self-hosted default.
 
 ### Fixed
 
 - Cleaned articles no longer leak a conversational preamble into narration. The
-  per-window cleaner now wraps its output in begin/end markers and the parser
-  keeps only the text between them, so a reply the model glues on top (such as
-  "I don't have any stored instructions...", seen on a Wikipedia page) is dropped
-  instead of read aloud. A no-marker fallback strips a leading conversational
-  paragraph, and a window that comes back as a bare refusal is retried once.
-- Wiki-style page chrome is removed before cleanup: the table of contents,
-  `[edit]` links, bracketed citation superscripts, and the trailing link-list
-  sections (See also, References, External links, Notes, Further reading,
-  Bibliography, Citations, Sources). This keeps each cleanup window
+  per-window cleaner now wraps its output in begin and end markers, and the parser
+  keeps only the text between them. A reply that the model prepends (such as "I
+  don't have any stored instructions..." on a Wikipedia page) is dropped instead
+  of read aloud. A no-marker fallback strips a leading conversational paragraph,
+  and a window that is a bare refusal is retried once.
+- Wiki-style page chrome is removed before cleanup. This includes the table of
+  contents, `[edit]` links, bracketed citation superscripts, and the trailing
+  link-list sections (See also, References, External links, Notes, Further
+  reading, Bibliography, Citations, Sources). This keeps each cleanup window
   article-shaped and stops footer link dumps from reaching the narrator.
 
 ### Changed
@@ -2906,23 +2912,23 @@ Security and code-audit fixes.
 - `RETENTION_DAYS=0` no longer wipes every episode on the daily sweep. The
   background sweep now treats 0 (or any value at or below it) as "keep forever"
   and skips the automatic purge, matching what operators expect from a 0 value.
-  The deliberate wipe-everything path stays available through the explicit
-  `POST /api/v1/purge?older_than_days=0&confirm=true` admin action.
-- The session signing secret is now initialised atomically. Under the default
+  The deliberate wipe-everything path remains available via the explicit `POST
+  /api/v1/purge?older_than_days=0&confirm=true` admin action.
+- The session signing secret is now initialized atomically. Under the default
   two-worker deployment, a fresh install could have both workers generate and
-  write different secrets at the same time, so each worker signed cookies with
-  its own key and logged users out on roughly half their requests until a
-  restart. Initialisation now uses an insert-if-absent followed by a read, so
-  every worker converges on the same persisted secret.
-- The reference-voice test, audition, and commit flows now serialise across
-  worker processes with a file lock. The previous in-process lock did not
-  coordinate between workers, so concurrent auditions could overwrite the
-  committed `voice.wav` with a candidate clip.
-- The artwork SSRF guard now pins redirected requests to the IP it validated,
-  closing a DNS-rebinding window on the redirect hop where a hostile server
-  could send the fetch to an internal address after passing the hostname check.
-- Sentence-ending decimal and grouped numbers (for example "the cost was
-  1,234.56.") are now spelled out for narration. The number normaliser's guard
+  write different secrets at the same time. Each worker then signed cookies with
+  its own key and logged users out on roughly half their requests until a restart.
+  Initialization now uses an insert-if-absent followed by a read, so every worker
+  converges on the same persisted secret.
+- The reference-voice test, audition, and commit flows now serialize across worker
+  processes with a file lock. The previous in-process lock did not coordinate
+  between workers, so concurrent auditions could overwrite the committed
+  `voice.wav` with a candidate clip.
+- The artwork SSRF guard now pins redirected requests to the IP it validated. This
+  closes a DNS-rebinding window on the redirect hop, where a hostile server could
+  send the fetch to an internal address after passing the hostname check.
+- Sentence-ending decimal and grouped numbers (for example, "the cost was
+  1,234.56.") are now spelled out for narration. The number normalizer's guard
   against dotted version strings and IP addresses was also rejecting a number
   immediately followed by a sentence period, leaving raw digits for the model.
 - The readiness probe no longer runs its ffmpeg version check on the event loop.
@@ -2931,60 +2937,61 @@ Security and code-audit fixes.
 
 ### Fixed (tts-wrapper)
 
-- A timed-out `/generate` no longer lets a backend retry stack a second
-  inference on the GPU. A request that times out cannot cancel the running
-  inference thread, so the work continues after the 504; the wrapper now rejects
-  an overlapping inference with 503 instead of starting a concurrent one, which
-  prevents VRAM exhaustion from retries. The orphaned inference finishes and
-  frees the GPU on its own.
+- A timed-out `/generate` no longer lets a backend retry stack a second inference
+  on the GPU. If a request times out, it cannot cancel the running inference
+  thread, so the work continues after the 504. The wrapper now rejects an
+  overlapping inference with 503 rather than starting a concurrent one, which
+  prevents VRAM exhaustion due to retries. The orphaned inference finishes and
+  frees the GPU automatically.
 
 ## [0.13.1] - 2026-05-31
 
 ### Fixed
 
-- The pronunciation phase's LLM step now reliably reproduces the full passage.
-  In 0.13.0 the prompt was not forceful enough, so the model often returned a
-  short "nothing to respell" reply instead of the text; the length guard then
-  discarded it, leaving the LLM step contributing nothing (the deterministic
-  dictionary still applied). The prompt now mandates full verbatim reproduction
-  with only matched terms respelled, and a discarded short reply is logged with a
-  preview for diagnosis. Article content was never at risk; the guard kept the
-  original text whenever the model came back short.
+- The pronunciation phase's LLM step now reliably reproduces the full passage. In
+  0.13.0, the prompt was not forceful enough, so the model often returned a short
+  "nothing to respell" reply rather than the text. The length guard then discarded
+  the reply, so the LLM step contributed nothing (the deterministic dictionary
+  still applied). The prompt now mandates full verbatim reproduction with only
+  matched terms respelled, and a discarded short reply is logged with a preview
+  for diagnosis. Article content was never at risk; the guard retained the
+  original text whenever the model returned a short reply.
 
 ## [0.13.0] - 2026-05-31
 
 ### Added
 
 - A dedicated pronunciation and normalization phase now runs between cleanup and
-  chunking. It works in two layers: an LLM pass respells terms by context using
+  chunking. It works in two layers. An LLM pass respells terms by context using
   the full correction set (every built-in entry plus the operator's own
-  dictionary), and the existing deterministic pass (regex number, currency, date,
-  and code fixups plus the seed and user dictionary) runs after it as a guaranteed
-  backstop. The LLM pass processes the text in paragraph windows and keeps the
-  original text for any window that errors or comes back far shorter than it went
-  in, so it can only improve pronunciation, never drop article content. The phase
-  has its own prompt, shipped as `pronunciation.txt` and overridable through the
-  same prompt store as the cleanup and summary prompts.
+  dictionary). The existing deterministic pass (regex number, currency, date, and
+  code fixups plus the seed and user dictionary) runs after it as a guaranteed
+  backstop. The LLM pass processes the text in paragraph windows and retains the
+  original text for any window that errors or returns text far shorter than its
+  input. The pass can therefore only improve pronunciation, never drop article
+  content. The phase has a prompt, shipped as `pronunciation.txt` and overridable
+  via the same prompt store as the cleanup and summary prompts.
 - The built-in pronunciation list grew from 311 to 841 entries, adding internet
   slang, medical and financial terms, geographic names, legal abbreviations, and
-  more. Existing curated entries win on any conflict.
-- The TTS wrapper exposes new knobs for taming XTTS-v2 pitch drift, all tunable by
-  environment variable without a rebuild: `XTTS_GPT_COND_LEN`,
+  more. Existing curated entries take precedence on any conflict.
+- The TTS wrapper exposes new settings for reducing XTTS-v2 pitch drift, all
+  tunable by environment variable without a rebuild. `XTTS_GPT_COND_LEN`,
   `XTTS_GPT_COND_CHUNK_LEN`, and `XTTS_MAX_REF_LENGTH` control how much of the
   reference clip shapes the speaker latent (the default of 6 seconds leaves most
-  of a 20-second reference unused), and `XTTS_SPEED` slows playback slightly to
-  counter the model speeding up on long runs. Defaults match XTTS-v2's own, so
-  behavior is unchanged until you tune them and A/B the result by ear.
+  of a 20-second reference unused). `XTTS_SPEED` slows playback slightly to
+  counter the model speeding up on long runs. The defaults match the XTTS-v2
+  defaults, so behavior is unchanged until the values are tuned and the results
+  compared by ear.
 
 ### Changed
 
-- The LLM no longer sees a hand-picked subset of pronunciation categories. The
-  new phase shows it the entire correction set and lets it apply entries by
+- The LLM no longer sees a hand-picked subset of pronunciation categories. The new
+  phase provides it with the entire correction set and lets it apply entries by
   context, which retires the category allowlist that had to be maintained by hand.
   The deterministic pass still applies every entry it can match as a backstop.
-- The pipeline stage formerly logged as `corrections` is now `normalize`, and the
-  deterministic number, date, and code fixups moved out of cleanup into it so they
-  run once on the full text.
+- The pipeline stage formerly logged as `corrections` is now `normalize`. The
+  deterministic number, date, and code fixups moved out of cleanup into it, so
+  they run once on the full text.
 
 ### Documentation
 
@@ -2996,20 +3003,20 @@ Security and code-audit fixes.
 ### Fixed
 
 - Inline-code leftovers no longer reach narration on code-dense articles. The
-  cleanup pass now strips residual markdown backticks and empty call-parens
-  (`smp init()` becomes "smp init") and replaces hex literals (`0xffffffff81000000`)
-  with the spoken phrase "a hexadecimal value" instead of letting XTTS read an
-  unintelligible string of characters.
+  cleanup pass now strips residual markdown backticks and empty call parentheses
+  (`smp init()` becomes "smp init"). It also replaces hex literals
+  (`0xffffffff81000000`) with the spoken phrase "a hexadecimal value" rather than
+  letting XTTS read an unintelligible string of characters.
 
 ## [0.12.1] - 2026-05-31
 
 ### Fixed
 
 - Cleanup no longer narrates a "there is no article content here" disclaimer when
-  a page splits into windows that are entirely boilerplate (cookie/consent text,
-  navigation). The prompt now asks the model to emit an explicit sentinel for an
-  empty section and the cleanup stage drops those windows, with a backstop that
-  also discards a short disclaimer if the model writes one anyway. The real
+  a page splits into windows that are entirely boilerplate (cookie or consent
+  text, navigation). The prompt now asks the model to emit an explicit sentinel
+  for an empty section. The cleanup stage drops those windows, with a backstop
+  that also discards a short disclaimer if the model writes one anyway. The real
   article body is kept; a page with no article at all still fails cleanly rather
   than publishing the disclaimer.
 
@@ -3017,111 +3024,113 @@ Security and code-audit fixes.
 
 ### Added
 
-- Currency amounts with a magnitude suffix are spelled out for narration:
-  `$500k` reads "five hundred thousand dollars", `$3.5M` reads "three point five
-  million dollars". The leading currency symbol is what distinguishes the suffix
-  from a unit, so a bare `500m north` still reads as meters. Euro and pound
-  symbols are covered too.
+- Currency amounts with a magnitude suffix are spelled out for narration: `$500k`
+  reads "five hundred thousand dollars", `$3.5M` reads "three point five million
+  dollars". The leading currency symbol is what distinguishes the suffix from a
+  unit, so a bare `500m north` still reads as meters. Euro and pound symbols are
+  covered as well.
 - The cleanup LLM now receives a curated pronunciation reference drawn from the
-  built-in correction list (homographs, brand, mispronounced-word, and
-  medical/scientific rows) so it can apply the context-dependent cases by
-  meaning. The deterministic corrections pass still runs afterward as a backstop,
-  so the list no longer has to be exhaustive for those categories.
-- The RECENT list on the home screen shows how long each finished job took to
-  process, measured from when the worker picked it up rather than when it was
-  submitted, so queue wait time is excluded.
+  built-in correction list (homographs, brand, mispronounced-word, medical, and
+  scientific rows). It can then apply the context-dependent cases by meaning. The
+  deterministic corrections pass still runs afterward as a backstop, so the list
+  no longer has to be exhaustive for those categories.
+- The RECENT list on the home screen displays how long each finished job took to
+  process. The time is measured from when the worker picked it up rather than when
+  it was submitted, so queue wait time is excluded.
 - Reprocessing an episode now gives it a fresh feed GUID (a per-episode revision
-  counter folded into the GUID), so podcast clients re-download the regenerated
-  audio instead of keeping the version they already have. Episodes that have not
-  been reprocessed keep a stable GUID, so the back catalog is not re-downloaded.
+  counter folded into the GUID). Podcast clients therefore re-download the
+  regenerated audio rather than retaining the version they already have. Episodes
+  that have not been reprocessed retain a stable GUID, so the back catalog is not
+  re-downloaded.
 
 ### Changed
 
-- The cleanup prompt, summary prompt, and pronunciation corrections are now
-  stored in the database instead of bind-mounted files. The packaged default
-  ships in the image and an operator edit is stored as a DB row that wins until
-  reset, so prompt changes deploy with the image and the data directory holds
-  only media. The prompt and corrections endpoints gained a reset-to-default
-  action; any existing on-disk pronunciation dictionary is imported into the DB
-  on first boot so nothing is lost.
+- The cleanup prompt, summary prompt, and pronunciation corrections are now stored
+  in the database rather than in bind-mounted files. The packaged default is
+  included in the image, and an operator edit is stored as a DB row that takes
+  precedence until reset. Prompt changes therefore deploy with the image, and the
+  data directory contains only media. The prompt and corrections endpoints gained
+  a reset-to-default action; any existing on-disk pronunciation dictionary is
+  imported into the DB on first boot, so nothing is lost.
 - Firecrawl scrapes now request main-content extraction and drop common page
   chrome (navigation, header, footer, aside) and base64 images before the text
-  reaches the LLM, so cookie banners and boilerplate are far less likely to reach
-  in narration. These are tunable via `FIRECRAWL_ONLY_MAIN_CONTENT`,
-  `FIRECRAWL_EXCLUDE_TAGS` (comma-separated), and `FIRECRAWL_REMOVE_BASE64_IMAGES`.
-- The cleanup prompt names cookie and consent banners, privacy notices, login
-  walls, app-install interstitials, and sticky call-to-action bars explicitly in
-  its remove list, and is told to emit nothing for a section that is entirely
-  boilerplate (so a "there is no article text here" note can no longer be
-  narrated).
-- The voice-audition sample text field is now a resizable multi-line box, so long
-  sample text is readable in full instead of scrolling a single line.
+  reaches the LLM. Cookie banners and boilerplate are therefore far less likely to
+  appear in narration. These are tunable via `FIRECRAWL_ONLY_MAIN_CONTENT`,
+  `FIRECRAWL_EXCLUDE_TAGS` (comma-separated), and
+  `FIRECRAWL_REMOVE_BASE64_IMAGES`.
+- The cleanup prompt explicitly names cookie and consent banners, privacy notices,
+  login walls, app-install interstitials, and sticky call-to-action bars in its
+  remove list. It also tells the model to emit nothing for a section that is
+  entirely boilerplate, so a "there is no article text here" note can no longer be
+  narrated.
+- The sample text field for voice auditions is now a resizable multi-line box, so
+  long sample text is readable in full rather than scrolling a single line.
 
 ## [0.10.0] - 2026-05-30
 
 ### Added
 
-- Number normalization before narration. Numbers written with thousands
-  separators or a decimal point (`1,234.56`, `3.14`) are spelled in words, which
-  XTTS otherwise garbles. Bare integers, years, version numbers, IP addresses,
-  and digits glued to letters are left for the cleanup prompt, which has context
+- Number normalization before narration. Numbers written with thousands separators
+  or a decimal point (`1,234.56`, `3.14`) are spelled in words, which XTTS
+  otherwise garbles. Bare integers, years, version numbers, IP addresses, and
+  digits attached to letters are left for the cleanup prompt, which has context
   the deterministic pass cannot.
-- A snake_case identifier pass that reads leftover code names as spaced words
-  (`reset_early_page_tables` becomes "reset early page tables"), applied after
-  the pronunciation dictionary so explicit entries still win.
+- A snake_case identifier pass reads leftover code names as spaced words
+  (`reset_early_page_tables` becomes "reset early page tables"). It is applied
+  after the pronunciation dictionary, so explicit entries still take precedence.
 - Built-in pronunciations for kernel and systems terms (boot symbols, registers,
   device names, hypervisor and security brands).
 
 ### Changed
 
 - The cleanup prompt now writes numbers, units, and version numbers the way a
-  narrator says them (`500m` to "five hundred meters", `911` to "nine one one",
-  `x86` to "x eighty-six") instead of leaving the digits in place.
-- Mixed-case spelled-out pronunciations such as `ttyS0` to "T T Y S 0" are now
+  narrator says them rather than leaving the digits in place. Examples: `500m` to
+  "five hundred meters", `911` to "nine one one", and `x86` to "x eighty-six".
+- Mixed-case spelled-out pronunciations, such as `ttyS0` to "T T Y S 0", are now
   applied. They were previously dropped alongside all-caps acronyms, which the
-  cleanup stage already spells out on its own.
-- XTTS generation is tuned to cut garbled words and pitch jumps between
-  segments: the per-call text cap drops from 240 to 200 characters and sampling
-  temperature from 0.65 to 0.60. Both read from `XTTS_MAX_CHARS` and
+  cleanup stage already spells out automatically.
+- XTTS generation is tuned to cut garbled words and pitch jumps between segments.
+  The per-call text cap is reduced from 240 to 200 characters and the sampling
+  temperature from 0.65 to 0.60. Both values are read from `XTTS_MAX_CHARS` and
   `XTTS_TEMPERATURE` for tuning without an image rebuild.
 
 ## [0.9.4] - 2026-05-30
 
 ### Fixed
 
-- The Home RECENT list now opens on its own when nothing is in the queue, so a
-  finished or failed job and its error are visible without a click. While a
-  queue is running it stays collapsed and the page leads with the live queue.
-- The Home view fetches more jobs (50) so a long queue shows its real order
-  instead of dropping the oldest, currently-processing item off the page.
+- The Home RECENT list now opens automatically when nothing is in the queue, so a
+  finished or failed job and its error are visible without a click. When a queue
+  is running, the list remains collapsed, and the page leads with the live queue.
+- The Home view fetches more jobs (50), so a long queue displays its real order
+  rather than dropping the oldest, currently processing item off the page.
 
 ### Changed
 
 - The deterministic text fixups applied before narration (markdown heading
   stripping and date-context month expansion) are consolidated into one
-  normalization step. No change to the narrated text.
+  normalization step. The narrated text is unchanged.
 
 ## [0.9.3] - 2026-05-30
 
 ### Changed
 
 - Month abbreviations now expand only in date context. `Jan 15 2026` becomes
-  `January 15 2026`, but a bare `Jan`, `Mar`, or `Aug` (often a name) is left
-  alone. This replaces the previous always-on expansion, which renamed people.
+  `January 15 2026`, but a bare `Jan`, `Mar`, or `Aug` (often a name) is
+  unchanged. This replaces the previous always-on expansion, which renamed people.
   Both bare and trailing-period forms are handled; `Feb` still maps to the
   corrected "February" pronunciation.
 
 ### Added
 
-- The Home RECENT list shows when each job was processed, so finished items
-  carry a timestamp.
+- The Home RECENT list displays when each job was processed, so finished items
+  have a timestamp.
 
 ## [0.9.2] - 2026-05-30
 
 ### Fixed
 
-- Markdown heading markers (`###`) the cleanup step sometimes left in the text
-  are now stripped before narration, so the voice no longer reads the hashes
+- Markdown heading markers (`###`) that the cleanup step sometimes left in the
+  text are now stripped before narration, so the voice no longer reads the hashes
   aloud.
 
 ### Added
@@ -3134,36 +3143,36 @@ Security and code-audit fixes.
 
 ### Home shows the whole queue
 
-- The Home page now leads with a QUEUE of every active job (processing and
-  queued) in the order they'll run, each with its stage and progress. Before,
-  it showed only the most recent submission and hid the rest in a collapsed
-  list, so submitting several articles looked like only one was tracked.
-  Finished jobs move to a collapsed RECENT section.
+- The Home page now leads with a QUEUE of every active job (processing and queued)
+  in the order they will run, each with its stage and progress. Previously, it
+  displayed only the most recent submission and hid the rest in a collapsed list,
+  so submitting several articles looked like only one was tracked. Finished jobs
+  move to a collapsed RECENT section.
 
 ### Seed correction fixes
 
-- Removed a self-mapping row (`S3` to `S3`) and two entries that only resolved
-  through a second pass (`Feb.` to `February`, `etc.` to `et cetera`); each now
-  resolves directly to its pronunciation in one pass.
+- Removed a self-mapping row (`S3` to `S3`) and two entries that resolved only via
+  a second pass (`Feb.` to `February`, `etc.` to `et cetera`); each now resolves
+  directly to its pronunciation in one pass.
 - Fresh installs start with an empty user corrections editor. The built-in seed
   list and the cleanup step already cover pronunciation, so the old bootstrap
-  entries are no longer copied into the editable dictionary. Existing
-  deployments keep whatever they already have.
+  entries are no longer copied into the editable dictionary. Existing deployments
+  retain whatever they already have.
 
 ## [0.9.0] - 2026-05-30
 
 ### Built-in pronunciation corrections
 
-- Audicle now ships a baseline set of pronunciation corrections (acronyms,
+- Audicle now includes a baseline set of pronunciation corrections (acronyms,
   brand names, mispronounced and technical terms) that apply automatically on
-  every episode. Your own corrections still live in Settings and take
-  precedence when they share a key.
-- The built-in list is read-only and isn't shown in the editor. The full set,
+  every episode. Your own corrections remain in Settings and take precedence when
+  they share a key.
+- The built-in list is read-only and is not displayed in the editor. The full set,
   including reference-only rows, is at `GET /api/v1/corrections/seed`. The
-  Settings corrections panel notes this and links the endpoint.
-- Context-dependent homographs (read, lead, wound) and acronyms the cleanup
-  step already spells out are listed for reference but not applied yet; a later
-  contextual pass will handle homographs.
+  Settings corrections panel notes this and links to the endpoint.
+- Context-dependent homographs (read, lead, wound) and acronyms that the cleanup
+  step already spells out are listed for reference but not yet applied; a
+  subsequent contextual pass will handle homographs.
 - A malformed bundled seed list degrades to user-corrections-only rather than
   failing the job.
 
@@ -3171,24 +3180,23 @@ Security and code-audit fixes.
 
 ### Reference-audio defaults and audition UX
 
-- New default sample text for voice auditions. The reference-voice
-  preview/audition now defaults to a passage from Cicero's "de Finibus" (the
-  "explorer of the truth" text) instead of "the quick brown fox". Both the
+- New default sample text for voice auditions. The reference-voice preview and
+  audition now default to a passage from Cicero's "de Finibus" (the "explorer of
+  the truth" text) rather than "the quick brown fox". Both the
   `/api/v1/reference/test` and `/api/v1/reference/audition` endpoints share a
   single `DEFAULT_SAMPLE_TEXT` constant, and the Settings field is prefilled to
   match.
-- Branded default podcast cover art. When no per-episode image and no
-  operator `FEED_ARTWORK_URL` are set, the feed now points at a branded JPG
-  served from the project's raw-GitHub URL (`DEFAULT_ARTWORK_URL`) rather than
-  the server-local `/media/default.jpg`. The extension-clean external URL gives
-  podcast apps a stable cover to cache across deploys. Operator art and
-  per-episode article images still take precedence; the local default seed
-  stays as a backstop.
-- Clearer reference-voice controls. The two synthesis buttons were
-  relabeled "preview this upload" (synthesizes an uploaded candidate before you
-  commit it) and "play current voice" (synthesizes the saved voice), and both
-  now show an in-progress state and a ready/error message so the action visibly
-  does something.
+- Branded default podcast cover art. When no per-episode image and no operator
+  `FEED_ARTWORK_URL` are set, the feed now points to a branded JPG served from the
+  project's raw-GitHub URL (`DEFAULT_ARTWORK_URL`) rather than the server-local
+  `/media/default.jpg`. The extension-clean external URL gives podcast apps a
+  stable cover to cache across deploys. Operator art and per-episode article
+  images still take precedence; the local default seed remains as a backstop.
+- Clearer reference-voice controls. The two synthesis buttons were relabeled
+  "preview this upload" (synthesizes an uploaded candidate before it is committed)
+  and "play current voice" (synthesizes the saved voice). Both now display an
+  in-progress state and a ready or error message, so the action visibly does
+  something.
 
 ## [0.8.0] - 2026-05-30
 
