@@ -146,7 +146,7 @@ jobs:
           context: ${{ matrix.context }}
           file: ${{ matrix.file }}
           platforms: linux/arm64
-          # Authenticates the render image's camoufox fetch; ignored by the other images.
+          # Authenticates the render image's browser fetch; ignored by the other images.
           secrets: |
             github_token=${{ github.token }}
           build-args: ${{ matrix.wrapper_version && format('WRAPPER_VERSION={0}', steps.version.outputs.value) || '' }}

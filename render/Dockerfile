@@ -94,18 +94,11 @@ RUN useradd --create-home --uid 1000 render \
     && chmod +x entrypoint.sh \
     && chown -R render:render /app
 ENV HOME=/home/render
-# fetch_browser.py runs `camoucat fetch` for the pinned build, then checks that the browser launcher
-# resolves (`camoucat fetch` exits 0 even when extraction fails, e.g. on a full disk) and that the install
-# records the pinned build and the pinned SHA-256. The check asks the package itself where it expects the
-# executable, so it follows the package instead of a hard-coded file name.
-# The browser build is pinned to the one the locked camoucat package was released with
-# (camoucat_pin/browser-pin.json in render/uv.lock's camoucat), the newest stable build upstream
-# publishes. Move the pin together with the camoucat package in render/uv.lock; list builds with
-# `python -m camoucat list all`. Prereleases are not fetchable without a prompt, so pin stable builds.
-# The two digests are the `digest` values GitHub publishes for the linux x86_64 and arm64 release assets
-# of the pinned build. They must move together with the pin, and so must CAMOUFOX_BROWSER_SHA256
-# (the macOS arm64 asset) in packaging/macos/server.env.
-# .github/workflows/camoufox-monitor.yml opens an issue once per pin when a newer stable build exists.
+# fetch_browser.py fetches the pinned build, then checks that the launcher resolves and that the install
+# records the pinned build and SHA-256. Move the build pin with the camoucat package in render/uv.lock
+# (`python -m camoucat list all`; pin stable builds only). Both arch digests are the `digest` values GitHub
+# publishes for the pinned release assets; they move with the pin, as does CAMOUFOX_BROWSER_SHA256 in
+# packaging/macos/server.env. .github/workflows/camoufox-monitor.yml opens an issue when a newer stable build exists.
 # An optional BuildKit secret (id github_token) authenticates the GitHub API calls so shared CI
 # runners do not hit the unauthenticated rate limit; camoucat reads GITHUB_TOKEN. Absent = anonymous.
 ARG TARGETARCH

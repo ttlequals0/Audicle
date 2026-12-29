@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib.util
+import re
 from pathlib import Path
 
 import pytest
@@ -27,6 +28,14 @@ def test_pin_is_read_from_dockerfile(tmp_path, monkeypatch):
 
 def test_pin_in_repo_dockerfile_parses():
     assert monitor.PIN_RE.search((_SCRIPT.parents[2] / "render/Dockerfile").read_text())
+
+
+def test_browser_pin_matches_macos_server_env():
+    root = _SCRIPT.parents[2]
+    docker = re.search(r"^ARG CAMOUFOX_BROWSER=(\S+)$", (root / "render/Dockerfile").read_text(), re.M)
+    mac = re.search(r"^CAMOUFOX_BROWSER=(\S+)$", (root / "packaging/macos/server.env").read_text(), re.M)
+    assert docker and mac
+    assert docker.group(1) == mac.group(1)
 
 
 def test_versions_compare_numerically():

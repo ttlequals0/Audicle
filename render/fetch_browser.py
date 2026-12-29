@@ -25,7 +25,7 @@ from pathlib import Path
 EXIT_RETRY = 1
 # Not 2: the interpreter itself exits 2 when it cannot open the script.
 EXIT_PERMANENT = 3
-# camoucat names the folder camoufox when one by that name already exists.
+# The package installs into a pre-existing camoufox folder in preference to a new camoucat one.
 STAGING_NAMES = ("camoucat", "camoufox")
 SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 

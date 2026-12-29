@@ -4,11 +4,11 @@ A small internal service that fetches the full article body for pages gated
 behind an "EXPAND TO CONTINUE READING" click (inc.com and similar, which run
 DataDome). FlareSolverr clears the JS challenge but runs a headless browser that
 cannot click, so it returns only the visible front half. This sidecar loads the
-page in a headful Camoucat (anti-fingerprint Firefox, formerly Camoufox) under xvfb and clicks the
+page in a headful Camoucat (anti-fingerprint Firefox) under xvfb and clicks the
 expander until the body stops growing. It then returns the final HTML. The backend
 turns that HTML into article markdown with the same trafilatura path it uses for
 FlareSolverr. It retains the markdown only when it is longer than what the cascade already
-had.
+had. Audicle's own names (`CAMOUFOX_BROWSER`, `camoufox_renderer.py`, the monitor workflow) keep the old spelling while the package is Camoucat.
 
 ## API
 

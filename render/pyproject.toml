@@ -4,7 +4,7 @@ version = "1.0.0"
 description = "Stealth headful-render sidecar for Audicle (Camoucat)."
 requires-python = ">=3.14,<3.15"
 # Camoucat and Playwright ship pure-Python wheels, so the browser stack follows
-# the image's Python (3.14); the native deps (lxml, greenlet) publish cp314 wheels.
+# the image's Python (3.14); the native dep (greenlet) publishes cp314 wheels.
 license = { text = "MIT" }
 authors = [{ name = "ttlequals0" }]
 
@@ -18,8 +18,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# camoucat (formerly camoufox): anti-fingerprint Firefox fork driven via Playwright; the image
-# installs this extra and runs `camoucat fetch` to bake the browser in.
+# camoucat: anti-fingerprint Firefox fork driven via Playwright; the image installs this
+# extra and fetches the browser into the image.
 # Pin playwright < 1.60: Playwright 1.60.0 (microsoft/playwright#39767) crashes the Firefox
 # driver on a page error with no location ("Cannot read properties of undefined (reading 'url')"
 # in addPageError); see daijro/camoucat#617. 1.59.0 is the last good release.
