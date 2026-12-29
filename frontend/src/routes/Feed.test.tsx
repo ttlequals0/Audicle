@@ -192,6 +192,50 @@ describe("Feed page with several feeds", () => {
   });
 });
 
+describe("Feed row artwork", () => {
+  const thumbs = () => document.querySelectorAll("ul[aria-label='Feeds'] .feed-artwork");
+
+  it("shows each feed's artwork with empty alt, inside the single filter button", async () => {
+    feedList = [
+      { ...feedRowWith("f1", "Audicle", 1, true), artwork_image_url: "/media/feed-art/f1.jpg" },
+      { ...feedRowWith("f2", "Tech Reads", 1), artwork_image_url: null as unknown as string },
+    ];
+    renderFeed();
+    const btn = await screen.findByRole("button", { name: "Show only Audicle" });
+    const img = btn.querySelector("img.feed-artwork") as HTMLImageElement;
+    expect(img).toHaveAttribute("src", "/media/feed-art/f1.jpg");
+    expect(img).toHaveAttribute("alt", "");
+    expect(img).toHaveAttribute("width", "44");
+    expect(img).toHaveAttribute("loading", "lazy");
+    expect(screen.getAllByRole("button", { name: /^Show only / })).toHaveLength(2);
+    expect(screen.getByRole("button", { name: "Show only Tech Reads" })).toBeInTheDocument();
+  });
+
+  it("shows the placeholder for a missing URL and after an image error", async () => {
+    feedList = [
+      { ...feedRowWith("f1", "Audicle", 1, true), artwork_image_url: "/media/feed-art/f1.jpg" },
+      { ...feedRowWith("f2", "Tech Reads", 1), artwork_image_url: null as unknown as string },
+    ];
+    renderFeed();
+    await screen.findByRole("button", { name: "Show only Audicle" });
+    expect(thumbs()).toHaveLength(2);
+    expect(document.querySelectorAll("ul[aria-label='Feeds'] img.feed-artwork")).toHaveLength(1);
+    expect(document.querySelectorAll("ul[aria-label='Feeds'] div.feed-artwork")).toHaveLength(1);
+    fireEvent.error(document.querySelector("ul[aria-label='Feeds'] img.feed-artwork")!);
+    expect(document.querySelectorAll("ul[aria-label='Feeds'] img.feed-artwork")).toHaveLength(0);
+    expect(document.querySelectorAll("ul[aria-label='Feeds'] div.feed-artwork")).toHaveLength(2);
+  });
+
+  it("shows the thumbnail in the single-feed row", async () => {
+    feedList = [{ ...feedRowWith("f1", "Audicle", 2, true), artwork_image_url: "/media/feed-art/f1.jpg" }];
+    renderFeed();
+    await screen.findByText("First story");
+    await waitFor(() => expect(thumbs()).toHaveLength(1));
+    expect(thumbs()[0]).toHaveAttribute("src", "/media/feed-art/f1.jpg");
+    expect(screen.queryByRole("button", { name: /Show only/ })).not.toBeInTheDocument();
+  });
+});
+
 describe("Feed page media links", () => {
   it("loads the URLs the API returns, keys included, and builds none itself", async () => {
     const user = userEvent.setup();

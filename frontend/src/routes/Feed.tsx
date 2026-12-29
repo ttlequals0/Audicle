@@ -191,25 +191,31 @@ export default function Feed() {
               {multiFeed ? (
                 <button
                   type="button"
-                  className="flex-1 min-w-0 text-left min-h-11 hover:text-accent"
+                  className="flex-1 min-w-0 flex items-center gap-3 text-left min-h-11 hover:text-accent"
                   aria-pressed={feedFilter === f.id}
                   aria-label={`Show only ${f.title}`}
                   onClick={() => toggleFeed(f.id)}
                 >
-                  <span className={`text-sm font-bold truncate block ${feedFilter === f.id ? "text-accent" : ""}`}>
-                    {f.title}
-                  </span>
-                  <span className="text-xs text-mute">
-                    {f.episode_count} episode{f.episode_count === 1 ? "" : "s"}
-                    {feedFilter === f.id ? ", showing" : ""}
+                  <FeedArtwork url={f.artwork_image_url} />
+                  <span className="min-w-0 flex-1">
+                    <span className={`text-sm font-bold truncate block ${feedFilter === f.id ? "text-accent" : ""}`}>
+                      {f.title}
+                    </span>
+                    <span className="text-xs text-mute">
+                      {f.episode_count} episode{f.episode_count === 1 ? "" : "s"}
+                      {feedFilter === f.id ? ", showing" : ""}
+                    </span>
                   </span>
                 </button>
               ) : (
-                <div className="flex-1 min-w-0">
-                  <span className="text-sm font-bold truncate block">{f.title}</span>
-                  <span className="text-xs text-mute">
-                    {f.episode_count} episode{f.episode_count === 1 ? "" : "s"}
-                  </span>
+                <div className="flex-1 min-w-0 flex items-center gap-3">
+                  <FeedArtwork url={f.artwork_image_url} />
+                  <div className="min-w-0 flex-1">
+                    <span className="text-sm font-bold truncate block">{f.title}</span>
+                    <span className="text-xs text-mute">
+                      {f.episode_count} episode{f.episode_count === 1 ? "" : "s"}
+                    </span>
+                  </div>
                 </div>
               )}
               <FeedUrlActions
@@ -500,6 +506,30 @@ function EpisodeArtwork({ ep, fallbackUrl }: { ep: Episode; fallbackUrl: string 
       onError={() =>
         setStage((s) => (s === "episode" && fallbackUrl && fallbackUrl !== ep.artwork_url ? "default" : "fallback"))
       }
+    />
+  );
+}
+
+/** Decorative 44 px cover beside a feed row's title; the green tile stands in when there is no image. */
+function FeedArtwork({ url }: { url: string | null | undefined }) {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    setFailed(false);
+  }, [url]);
+  if (!url || failed) {
+    return <div className="feed-artwork" style={{ background: "var(--audicle-color-primary)" }} />;
+  }
+  return (
+    <img
+      src={url}
+      alt=""
+      width={44}
+      height={44}
+      loading="lazy"
+      decoding="async"
+      className="feed-artwork"
+      referrerPolicy="no-referrer"
+      onError={() => setFailed(true)}
     />
   );
 }
