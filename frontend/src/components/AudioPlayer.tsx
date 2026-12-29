@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { parseChapters, type PlayerChapter } from "../lib/chapters";
 import { formatEpisodeDuration } from "../lib/format";
 import ChapterBar from "./ChapterBar";
 
+const NO_CHAPTERS: PlayerChapter[] = [];
 const SPEEDS = [0.75, 1, 1.25, 1.5, 2];
 const POSITION_SAVE_INTERVAL_MS = 5000;
 
@@ -245,12 +246,16 @@ export default function AudioPlayer({
   };
 
   const chapterState = chaptersUrl && loadedChapters?.url === chaptersUrl ? loadedChapters : null;
-  const chapters = chapterState?.list ?? [];
+  const chapters = chapterState?.list ?? NO_CHAPTERS;
   const chaptersFailed = chapterState?.failed ?? false;
   const showChapterBar = !!chaptersUrl && !chaptersFailed && (!chapterState || chapters.length > 0);
-  const tickFractions = duration
-    ? chapters.filter((c) => c.startTime > 0 && c.startTime < duration).map((c) => c.startTime / duration)
-    : [];
+  const tickFractions = useMemo(
+    () =>
+      duration
+        ? chapters.filter((c) => c.startTime > 0 && c.startTime < duration).map((c) => c.startTime / duration)
+        : [],
+    [chapters, duration],
+  );
   const seekChapter = (seconds: number) => {
     seek(seconds);
     flushSeek();

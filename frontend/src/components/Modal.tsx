@@ -1,12 +1,12 @@
 import { type ReactNode, type RefObject, type SyntheticEvent, useEffect, useId, useRef } from "react";
 import { createPortal } from "react-dom";
 
-export const FOCUSABLE =
+const FOCUSABLE =
   "summary,a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex='-1'])";
 
 const DIALOG = "[role='dialog'][aria-modal='true']";
 
-export function isTopDialog(panel: HTMLElement | null) {
+function isTopDialog(panel: HTMLElement | null) {
   const dialogs = document.querySelectorAll<HTMLElement>(DIALOG);
   return panel === dialogs[dialogs.length - 1];
 }
@@ -40,7 +40,7 @@ let previousOverflow = "";
 
 // Keeps Tab inside the dialog, makes the page behind it inert, locks body scroll,
 // and returns focus to the opener on close.
-export function useFocusTrap(panelRef: RefObject<HTMLElement | null>) {
+function useFocusTrap(panelRef: RefObject<HTMLElement | null>) {
   const returnFocus = useRef<HTMLElement | null>(null);
   useEffect(() => {
     const panel = panelRef.current;
@@ -112,7 +112,7 @@ export function useFocusTrap(panelRef: RefObject<HTMLElement | null>) {
   }, [panelRef]);
 }
 
-export function CloseButton({ onClick, disabled = false }: { onClick: () => void; disabled?: boolean }) {
+function CloseButton({ onClick, disabled = false }: { onClick: () => void; disabled?: boolean }) {
   return (
     <button
       type="button"

@@ -524,9 +524,14 @@ async def _run_stages(
             job.id,
             settings,
         )
+
+        async def _tts_observed() -> list[tts.GenerateResult]:
+            async with service_events.observe(settings.DATA_DIR, service_events.KIND_TTS):
+                return await _stage_tts(job, narrations, settings, source_chunks=chunks)
+
         chunk_results = await _run_stage(
             "tts",
-            lambda: _stage_tts_recorded(job, narrations, settings, source_chunks=chunks),
+            _tts_observed,
             job.id,
             settings,
         )
@@ -1812,26 +1817,6 @@ def _raise_if_mostly_unresolved(
         f"Narration stopped: {unresolved} of the first {attempted} sections could not be "
         "read clearly. This usually means the article is mostly tables, code, or lists."
     )
-
-
-async def _stage_tts_recorded(
-    job: jobs.Job,
-    chunks: list[str],
-    settings: Settings,
-    *,
-    source_chunks: list[str] | None = None,
-) -> list[tts.GenerateResult]:
-    """Run the TTS stage and record its outcome for the System status panel."""
-
-    try:
-        results = await _stage_tts(job, chunks, settings, source_chunks=source_chunks)
-    except Exception as exc:
-        service_events.record(
-            settings.DATA_DIR, service_events.KIND_TTS, success=False, error=exc
-        )
-        raise
-    service_events.record(settings.DATA_DIR, service_events.KIND_TTS, success=True)
-    return results
 
 
 async def _stage_tts(

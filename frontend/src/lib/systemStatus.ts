@@ -3,7 +3,7 @@ import { api } from "./api";
 import { formatTimeAgo } from "./format";
 import { CulvertState, stateText, Tone } from "./culvert";
 
-export interface LastLlmCall {
+interface LastLlmCall {
   at: string;
   outcome: "success" | "failure";
   provider: string | null;
@@ -11,7 +11,7 @@ export interface LastLlmCall {
   error_class: string | null;
 }
 
-export interface LastTtsJob {
+interface LastTtsJob {
   at: string;
   outcome: "success" | "failure";
   error_class: string | null;
@@ -45,7 +45,7 @@ export interface SystemStatus {
 }
 
 export const SYSTEM_STATUS_KEY = ["system-status"] as const;
-export const SYSTEM_STATUS_PATH = "/api/v1/system/status";
+const SYSTEM_STATUS_PATH = "/api/v1/system/status";
 const POLL_MS = 30_000;
 // Until the first probe lands the TTS row has nothing to show, so look again soon.
 const UNPROBED_POLL_MS = 3_000;
@@ -70,7 +70,7 @@ export function useSystemStatus() {
 export type Health = "healthy" | "warning" | "critical";
 export type RowTone = Health | "neutral";
 
-export const PROVIDER_LABELS: Record<string, string> = {
+const PROVIDER_LABELS: Record<string, string> = {
   "openai-compatible": "OpenAI-compatible",
   anthropic: "Anthropic",
   openrouter: "OpenRouter",
@@ -78,7 +78,7 @@ export const PROVIDER_LABELS: Record<string, string> = {
 };
 
 // Labels for the two speech backends.
-export const TTS_BACKEND_LABELS: Record<SystemStatus["tts"]["backend"], string> = {
+const TTS_BACKEND_LABELS: Record<SystemStatus["tts"]["backend"], string> = {
   wrapper: "Built-in voice engine",
   api: "Speech API",
 };

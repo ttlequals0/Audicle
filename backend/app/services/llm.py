@@ -107,28 +107,15 @@ async def generate(
     "Test provider" probe does not go through here, so it is never recorded.
     """
 
-    try:
-        text = await _generate(
-            system_prompt, user_message, settings, temperature=temperature, max_tokens=max_tokens
-        )
-    except Exception as exc:
-        service_events.record(
-            settings.DATA_DIR,
-            service_events.KIND_LLM,
-            success=False,
-            provider=settings.LLM_PROVIDER,
-            model=settings.LLM_MODEL,
-            error=exc,
-        )
-        raise
-    service_events.record(
+    async with service_events.observe(
         settings.DATA_DIR,
         service_events.KIND_LLM,
-        success=True,
         provider=settings.LLM_PROVIDER,
         model=settings.LLM_MODEL,
-    )
-    return text
+    ):
+        return await _generate(
+            system_prompt, user_message, settings, temperature=temperature, max_tokens=max_tokens
+        )
 
 
 async def _generate(

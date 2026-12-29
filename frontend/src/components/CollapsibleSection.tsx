@@ -1,5 +1,6 @@
 import { useState, useEffect, useId, useRef, type ReactNode } from "react";
 import { sectionSlug } from "../lib/settingsSections";
+import ExpandChevron from "./ExpandChevron";
 import { SectionVisibleContext } from "./SectionVisibleContext";
 import { useSettingsSearch } from "./SettingsSearchContext";
 
@@ -105,14 +106,7 @@ export default function CollapsibleSection({
             </span>
             {description && <span id={`${id}-description`} className="section-description">{description}</span>}
           </span>
-          <span
-            aria-hidden="true"
-            className={`text-mute text-lg leading-none transition-transform ${
-              expanded ? "rotate-90" : ""
-            }`}
-          >
-            &rsaquo;
-          </span>
+          <ExpandChevron expanded={expanded} />
         </button>
       </h3>
       <div id={`${id}-body`} hidden={!expanded} className="px-5 pb-5 space-y-3">

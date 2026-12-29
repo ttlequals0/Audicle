@@ -1,4 +1,4 @@
-import { type ReactNode, useId, useMemo, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { addPageLink, isManualFollow, subscribeLink, useCulvert, type PhonePlatform } from "../lib/culvert";
 import { useCopy } from "../lib/useCopy";
 import { Modal, captureDialogTrigger } from "./Modal";
@@ -51,7 +51,7 @@ export function FeedQrDialog({
   const [platform, setPlatform] = useState<PhonePlatform | null>(null);
   const current = PLATFORMS.find((p) => p.id === platform);
   const other = PLATFORMS[current === PLATFORMS[0] ? 1 : 0];
-  const link = useMemo(() => (current && remoteUrl ? subscribeLink(current.id, remoteUrl) : ""), [current, remoteUrl]);
+  const link = current && remoteUrl ? subscribeLink(current.id, remoteUrl) : "";
   const addLink = remoteUrl && culvert.data?.status?.addPage === true ? addPageLink(remoteUrl) : null;
   // Wait for the relay status, so the phone choice does not flash before the add-page code.
   const loading = !!remoteUrl && culvert.isPending;

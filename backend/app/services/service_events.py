@@ -8,8 +8,11 @@ never a prompt, a response, a key or a URL.
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import logging
 import sqlite3
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -50,19 +53,54 @@ def record(
         logger.debug("Recording service event failed", extra={"kind": kind}, exc_info=True)
 
 
+async def _record_off_loop(data_dir: Path, kind: str, **fields: Any) -> None:
+    try:
+        await asyncio.to_thread(record, data_dir, kind, **fields)
+    except Exception:
+        logger.debug("Recording service event failed", extra={"kind": kind}, exc_info=True)
+
+
+@contextlib.asynccontextmanager
+async def observe(
+    data_dir: Path, kind: str, *, provider: str | None = None, model: str | None = None
+) -> AsyncIterator[None]:
+    """Record success on a clean exit, failure on an exception (then re-raise).
+
+    Cancellation is not an outcome of the service and is not recorded.
+    """
+
+    try:
+        yield
+    except Exception as exc:
+        await _record_off_loop(
+            data_dir, kind, success=False, provider=provider, model=model, error=exc
+        )
+        raise
+    await _record_off_loop(data_dir, kind, success=True, provider=provider, model=model)
+
+
 def last(conn: sqlite3.Connection, kind: str) -> dict[str, Any] | None:
     """The recorded last outcome for ``kind``, or None when nothing was recorded."""
 
-    row = conn.execute(
-        "SELECT at, outcome, provider, model, error_class FROM service_events WHERE kind = ?",
-        (kind,),
-    ).fetchone()
-    if row is None:
-        return None
+    return last_many(conn, (kind,)).get(kind)
+
+
+def last_many(conn: sqlite3.Connection, kinds: tuple[str, ...]) -> dict[str, dict[str, Any]]:
+    """The recorded last outcomes for ``kinds`` in one query, keyed by kind."""
+
+    marks = ", ".join("?" for _ in kinds)
+    rows = conn.execute(
+        "SELECT kind, at, outcome, provider, model, error_class FROM service_events "
+        f"WHERE kind IN ({marks})",
+        kinds,
+    ).fetchall()
     return {
-        "at": row["at"],
-        "outcome": row["outcome"],
-        "provider": row["provider"],
-        "model": row["model"],
-        "error_class": row["error_class"],
+        row["kind"]: {
+            "at": row["at"],
+            "outcome": row["outcome"],
+            "provider": row["provider"],
+            "model": row["model"],
+            "error_class": row["error_class"],
+        }
+        for row in rows
     }

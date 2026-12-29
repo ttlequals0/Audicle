@@ -33,11 +33,11 @@ def _client(env: Path) -> TestClient:
 def _count_wrapper_probes(monkeypatch: pytest.MonkeyPatch, result: str, detail: dict[str, Any]):
     calls: list[str | None] = []
 
-    async def fake(base, timeout, headers=None, detail_keys=()):
+    async def fake(base, timeout, headers=None):
         calls.append(base)
         return result, detail
 
-    monkeypatch.setattr(health, "_probe_tts_wrapper", fake)
+    monkeypatch.setattr(health, "_fetch_wrapper_health", fake)
     return calls
 
 
@@ -276,3 +276,16 @@ def test_overlay_provider_is_reported(env: Path) -> None:
         finally:
             conn.close()
         assert client.get(URL).json()["llm"]["model"] == "overlay-model"
+
+
+def test_observe_does_not_record_cancellation(env: Path) -> None:
+    database.run_migrations(env)
+
+    async def run() -> None:
+        async with service_events.observe(env, service_events.KIND_TTS):
+            raise asyncio.CancelledError
+
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(run())
+    with database.connection(env) as conn:
+        assert service_events.last(conn, service_events.KIND_TTS) is None

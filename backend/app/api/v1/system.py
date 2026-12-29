@@ -23,7 +23,7 @@ from app.api.deps import get_conn
 from app.config import Settings, get_settings
 from app.culvert import identity, status
 from app.culvert.state import culvert_state, settings_db
-from app.services import llm, runtime_settings, service_events, sidecar_auth
+from app.services import llm, runtime_settings, service_events
 from app.version import __version__
 
 logger = logging.getLogger("app.api.system")
@@ -31,7 +31,6 @@ router = APIRouter(tags=["system"])
 
 TTS_PROBE_TTL_SECONDS = 120.0
 TTS_PROBE_MIN_INTERVAL_SECONDS = 5.0
-TTS_PROBE_TIMEOUT_SECONDS = 2.0
 
 
 class LastCall(BaseModel):
@@ -109,56 +108,16 @@ def _tts_target(settings: Settings) -> tuple[Literal["wrapper", "api"], str]:
 
 
 async def _run_probe(settings: Settings, key: tuple[str, str]) -> _Probe:
-    backend, url = key
-    model_loaded: bool | None = None
-    reference_loaded: bool | None = None
-    device: str | None = None
-    if backend == "api":
-        result = await health._probe_remote_speech(
-            url, settings.TTS_API_KEY, settings.TTS_API_ALLOW_PRIVATE
-        )
-        available = result == "ok"
-        if available:
-            detail = None
-        elif result.startswith("blocked_"):
-            detail = "address not allowed"
-        elif result.startswith("http_"):
-            detail = "returned an error"
-        else:
-            detail = "not reachable"
-    else:
-        result, info = await health._probe_tts_wrapper(
-            url,
-            TTS_PROBE_TIMEOUT_SECONDS,
-            sidecar_auth.headers("tts_wrapper", settings, url),
-            (*health._WRAPPER_DETAIL_KEYS, "reference_loaded"),
-        )
-        available = result == "ok"
-        loaded = info.get("model_loaded")
-        model_loaded = loaded if isinstance(loaded, bool) else None
-        ref = info.get("reference_loaded")
-        reference_loaded = ref if isinstance(ref, bool) else None
-        dev = info.get("device")
-        device = dev if isinstance(dev, str) else None
-        if available:
-            detail = None
-        elif result.startswith("unreachable_"):
-            detail = "not reachable"
-        elif model_loaded is False:
-            detail = "model not loaded"
-        elif reference_loaded is False:
-            detail = "no reference voice"
-        else:
-            detail = "returned an error"
+    result = await health.probe_speech(settings)
     return _Probe(
         key=key,
         monotonic_at=time.monotonic(),
         checked_at=_now_iso(),
-        available=available,
-        detail=detail,
-        model_loaded=model_loaded,
-        reference_loaded=reference_loaded,
-        device=device,
+        available=result.reachable,
+        detail=result.detail,
+        model_loaded=result.model_loaded,
+        reference_loaded=result.reference_loaded,
+        device=result.device,
     )
 
 
@@ -260,7 +219,8 @@ async def system_status(
     uptime = int(time.monotonic() - started_at) if started_at is not None else 0
 
     llm_configured = llm.is_configured(effective)
-    llm_last = service_events.last(conn, service_events.KIND_LLM)
+    recorded = service_events.last_many(conn, (service_events.KIND_LLM, service_events.KIND_TTS))
+    llm_last = recorded.get(service_events.KIND_LLM)
     llm_block = LlmStatus(
         configured=llm_configured,
         provider=effective.LLM_PROVIDER if llm_configured else None,
@@ -271,7 +231,7 @@ async def system_status(
     backend, url = _tts_target(effective)
     cached = await _cached_probe(effective, (backend, url), bool(probe)) if url else None
     tts_block = _tts_status(cached, backend, url)
-    tts_last = service_events.last(conn, service_events.KIND_TTS)
+    tts_last = recorded.get(service_events.KIND_TTS)
     if tts_last:
         tts_block.last_job = LastJob(
             at=tts_last["at"], outcome=tts_last["outcome"], error_class=tts_last["error_class"]

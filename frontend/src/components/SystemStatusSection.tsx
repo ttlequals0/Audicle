@@ -18,6 +18,7 @@ import {
 } from "../lib/systemStatus";
 import { DANGER_TONE, WARNING_TONE } from "../lib/tones";
 import CollapsibleSection from "./CollapsibleSection";
+import ExpandChevron from "./ExpandChevron";
 import { SettingsSearchContext } from "./SettingsSearchContext";
 
 const PILL: Record<Health, string> = {
@@ -39,17 +40,6 @@ const DOT: Record<RowTone, string> = {
 const FOCUS = "focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-accent focus-visible:outline-offset-2";
 // One box for plain rows and disclosure toggles, so every row lines up.
 const ROW = "flex items-start gap-2 text-sm py-3 min-h-11";
-
-function Chevron({ expanded }: { expanded: boolean }) {
-  return (
-    <span
-      aria-hidden="true"
-      className={`text-mute text-lg leading-none transition-transform ${expanded ? "rotate-90" : ""}`}
-    >
-      &rsaquo;
-    </span>
-  );
-}
 
 function Row({ tone, label, detail }: { tone: RowTone; label: string; detail?: string }) {
   return (
@@ -96,7 +86,7 @@ function Disclosure({
         <span className="text-fg">{name}</span>
         <span className="text-dim"> {detail}</span>
       </span>
-      <Chevron expanded={open} />
+      <ExpandChevron expanded={open} />
     </button>
   );
   return (
@@ -197,7 +187,7 @@ function SystemHealthPanel({ status }: { status: SystemStatus }) {
             {PILL_LABEL[overall]}
           </span>
         </span>
-        <Chevron expanded={open} />
+        <ExpandChevron expanded={open} />
       </button>
       {open && (
         <div id="system-health-rows" className="px-3 pb-3 pt-1 border-t border-line">

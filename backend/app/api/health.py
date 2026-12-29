@@ -14,6 +14,7 @@ import os
 import platform
 import subprocess
 import time
+from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -353,21 +354,12 @@ _WRAPPER_DETAIL_KEYS = (
 )
 
 
-async def _probe_tts_wrapper(
+async def _fetch_wrapper_health(
     base: str | None,
     timeout_secs: float,
     headers: dict[str, str] | None = None,
-    detail_keys: tuple[str, ...] = _WRAPPER_DETAIL_KEYS,
 ) -> tuple[str, dict[str, Any]]:
-    """``GET {base}/health`` -> ``(check_status, component_detail)``.
-
-    The wrapper reports its own ``engine``/``version``/``torch``/``device``/
-    ``model_loaded`` plus the ASR-verify capability
-    (``whisper_enabled``/``whisper_model``/``whisper_loaded``); surface that
-    subset under ``components.tts_wrapper`` (``engine`` names the live backend,
-    e.g. ``chatterbox``; the ``whisper_*`` fields let an operator confirm
-    verification is actually loaded without reading the wrapper logs).
-    """
+    """``GET {base}/health`` -> ``(check_status, payload)`` with the decoded JSON object."""
 
     if not base:
         return "skipped", {}
@@ -383,8 +375,72 @@ async def _probe_tts_wrapper(
         payload = {}
     if not isinstance(payload, dict):
         payload = {}
-    detail = {key: payload[key] for key in detail_keys if key in payload}
-    return ("ok" if r.is_success else f"http_{r.status_code}"), detail
+    return ("ok" if r.is_success else f"http_{r.status_code}"), payload
+
+
+async def _probe_tts_wrapper(
+    base: str | None,
+    timeout_secs: float,
+    headers: dict[str, str] | None = None,
+) -> tuple[str, dict[str, Any]]:
+    """``GET {base}/health`` -> ``(check_status, component_detail)``.
+
+    The wrapper reports its own ``engine``/``version``/``torch``/``device``/
+    ``model_loaded`` plus the ASR-verify capability
+    (``whisper_enabled``/``whisper_model``/``whisper_loaded``); surface that
+    subset under ``components.tts_wrapper`` (``engine`` names the live backend,
+    e.g. ``chatterbox``; the ``whisper_*`` fields let an operator confirm
+    verification is actually loaded without reading the wrapper logs).
+    """
+
+    status_text, payload = await _fetch_wrapper_health(base, timeout_secs, headers)
+    return status_text, {key: payload[key] for key in _WRAPPER_DETAIL_KEYS if key in payload}
+
+
+@dataclass(frozen=True)
+class SpeechProbe:
+    reachable: bool
+    detail: str | None
+    model_loaded: bool | None = None
+    reference_loaded: bool | None = None
+    device: str | None = None
+
+
+async def probe_speech(settings: Settings) -> SpeechProbe:
+    """Probe the configured TTS backend. ``detail`` is a fixed phrase, never raw upstream text."""
+
+    if settings.TTS_BACKEND == "openai-api":
+        result = await _probe_remote_speech(
+            settings.TTS_API_BASE_URL, settings.TTS_API_KEY, settings.TTS_API_ALLOW_PRIVATE
+        )
+        if result == "ok":
+            return SpeechProbe(reachable=True, detail=None)
+        if result.startswith("blocked_"):
+            return SpeechProbe(reachable=False, detail="address not allowed")
+        if result.startswith("http_"):
+            return SpeechProbe(reachable=False, detail="returned an error")
+        return SpeechProbe(reachable=False, detail="not reachable")
+
+    result, payload = await _fetch_wrapper_health(
+        settings.TTS_URL, 2.0, sidecar_auth.headers("tts_wrapper", settings, settings.TTS_URL)
+    )
+    loaded = payload.get("model_loaded")
+    model_loaded = loaded if isinstance(loaded, bool) else None
+    ref = payload.get("reference_loaded")
+    reference_loaded = ref if isinstance(ref, bool) else None
+    dev = payload.get("device")
+    device = dev if isinstance(dev, str) else None
+    if result == "ok":
+        detail = None
+    elif result.startswith("unreachable_"):
+        detail = "not reachable"
+    elif model_loaded is False:
+        detail = "model not loaded"
+    elif reference_loaded is False:
+        detail = "no reference voice"
+    else:
+        detail = "returned an error"
+    return SpeechProbe(result == "ok", detail, model_loaded, reference_loaded, device)
 
 
 async def _probe_render(

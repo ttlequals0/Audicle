@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { formatEpisodeDuration } from "../lib/format";
 import {
   currentChapterIndex,
@@ -6,6 +6,7 @@ import {
   prevChapterTarget,
   type PlayerChapter,
 } from "../lib/chapters";
+import { useEscape } from "./Modal";
 
 function Chevron({ direction, className }: { direction: "left" | "right" | "down"; className?: string }) {
   const points = { left: "15 6 9 12 15 18", right: "9 6 15 12 9 18", down: "6 9 12 15 18 9" }[direction];
@@ -50,23 +51,19 @@ export default function ChapterBar({
   const prev = prevChapterTarget(chapters, index, time);
   const next = nextChapterTarget(chapters, index);
 
+  const closeAndFocus = useCallback(() => {
+    setOpen(false);
+    triggerRef.current?.focus();
+  }, []);
+  useEscape(closeAndFocus, open);
+
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      e.stopPropagation();
-      setOpen(false);
-      triggerRef.current?.focus();
-    };
     const onDown = (e: MouseEvent) => {
       if (!rootRef.current?.contains(e.target as Node)) setOpen(false);
     };
-    document.addEventListener("keydown", onKey);
     document.addEventListener("mousedown", onDown);
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      document.removeEventListener("mousedown", onDown);
-    };
+    return () => document.removeEventListener("mousedown", onDown);
   }, [open]);
 
   const toggle = () => {
@@ -130,8 +127,7 @@ export default function ChapterBar({
                   aria-current={i === index ? "true" : undefined}
                   onClick={() => {
                     onSeek(c.startTime);
-                    setOpen(false);
-                    triggerRef.current?.focus();
+                    closeAndFocus();
                   }}
                 >
                   <span className="audio-chapter-name">
