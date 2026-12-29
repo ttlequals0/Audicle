@@ -155,12 +155,27 @@ export function Modal({
   children,
 }: ModalProps) {
   const panelRef = useRef<HTMLDivElement>(null);
+  const pressedBackdrop = useRef(false);
   useEscape(onClose, closeOnEscape, panelRef);
   useFocusTrap(panelRef);
   const split = header !== undefined || footer !== undefined;
 
   return createPortal(
-    <div className="modal-backdrop" data-testid="modal-backdrop" onClick={closeOnBackdrop ? onClose : undefined}>
+    <div
+      className="modal-backdrop"
+      data-testid="modal-backdrop"
+      onMouseDown={(e) => {
+        pressedBackdrop.current = e.target === e.currentTarget;
+      }}
+      onClick={
+        closeOnBackdrop
+          ? (e) => {
+              // A drag that began in the panel (text selection) must not close it.
+              if (e.target === e.currentTarget && pressedBackdrop.current) onClose();
+            }
+          : undefined
+      }
+    >
       <div
         ref={panelRef}
         role="dialog"
@@ -169,7 +184,6 @@ export function Modal({
         aria-label={ariaLabel}
         tabIndex={-1}
         className={`modal-panel ${panelClassName}`}
-        onClick={closeOnBackdrop ? (e) => e.stopPropagation() : undefined}
       >
         {split ? (
           <>

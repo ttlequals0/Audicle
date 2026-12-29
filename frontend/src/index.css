@@ -1194,7 +1194,11 @@
     text-align: left;
     cursor: pointer;
   }
-  .audio-chapter-row:hover {
+  .audio-chapter-row:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+  .audio-chapter-row:hover:not(:disabled) {
     background: color-mix(in srgb, var(--audicle-color-primary) 5%, var(--audicle-color-paper));
   }
   .audio-chapter-row[aria-current="true"] {

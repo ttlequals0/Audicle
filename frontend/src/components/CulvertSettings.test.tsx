@@ -285,6 +285,25 @@ describe("Culvert settings", () => {
     );
   });
 
+  it("cancelling the server 409 popup leaves no raw error under the field", async () => {
+    const user = userEvent.setup();
+    apiMock.mockImplementation((_path: string, init?: { method?: string }) =>
+      init?.method === "PUT"
+        ? Promise.reject(
+            new ApiError(409, { error: "Move your address?", status: 409, details: { code: "relay_address_exists" } })
+          )
+        : Promise.resolve(current)
+    );
+    renderWithClient(<CulvertSettings />);
+    fireEvent.change(await screen.findByLabelText("Relay server"), { target: { value: "https://other.example.com" } });
+    await user.click(screen.getByRole("button", { name: "Save server" }));
+    const dialog = await screen.findByRole("dialog", { name: "Change the relay server?" });
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.queryByText("Move your address?")).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("does not read the message text: a 409 without the code is an ordinary failure", async () => {
     const user = userEvent.setup();
     apiMock.mockImplementation((_path: string, init?: { method?: string }) =>
@@ -398,6 +417,18 @@ describe("Culvert settings: parity with the reference section", () => {
     expect(await screen.findByText("Feed keys were turned on. Local feed URLs now include a key.")).toBeInTheDocument();
   });
 
+  it("clears the feed key notice when the owner changes anything else", async () => {
+    turnedOn = true;
+    const user = userEvent.setup();
+    renderWithClient(<CulvertSettings />);
+    await user.click(await screen.findByRole("switch", { name: "Use Culvert" }));
+    await user.click(screen.getByRole("button", { name: "Turn on Culvert" }));
+    const notice = "Feed keys were turned on. Local feed URLs now include a key.";
+    expect(await screen.findByText(notice)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Relay server"), { target: { value: "https://other.example.com" } });
+    expect(screen.queryByText(notice)).not.toBeInTheDocument();
+  });
+
   it("omits the feed key notice when the backend did not turn them on", async () => {
     const user = userEvent.setup();
     renderWithClient(<CulvertSettings />);
@@ -488,6 +519,18 @@ describe("Culvert settings: parity with the reference section", () => {
       await waitFor(() =>
         expect(puts()).toEqual([{ path: "/api/v1/culvert", body: { server_url: DEFAULT_URL, confirm: true } }])
       );
+    });
+
+    it("keeps an unsaved draft when the reset-to-default confirmation is cancelled", async () => {
+      current = culvert({ server_url: "https://other.example.com", identity_exists: true });
+      const user = userEvent.setup();
+      renderWithClient(<CulvertSettings />);
+      const field = await screen.findByLabelText("Relay server");
+      fireEvent.change(field, { target: { value: "https://draft.example.com" } });
+      await user.click(screen.getByRole("button", { name: "Reset to default" }));
+      await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel" }));
+      expect(field).toHaveValue("https://draft.example.com");
+      expect(puts()).toHaveLength(0);
     });
 
     it("resets to the default straight away without an address", async () => {

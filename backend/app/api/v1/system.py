@@ -8,9 +8,11 @@ never makes an LLM call.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 import sqlite3
 import time
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
@@ -23,7 +25,7 @@ from app.api.deps import get_conn
 from app.config import Settings, get_settings
 from app.culvert import identity, status
 from app.culvert.state import culvert_state, settings_db
-from app.services import llm, runtime_settings, service_events
+from app.services import llm, runtime_settings, service_events, sidecar_auth
 from app.version import __version__
 
 logger = logging.getLogger("app.api.system")
@@ -57,7 +59,8 @@ class LlmStatus(BaseModel):
 class TtsStatus(BaseModel):
     backend: Literal["wrapper", "api"]
     configured: bool
-    available: bool
+    available: bool | None
+    degraded: bool
     probed: bool
     detail: str | None
     model_loaded: bool | None
@@ -82,7 +85,7 @@ class SystemStatus(BaseModel):
 
 @dataclass(frozen=True)
 class _Probe:
-    key: tuple[str, str]
+    key: tuple[str, str, str]
     monotonic_at: float
     checked_at: str
     available: bool
@@ -94,7 +97,7 @@ class _Probe:
 
 _probe: _Probe | None = None
 _probe_lock = asyncio.Lock()
-_background: set[asyncio.Task[None]] = set()
+_probe_task: asyncio.Task[None] | None = None
 
 
 def _now_iso() -> str:
@@ -107,7 +110,15 @@ def _tts_target(settings: Settings) -> tuple[Literal["wrapper", "api"], str]:
     return "wrapper", settings.TTS_URL
 
 
-async def _run_probe(settings: Settings, key: tuple[str, str]) -> _Probe:
+def _probe_key(settings: Settings, backend: str, url: str) -> tuple[str, str, str]:
+    """Everything the probe reads, with the secrets folded into a digest."""
+
+    auth = sidecar_auth.headers("tts_wrapper", settings, url)
+    material = repr((settings.TTS_API_KEY, settings.TTS_API_ALLOW_PRIVATE, sorted(auth.items())))
+    return backend, url, hashlib.sha256(material.encode()).hexdigest()
+
+
+async def _run_probe(settings: Settings, key: tuple[str, str, str]) -> _Probe:
     result = await health.probe_speech(settings)
     return _Probe(
         key=key,
@@ -121,7 +132,7 @@ async def _run_probe(settings: Settings, key: tuple[str, str]) -> _Probe:
     )
 
 
-async def _refresh(settings: Settings, key: tuple[str, str]) -> None:
+async def _refresh(settings: Settings, key: tuple[str, str, str]) -> None:
     global _probe
     async with _probe_lock:
         current = _probe
@@ -133,20 +144,49 @@ async def _refresh(settings: Settings, key: tuple[str, str]) -> None:
             return
         try:
             _probe = await _run_probe(settings, key)
-        except Exception:
-            # A probe bug must not break the poll; keep the previous reading.
-            logger.debug("TTS status probe failed", exc_info=True)
+        except Exception as exc:
+            # A probe bug is a failed reading, not an unknown one.
+            logger.debug("TTS status probe failed", extra={"error_class": type(exc).__name__})
+            _probe = _Probe(
+                key=key,
+                monotonic_at=time.monotonic(),
+                checked_at=_now_iso(),
+                available=False,
+                detail="not reachable",
+                model_loaded=None,
+                reference_loaded=None,
+                device=None,
+            )
 
 
-def _refresh_in_background(settings: Settings, key: tuple[str, str]) -> None:
+def _refresh_in_background(settings: Settings, key: tuple[str, str, str]) -> None:
+    global _probe_task
+    running = _probe_task
+    if (
+        running is not None
+        and not running.done()
+        and running.get_loop() is asyncio.get_running_loop()
+    ):
+        return
     if _probe_lock.locked():
         return
-    task = asyncio.create_task(_refresh(settings, key))
-    _background.add(task)
-    task.add_done_callback(_background.discard)
+    _probe_task = asyncio.create_task(_refresh(settings, key))
 
 
-async def _cached_probe(settings: Settings, key: tuple[str, str], force: bool) -> _Probe | None:
+async def stop_probe() -> None:
+    """Cancel a running background probe; called from the app's shutdown hook."""
+
+    global _probe_task
+    task, _probe_task = _probe_task, None
+    if task is not None and not task.done():
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
+
+
+async def _cached_probe(
+    settings: Settings, key: tuple[str, str, str], force: bool
+) -> _Probe | None:
     """The cached reading for ``key``. A poll never waits on a request: a missing or
     expired reading starts a background probe. ``force`` waits for a fresh one."""
 
@@ -167,6 +207,7 @@ def _tts_status(probe: _Probe | None, backend: Literal["wrapper", "api"], url: s
             backend=backend,
             configured=False,
             available=False,
+            degraded=False,
             probed=False,
             detail="not configured",
             model_loaded=None,
@@ -176,11 +217,12 @@ def _tts_status(probe: _Probe | None, backend: Literal["wrapper", "api"], url: s
             last_job=None,
         )
     if probe is None:
-        # Nothing has failed yet: report available until the first probe lands.
+        # No reading for the current settings yet: unknown, not healthy.
         return TtsStatus(
             backend=backend,
             configured=True,
-            available=True,
+            available=None,
+            degraded=False,
             probed=False,
             detail=None,
             model_loaded=None,
@@ -193,6 +235,7 @@ def _tts_status(probe: _Probe | None, backend: Literal["wrapper", "api"], url: s
         backend=backend,
         configured=True,
         available=probe.available,
+        degraded=probe.available and probe.detail is not None,
         probed=True,
         detail=probe.detail,
         model_loaded=probe.model_loaded,
@@ -229,7 +272,8 @@ async def system_status(
     )
 
     backend, url = _tts_target(effective)
-    cached = await _cached_probe(effective, (backend, url), bool(probe)) if url else None
+    key = _probe_key(effective, backend, url)
+    cached = await _cached_probe(effective, key, bool(probe)) if url else None
     tts_block = _tts_status(cached, backend, url)
     tts_last = recorded.get(service_events.KIND_TTS)
     if tts_last:
@@ -241,7 +285,9 @@ async def system_status(
     state = culvert_state(effective, db, identity_when_off=True)
     culvert_block = CulvertStatus(
         enabled=state.enabled,
-        status=status.status_view(db, True, identity.identity_exists(db)) if state.enabled else None,
+        status=status.status_view(db, True, identity.identity_exists(db))
+        if state.enabled
+        else None,
     )
     return SystemStatus(
         version=__version__,

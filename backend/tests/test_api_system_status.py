@@ -23,6 +23,7 @@ URL = "/api/v1/system/status"
 @pytest.fixture(autouse=True)
 def _reset_probe_cache() -> None:
     system._probe = None
+    system._probe_task = None
 
 
 def _client(env: Path) -> TestClient:
@@ -72,7 +73,8 @@ def test_fresh_install_shape(env: Path) -> None:
     assert body["tts"] == {
         "backend": "wrapper",
         "configured": True,
-        "available": True,
+        "available": None,
+        "degraded": False,
         "probed": False,
         "detail": None,
         "model_loaded": None,
@@ -289,3 +291,116 @@ def test_observe_does_not_record_cancellation(env: Path) -> None:
         asyncio.run(run())
     with database.connection(env) as conn:
         assert service_events.last(conn, service_events.KIND_TTS) is None
+
+
+def test_failed_outcome_write_warns_once_per_kind(
+    env: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    database.run_migrations(env)
+    service_events._warned_kinds.clear()
+
+    def boom(*_a, **_kw):
+        raise RuntimeError("secret detail")
+
+    monkeypatch.setattr(service_events.database, "connection", boom)
+    with caplog.at_level("WARNING", logger="app.services.service_events"):
+        service_events.record(env, service_events.KIND_TTS, success=True)
+        service_events.record(env, service_events.KIND_TTS, success=True)
+        service_events.record(env, service_events.KIND_LLM, success=True)
+    warnings = [r for r in caplog.records if r.levelname == "WARNING"]
+    assert len(warnings) == 2
+    assert all(r.error_class == "RuntimeError" for r in warnings)
+    assert "secret detail" not in caplog.text
+
+
+def test_unprobed_status_is_unknown_not_available(env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _count_wrapper_probes(monkeypatch, "ok", {"model_loaded": True, "reference_loaded": True})
+    with _client(env) as client:
+        first = client.get(URL).json()["tts"]
+        assert first["available"] is None
+        assert first["probed"] is False
+        _first_probe(client)
+        monkeypatch.setenv("TTS_URL", "http://other-wrapper:8000")
+        get_settings.cache_clear()
+        changed = client.get(URL).json()["tts"]
+    assert changed["available"] is None
+    assert changed["probed"] is False
+
+
+def test_probe_key_changes_with_api_key_and_hides_secrets(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TTS_API_KEY", "key-one")
+    get_settings.cache_clear()
+    one = system._probe_key(get_settings(), "api", "http://x/v1")
+    monkeypatch.setenv("TTS_API_KEY", "key-two")
+    get_settings.cache_clear()
+    two = system._probe_key(get_settings(), "api", "http://x/v1")
+    assert one != two
+    assert "key-one" not in repr(one)
+    assert "key-two" not in repr(two)
+
+
+def test_probe_that_raises_is_a_failed_reading(env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    async def boom(_settings):
+        raise RuntimeError("probe bug")
+
+    monkeypatch.setattr(health, "probe_speech", boom)
+    with _client(env) as client:
+        tts = _first_probe(client)["tts"]
+    assert tts["available"] is False
+    assert tts["probed"] is True
+    assert tts["detail"] == "not reachable"
+
+
+def test_wrapper_without_reference_voice_but_answering_200_is_degraded(
+    env: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _count_wrapper_probes(monkeypatch, "ok", {"model_loaded": True, "reference_loaded": False})
+    with _client(env) as client:
+        tts = _first_probe(client)["tts"]
+    assert tts["available"] is True
+    assert tts["degraded"] is True
+    assert tts["detail"] == "no reference voice"
+
+
+def test_idle_unloaded_wrapper_answering_200_is_healthy(
+    env: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _count_wrapper_probes(monkeypatch, "ok", {"model_loaded": False, "reference_loaded": False})
+    with _client(env) as client:
+        tts = _first_probe(client)["tts"]
+    assert tts["available"] is True
+    assert tts["degraded"] is False
+    assert tts["detail"] is None
+
+
+def test_second_poll_while_probing_starts_no_second_task(
+    env: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[int] = []
+
+    async def slow(_settings):
+        calls.append(1)
+        await asyncio.sleep(0.3)
+        return health.SpeechProbe(reachable=True, detail=None)
+
+    monkeypatch.setattr(health, "probe_speech", slow)
+    with _client(env) as client:
+        client.get(URL)
+        task = system._probe_task
+        client.get(URL)
+        client.get(URL)
+        assert system._probe_task is task
+        _first_probe(client)
+    assert len(calls) == 1
+
+
+def test_shutdown_cancels_a_running_probe(env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    async def hang(_settings):
+        await asyncio.sleep(30)
+
+    monkeypatch.setattr(health, "probe_speech", hang)
+    with _client(env) as client:
+        client.get(URL)
+        task = system._probe_task
+        assert task is not None
+    assert task.cancelled()

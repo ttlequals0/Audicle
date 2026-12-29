@@ -431,7 +431,13 @@ async def probe_speech(settings: Settings) -> SpeechProbe:
     dev = payload.get("device")
     device = dev if isinstance(dev, str) else None
     if result == "ok":
-        detail = None
+        # The wrapper answers 200 only with model and reference loaded, or idle by design
+        # (model unloaded); a loaded model without a reference is degraded.
+        detail = (
+            "no reference voice"
+            if reference_loaded is False and model_loaded is not False
+            else None
+        )
     elif result.startswith("unreachable_"):
         detail = "not reachable"
     elif model_loaded is False:

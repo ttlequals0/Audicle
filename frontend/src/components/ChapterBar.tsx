@@ -6,7 +6,6 @@ import {
   prevChapterTarget,
   type PlayerChapter,
 } from "../lib/chapters";
-import { useEscape } from "./Modal";
 
 function Chevron({ direction, className }: { direction: "left" | "right" | "down"; className?: string }) {
   const points = { left: "15 6 9 12 15 18", right: "9 6 15 12 9 18", down: "6 9 12 15 18 9" }[direction];
@@ -55,16 +54,26 @@ export default function ChapterBar({
     setOpen(false);
     triggerRef.current?.focus();
   }, []);
-  useEscape(closeAndFocus, open);
 
   useEffect(() => {
     if (!open) return;
+    // Capture phase: with the list open, Escape closes it and nothing else.
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      e.preventDefault();
+      e.stopPropagation();
+      closeAndFocus();
+    };
     const onDown = (e: MouseEvent) => {
       if (!rootRef.current?.contains(e.target as Node)) setOpen(false);
     };
     document.addEventListener("mousedown", onDown);
-    return () => document.removeEventListener("mousedown", onDown);
-  }, [open]);
+    document.addEventListener("keydown", onKey, true);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey, true);
+    };
+  }, [open, closeAndFocus]);
 
   const toggle = () => {
     if (!open) onOpen();
@@ -101,7 +110,7 @@ export default function ChapterBar({
         type="button"
         className="audio-chapter-trigger"
         aria-expanded={open}
-        aria-controls={listId}
+        aria-controls={open ? listId : undefined}
         onClick={toggle}
       >
         {label}
@@ -125,6 +134,7 @@ export default function ChapterBar({
                   type="button"
                   className="audio-chapter-row"
                   aria-current={i === index ? "true" : undefined}
+                  disabled={!canSeek}
                   onClick={() => {
                     onSeek(c.startTime);
                     closeAndFocus();

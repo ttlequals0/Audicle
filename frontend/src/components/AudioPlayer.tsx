@@ -47,14 +47,17 @@ export default function AudioPlayer({
   const [duration, setDuration] = useState(0);
   const [rate, setRate] = useState(1);
   const [error, setError] = useState<string | null>(null);
-  const [wantChapters, setWantChapters] = useState(false);
+  const [wantedChaptersId, setWantedChaptersId] = useState<string | null>(null);
   const [chapterAttempt, setChapterAttempt] = useState(0);
   const [loadedChapters, setLoadedChapters] = useState<{
-    url: string;
+    id: string;
     list: PlayerChapter[];
     failed: boolean;
   } | null>(null);
   const storageKey = `${STORAGE_PREFIX}${encodeURIComponent(persistenceKey)}`;
+  // The path names the episode; the query only carries the feed key.
+  const chaptersId = chaptersUrl?.split("?")[0];
+  const wantChapters = !!chaptersId && wantedChaptersId === chaptersId;
 
   useEffect(() => {
     const el = audioRef.current;
@@ -91,10 +94,11 @@ export default function AudioPlayer({
       }
     };
     const restorePosition = () => {
-      if (restored.current) return;
-      restored.current = true;
       const nextDuration = Number.isFinite(el.duration) ? el.duration : 0;
       setDuration(nextDuration);
+      // A seek before the metadata already chose the position; only the duration is missing.
+      if (restored.current) return;
+      restored.current = true;
       if (saved.current > 0 && nextDuration > 0 && saved.current < nextDuration) {
         el.currentTime = saved.current;
         setCurrent(saved.current);
@@ -147,22 +151,17 @@ export default function AudioPlayer({
 
   // Fetch once per episode: on first play or when the list is first opened.
   useEffect(() => {
-    if (!chaptersUrl || !wantChapters) return;
+    if (!chaptersUrl || !chaptersId || !wantChapters) return;
     let stale = false;
     api<unknown>(chaptersUrl)
-      .then((json) => !stale && setLoadedChapters({ url: chaptersUrl, list: parseChapters(json), failed: false }))
-      .catch(() => !stale && setLoadedChapters({ url: chaptersUrl, list: [], failed: true }));
+      .then((json) => !stale && setLoadedChapters({ id: chaptersId, list: parseChapters(json), failed: false }))
+      .catch(() => !stale && setLoadedChapters({ id: chaptersId, list: [], failed: true }));
     return () => {
       stale = true;
     };
-  }, [chaptersUrl, wantChapters, chapterAttempt]);
+  }, [chaptersUrl, chaptersId, wantChapters, chapterAttempt]);
 
-  useEffect(() => {
-    setWantChapters(false);
-    setLoadedChapters(null);
-  }, [chaptersUrl, persistenceKey]);
-
-  const requestChapters = useCallback(() => setWantChapters(true), []);
+  const requestChapters = useCallback(() => setWantedChaptersId(chaptersId ?? null), [chaptersId]);
 
   const toggle = () => {
     const el = audioRef.current;
@@ -245,7 +244,7 @@ export default function AudioPlayer({
     }
   };
 
-  const chapterState = chaptersUrl && loadedChapters?.url === chaptersUrl ? loadedChapters : null;
+  const chapterState = chaptersId && loadedChapters?.id === chaptersId ? loadedChapters : null;
   const chapters = chapterState?.list ?? NO_CHAPTERS;
   const chaptersFailed = chapterState?.failed ?? false;
   const showChapterBar = !!chaptersUrl && !chaptersFailed && (!chapterState || chapters.length > 0);

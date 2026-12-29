@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
+import { SYSTEM_STATUS_KEY } from "../lib/systemStatus";
 import SystemStatusSection from "./SystemStatusSection";
 import type { SystemStatus } from "../lib/systemStatus";
 
@@ -25,6 +26,7 @@ function status(patch: Partial<SystemStatus> = {}): SystemStatus {
       backend: "wrapper",
       configured: true,
       available: true,
+      degraded: false,
       probed: true,
       detail: null,
       model_loaded: true,
@@ -45,6 +47,7 @@ function renderSection() {
       <SystemStatusSection />
     </QueryClientProvider>
   );
+  return client;
 }
 
 async function openPanel(data: SystemStatus) {
@@ -171,6 +174,65 @@ describe("SystemStatusSection", () => {
     await user.click(screen.getByRole("button", { name: "Check now" }));
     await waitFor(() => expect(apiMock).toHaveBeenCalledWith("/api/v1/system/status?probe=1"));
     expect(await screen.findByText("model not loaded")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /System health/ })).toHaveTextContent("Critical");
+  });
+
+  it("shows an unprobed speech row as checking, neutral in the rollup", async () => {
+    await openPanel(status({ tts: { ...status().tts, available: null, probed: false, checked_at: null, last_job: null } }));
+    expect(screen.getByRole("button", { name: /System health/ })).toHaveTextContent("Checking");
+    expect(screen.getByText("Built-in voice engine (cuda), checking")).toBeInTheDocument();
+  });
+
+  it("keeps a warning from another row ahead of Checking", async () => {
+    await openPanel(
+      status({
+        tts: { ...status().tts, available: null, probed: false },
+        culvert: { enabled: true, status: { state: "offline" } },
+      })
+    );
+    expect(screen.getByRole("button", { name: /System health/ })).toHaveTextContent("Warning");
+  });
+
+  it("shows a degraded speech backend as a warning with its detail", async () => {
+    await openPanel(status({ tts: { ...status().tts, degraded: true, detail: "no reference voice", last_job: null } }));
+    expect(screen.getByRole("button", { name: /System health/ })).toHaveTextContent("Warning");
+    expect(screen.getAllByText(/no reference voice/).length).toBeGreaterThan(0);
+  });
+
+  it("sets aria-controls only while the controlled region exists, and names buttons by their text", async () => {
+    apiMock.mockResolvedValue(status());
+    renderSection();
+    const user = userEvent.setup();
+    const panel = await screen.findByRole("button", { name: /System health/ });
+    expect(panel).not.toHaveAttribute("aria-controls");
+    await user.click(panel);
+    expect(panel).toHaveAttribute("aria-controls", "system-health-rows");
+    const speech = screen.getByRole("button", { name: /^Speech \(TTS\) Built-in voice engine/ });
+    expect(speech).not.toHaveAttribute("aria-controls");
+    await user.click(speech);
+    expect(speech).toHaveAttribute("aria-controls", "system-status-tts-details");
+    expect(document.getElementById("system-status-tts-details")).not.toBeNull();
+  });
+
+  it("Check now cancels an in-flight poll so it cannot overwrite the fresh result", async () => {
+    apiMock.mockResolvedValue(status());
+    const client = renderSection();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: /System health/ }));
+    let releasePoll: (value: SystemStatus) => void = () => undefined;
+    apiMock.mockImplementation((path: string) =>
+      path.includes("probe=1")
+        ? Promise.resolve(status({ tts: { ...status().tts, available: false, detail: "not reachable" } }))
+        : new Promise<SystemStatus>((resolve) => {
+            releasePoll = resolve;
+          })
+    );
+    void client.refetchQueries({ queryKey: SYSTEM_STATUS_KEY });
+    await waitFor(() => expect(apiMock).toHaveBeenCalledTimes(2));
+    await user.click(screen.getByRole("button", { name: "Check now" }));
+    expect(await screen.findByText("not reachable")).toBeInTheDocument();
+    releasePoll(status());
+    await new Promise((r) => setTimeout(r, 20));
     expect(screen.getByRole("button", { name: /System health/ })).toHaveTextContent("Critical");
   });
 });
