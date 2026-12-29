@@ -231,13 +231,16 @@ The render process is optional. If it cannot start, does not respond within 30 s
 | Trigger | Result |
 |---|---|
 | A release is published | Builds the release tag and attaches the DMG to the release. |
-| Every 6 hours | Builds the newest non-draft release if it has no DMG and was published between 3 and 48 hours ago. |
-| Manual run | Builds the tag in the optional `tag` input. With no tag, it builds the newest release if that release has no DMG, and otherwise builds the selected ref without attaching anything. |
+| Every 6 hours | Builds the newest non-draft release if it has no DMG, its tag contains the Mac packaging scripts, and it was published between 3 and 48 hours ago. |
+| Manual run | Builds the tag in the optional `tag` input. With no tag, it builds the newest release if that release has no DMG and its tag contains the Mac packaging scripts, and otherwise builds the selected ref without attaching anything. |
+| Manual run with `sign` enabled | Rehearses signing: builds the selected ref, signs and notarizes it, and attaches nothing. |
 | Pull request that changes `packaging/macos/**` or the workflow file | Builds the pull request and attaches nothing. |
 
 A pull request build does not use the signing secrets, so it signs ad hoc (`SIGN_IDENTITY=-`) and skips notarization. Its DMG is uploaded as the workflow artifact `Audicle-macos-arm64-dmg` and is retained for 14 days. Download it from the run summary page, or run `gh run download <run-id> --name Audicle-macos-arm64-dmg`. Gatekeeper rejects an ad-hoc build on other Macs.
 
-A release build fails instead of producing an unsigned DMG. If `MACOS_CERT_P12_BASE64` is not set for a tag build, the job stops before it signs anything. Only a tag build outside a pull request uses the signing secrets. The certificate is imported into a temporary keychain that only `codesign` and Apple tools can use. The keychain is deleted right after signing, before the smoke test, and again at the end of the job.
+To rehearse Developer ID signing and notarization before a release exists, open Actions, select macOS app, choose Run workflow, select the branch, and enable `sign`. The run builds that branch with `tag` empty, signs and notarizes it with the repository secrets, verifies the result, and uploads the DMG as the workflow artifact `Audicle-macos-arm64-dmg`. It attaches nothing to a release. Only people with write access to the repository can start a manual run. A release is a backfill candidate only if its tag contains the Mac packaging scripts.
+
+A release build fails instead of producing an unsigned DMG. If `MACOS_CERT_P12_BASE64` is not set for a tag build or a rehearsal, the job stops before it signs anything. Only those two use the signing secrets, and a pull request run never does. The certificate is imported into a temporary keychain that only `codesign` and Apple tools can use. The keychain is deleted right after signing, before the smoke test, and again at the end of the job.
 
 | Repository secret | Meaning |
 |---|---|
@@ -247,7 +250,7 @@ A release build fails instead of producing an unsigned DMG. If `MACOS_CERT_P12_B
 | `MACOS_NOTARY_ISSUER_ID` | App Store Connect issuer ID, passed as `NOTARY_ISSUER_ID`. |
 | `MACOS_NOTARY_KEY_P8_BASE64` | Base64 of the API key `.p8` file, passed as `NOTARY_KEY_P8_BASE64`. |
 
-If any of the three notary secrets is missing, `sign_and_package.sh` signs the release but prints a warning and skips notarization.
+If any of the three notary secrets is missing, `sign_and_package.sh` signs the release but prints a warning and skips notarization. The verification step then fails the job, because the DMG has no notarization ticket.
 
 Hosted runners are virtual machines without a usable Apple GPU, and the TTS wrapper would download a multi-gigabyte model. The workflow therefore runs the smoke test with `SMOKE_NO_GPU=1` and `SMOKE_SKIP_TTS=1`. It still checks the bundle, ffmpeg, the web process, the worker, and the render service, but not the MPS and MLX checks, the wrapper, or `/generate`. Run the full smoke test on a Mac before a release.
 
