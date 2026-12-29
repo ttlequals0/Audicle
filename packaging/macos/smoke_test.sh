@@ -38,6 +38,9 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT TERM  # so the EXIT trap also runs on Ctrl-C
 touch "$TMP/marker"
+# The fpgen model files are dated in 2038 on purpose, so they are always newer than the marker.
+find "$APP_PATH" -type f -newer "$TMP/marker" -print | sort > "$TMP/future"
+while IFS= read -r f; do cksum "$f"; done < "$TMP/future" > "$TMP/future.sums"
 sleep 1
 
 note "bundle shape"
@@ -292,6 +295,10 @@ wait $PIDS 2>/dev/null || true
 PIDS=
 
 note "bundle left untouched"
-CHANGED=$(find "$APP_PATH" -newer "$TMP/marker" -print | head -n 10)
+find "$APP_PATH" -newer "$TMP/marker" -print | sort > "$TMP/newer"
+CHANGED=$(comm -13 "$TMP/future" "$TMP/newer" | head -n 10)
+while IFS= read -r f; do cksum "$f"; done < "$TMP/future" > "$TMP/future.after"
+cmp -s "$TMP/future.sums" "$TMP/future.after" || CHANGED="$CHANGED
+$(diff "$TMP/future.sums" "$TMP/future.after" | head -n 10)"
 [ -z "$CHANGED" ] || { echo "$CHANGED" >&2; die "files inside the bundle changed while the processes ran (bytecode or caches written into the bundle?)"; }
 echo "smoke test passed"
