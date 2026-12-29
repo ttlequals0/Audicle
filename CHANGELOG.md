@@ -66,6 +66,7 @@ work lives under `[Unreleased]`.
 - Errors for a missing encryption key and for a server change that replaces an existing address include `details.code` (`crypto_unavailable`, `relay_address_exists`). Settings branches on it instead of the message text. Each unreadable jar is logged once, naming its host.
 - A server-side encryption fault, such as a missing or corrupt salt while secrets exist, returns 500 with a fixed message and the detail in the log, not 409. Only a missing key returns 409. `GET /settings` derives a cold key off the event loop.
 - The chapter defaults drop to `CHAPTERS_MIN_DURATION_SECS` 180, `CHAPTERS_TARGET_SECONDS` 120, and `CHAPTERS_MIN_CHAPTER_SECONDS` 60 (were 600, 600, and 180). On upgrade, episodes of 3 minutes or longer receive chapters, at about 2 minutes per chapter, so long episodes also get more chapters. Episodes between 3 and 10 minutes cost one extra LLM call. To keep the previous behavior, set the three values to 600, 600, and 180 in Settings.
+- Startup reachability log lines no longer read as healthy when a service is only reachable. The `reachability_check` log field `ok` is now `reachable`, and the detail reads "reachable (HTTP 200)", or "reachable; not ready yet (HTTP 503)" when the speech wrapper has its model but no reference voice yet.
 
 ### Fixed
 

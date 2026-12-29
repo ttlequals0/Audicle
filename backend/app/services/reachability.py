@@ -59,7 +59,7 @@ async def check_firecrawl(settings: Settings, *, timeout: float = 5.0) -> CheckR
                 return CheckResult(
                     name="firecrawl",
                     ok=True,
-                    detail=f"HTTP {response.status_code} from {endpoint.split(base)[1] or '/'}",
+                    detail=f"reachable (HTTP {response.status_code} from {endpoint.split(base)[1] or '/'})",
                 )
             last_detail = f"HTTP {response.status_code}: {response.content[:120].decode(errors='replace')}"
 
@@ -106,7 +106,7 @@ async def check_llm(settings: Settings, *, timeout: float = 5.0) -> CheckResult:
                 detail=f"unreachable ({exc.__class__.__name__}: {exc})",
             )
     if response.is_success:
-        return CheckResult(name="llm", ok=True, detail=f"HTTP {response.status_code}")
+        return CheckResult(name="llm", ok=True, detail=f"reachable (HTTP {response.status_code})")
     return CheckResult(
         name="llm",
         ok=False,
@@ -162,11 +162,16 @@ async def check_tts(settings: Settings) -> CheckResult:
                 except ValueError:
                     body = {}
                 if isinstance(body, dict) and body.get("model_loaded"):
+                    state = (
+                        f"reachable (HTTP {response.status_code})"
+                        if response.is_success
+                        else f"reachable; not ready yet (HTTP {response.status_code})"
+                    )
                     return CheckResult(
                         name="tts",
                         ok=True,
                         detail=(
-                            f"HTTP {response.status_code} after {attempt} probe(s); "
+                            f"{state} after {attempt} probe(s); "
                             f"model_loaded=true, reference_loaded={body.get('reference_loaded', False)}"
                         ),
                     )
@@ -229,7 +234,7 @@ async def run_all(settings: Settings) -> list[CheckResult]:
                 "event": "reachability_check",
                 "phase": "startup",
                 "check": result.name,
-                "ok": result.ok,
+                "reachable": result.ok,
                 "detail": result.detail,
             },
         )
