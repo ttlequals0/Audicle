@@ -44,7 +44,7 @@ No Apple credentials are needed for any step here. Signing is ad-hoc, and the re
 | uv 0.13.10 or newer | `uv export --locked` reads the repo lockfiles. Older uv rewrites the lockfile revision, and `lib.sh` stops if the system uv is older. Install it with `brew install uv`. |
 | Node 26 and npm | The frontend build, same major as the Dockerfile. |
 | Network | PyPI, GitHub, ffmpeg.org, SourceForge, npm. |
-| Free disk | The bundle is 2,378,172 KB on disk and the DMG is 835,817,275 bytes, measured at commit 89d4f81. The cache size was not measured (torch and MLX are the bulk). |
+| Free disk | The bundle is 2,378,264 KB on disk and the DMG is 837,322,077 bytes, measured at commit 595e2d7. The cache size was not measured (torch and MLX are the bulk). |
 
 The scripts are written for the bash 3.2 that macOS includes. `checksums.sh`, `build_app.sh`, `sign_and_package.sh`, and `smoke_test.sh` ran under bash 3.2.57. A full `build_ffmpeg.sh` build ran only under bash 5.2.15. `shellcheck` was run only on a Linux machine.
 
@@ -215,7 +215,7 @@ The render service drives a Camoufox browser that is not part of the bundle. The
 | Staging | The launcher runs the script with `XDG_CACHE_HOME` set to `cache/browser-staging`, a folder that the render service never reads. The script clears any leftover staging `camoufox` folder, fetches there, verifies, and only then replaces `cache/browser/camoufox` with the staging folder by an atomic rename on the same volume. The live cache therefore receives only a verified build. A new build replaces the old one, and a superseded build is removed with it. On any failure, the staging folder is removed and the live cache remains unchanged. A rename across volumes is refused and never falls back to a copy. |
 | Verification | After `camoufox fetch`, the script finds the install folder in the staging cache. It requires that the executable exists, that the recorded version and build equal the pinned version and build, and that the recorded `sha256` equals the pinned digest. If the install has a different version or build, a different digest, or no digest, the script removes it and exits with code 3. The launcher treats that as a permanent failure. If the fetch installed nothing, or failed for any other reason, the script exits with code 1 and the step can be retried. |
 | Why | A test showed that when a build name no longer exists upstream, camoufox silently downloads the latest build (3 GB) and leaves it in the cache. The locked package cannot start that build. |
-| Size | 1304 MB to download, 2429 MB on disk. The download took about 25 s on a fast link. |
+| Size | 1304 MB to download, 2429 MB on disk. The download took about 25 s on a fast link, measured at commits 7055b46 and bc031b0. |
 | Folder | `~/Library/Application Support/Audicle/cache/browser/camoufox`. Camoufox uses `XDG_CACHE_HOME`, so the render service runs with `XDG_CACHE_HOME` set to `cache/browser`, and the download runs with it set to `cache/browser-staging`. |
 | Settings | `prefetchedBrowser` contains `<build> <sha256>` of the fetched browser. The browser counts as done only if that value equals the current pin, so an app version with a new pin fetches the new build. `failedBrowser` contains the pin after a permanent failure. The automatic download skips that pin, and Download speech model and browser clears it and tries once more. |
 | Signature | The browser runs with the ad-hoc signature it has when downloaded. The app's signature and notarization do not cover it, and nothing re-signs it. |
@@ -239,20 +239,20 @@ The launcher, `build_ffmpeg.sh`, `build_app.sh`, `sign_and_package.sh`, and `smo
 
 | Result | Measured |
 |---|---|
-| Launcher | `swift build -c release` finished with 0 errors and 0 warnings, and `swift test` passed 101 tests, at commit 89d4f81. |
+| Launcher | `swift build -c release` finished with 0 errors and 0 warnings, and `swift test` passed 118 tests, at commit 595e2d7. |
 | `build_ffmpeg.sh` | Built ffmpeg 9.1 and LAME 3.100 with clang in about 75 s. Neither nasm nor yasm was required. The license and feature checks passed. |
-| `build_app.sh` | Built `dist/Audicle.app` in about 60 to 75 s with downloads cached. The minimum-OS check reported 465 Mach-O files, none above macOS 15.0. |
-| `sign_and_package.sh` | With `SIGN_IDENTITY=-`, produced a valid ad-hoc signature. The bundle is 2,378,172 KB on disk and the DMG is 835,817,275 bytes. |
+| `build_app.sh` | Built `dist/Audicle.app` in about 64 s with downloads cached. The minimum-OS check reported 637 Mach-O files, none above macOS 15.0. |
+| `sign_and_package.sh` | With `SIGN_IDENTITY=-`, produced a valid ad-hoc signature. The bundle is 2,378,264 KB on disk and the DMG is 837,322,077 bytes. |
 | `smoke_test.sh` | Passed with a reference WAV in about 30 to 45 s once the model was cached. The wrapper reported device `mlx`, and one `/generate` call returned 2.24 s of audio at 24000 Hz. The PerTh watermark detector scored 1.0 on that audio. The ffmpeg commands (MP3 encode, loudnorm, M4B with chapters and cover, upload decode) worked. |
 | Smoke test, bash | Passed 20 of 20 runs under the system bash 3.2.57, with the render process included. |
-| Render | With an empty browser cache, a render returned status `error` in 1.48 s. With the browser downloaded, 4 of 4 renders returned `ok` in 7.22 to 13.62 s from the bundle. |
-| Child exit check | The final smoke test check (every child exits within 10 s after its stdin pipe closes) passed in 30 of 30 runs under bash 3.2.57. Each child has an anonymous pipe, as the launcher provides. With a named FIFO and the same guard, all three children exited in only 93 of 100 standalone runs because macOS did not always report the end of file to a reader that was already waiting. A child whose parent was killed exited after about 1 s in 10 of 10 runs. |
+| Render | With an empty browser cache, a render returned status `error` in 1.48 s. With the browser downloaded, 4 of 4 renders returned `ok` in 7.22 to 13.62 s from the bundle. These were measured at commits 7055b46 and bc031b0. |
+| Child exit check | The final smoke test check (every child exits within 10 s after its stdin pipe closes) passed in 30 of 30 runs under bash 3.2.57. Each child has an anonymous pipe, as the launcher provides. With a named FIFO and the same guard, all three children exited in only 93 of 100 standalone runs. macOS did not always report the end of file to a reader that was already waiting. A child whose parent was killed exited after about 1 s in 10 of 10 runs. |
 
 Still missing or unproven:
 
 | Gap | State |
 |---|---|
-| Render changes after 89d4f81 | The optional render process, the verified browser fetch (`render/fetch_browser.py`), and the `prefetchedBrowser` and `failedBrowser` settings were written on Linux. They have not been built or run on a Mac. |
+| Render failure paths | The render timings and the browser download in this README were measured at commits 7055b46 and bc031b0. The permanent-failure path of `render/fetch_browser.py` and the `failedBrowser` setting were written on Linux and have not been run on a Mac. |
 | MLX Whisper | Not installed. Verification uses faster-whisper on CPU, and only when enabled. |
 | Local LLM | None, by decision. Cleanup uses the LLM provider and the API key that are set in Settings. Five 4-bit models of 3B to 7B parameters were measured through `mlx-lm` 0.32.2, and none preserved the article text reliably. The closest, Qwen3-4B, ran at about 20 tokens per second and omitted 3 of 55 sentences from a 1,500-word article and 34 of 417 from a 12,000-word article. With `--prompt-cache-size 1`, the memory footprint of the server peaked between 6,244 and 7,755 MB. Apple's on-device model ran at about 60 tokens per second. Its 4,096-token context limit requires windows of 4,000 characters or fewer. It left 7 to 18 of 22 page furniture markers in the text, and its default guardrails rejected one article. |
 | Multilingual on MLX | `chatterbox-multilingual` generates slower than real time. A 60-chunk run on the M4 produced 0.684 s of audio per second, with 60 of 60 chunks succeeding and a peak of 4,886.6 MB of MLX memory. Turbo, the default, measured 2.81 s of audio per second. |
