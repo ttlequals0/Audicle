@@ -58,7 +58,7 @@ To update:
 3. Drag the new app into Applications and replace the old app.
 4. Open Audicle.
 
-Data is retained because it lives outside the app bundle, in `~/Library/Application Support/Audicle/data`.
+Data is retained because it lives outside the app bundle, in `~/Library/Application Support/Audicle`.
 
 To turn the daily check off, open Settings, go to System status > Update settings, and switch off "Check for updates daily". The server then makes no scheduled request to GitHub, and the banner does not appear. The menu item and notification can still appear from the last cached release list, and Check for updates in the same panel fetches a new list on request.
 
