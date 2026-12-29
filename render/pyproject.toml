@@ -20,10 +20,12 @@ dependencies = [
 [project.optional-dependencies]
 # camoucat: anti-fingerprint Firefox fork driven via Playwright; the image installs this
 # extra and fetches the browser into the image.
-# Pin playwright < 1.60: Playwright 1.60.0 (microsoft/playwright#39767) crashes the Firefox
-# driver on a page error with no location ("Cannot read properties of undefined (reading 'url')"
-# in addPageError); see daijro/camoucat#617. 1.59.0 is the last good release.
-render = ["camoucat>=0.5.12", "playwright<1.60"]
+# playwright < 1.63 matches the bound camoucore 0.8.3 declares. Playwright 1.60.0 crashed the old
+# Firefox driver on a page error with no location (daijro/camoucat#617); the Juggler fix (PR 625,
+# merged 2026-06-04) is in browser 159.0-beta.48. Checked 2026-12-29: Playwright 1.62.0 with
+# camoucat 0.5.12 and that build renders and survives location-less page errors, headless and
+# under xvfb.
+render = ["camoucat>=0.5.12", "playwright<1.63"]
 
 [build-system]
 requires = ["setuptools>=83.0.0"]

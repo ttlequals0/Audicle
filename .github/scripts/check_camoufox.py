@@ -2,8 +2,8 @@
 """Weekly check of the CAMOUFOX_BROWSER pin in render/Dockerfile against daijro/camoucat.
 
 Release assets are named <name>-<version>-<build>-lin.<arch>.zip (camoucat-159.0-beta.48-
-lin.x86_64.zip is `official/159.0-beta.48`; builds up to beta.44 are named `camoufox`, the name
-before the rename). A stable build is a release not marked pre-release, with both linux arches.
+lin.x86_64.zip is `official/159.0-beta.48`). Builds up to beta.43 use the old `camoufox` prefix and
+are ignored: all of them are older than any pin this script reads. A stable build is a release not marked pre-release, with both linux arches.
 Newer stable build than the pin: one issue per pin while it stays open.
 Dry run: `python3 .github/scripts/check_camoufox.py --dry-run` (gh must be authenticated).
 """
@@ -22,7 +22,7 @@ RELEASES_ENDPOINT = "repos/daijro/camoucat/releases?per_page=100"
 PIN_FORMAT = "<digits and dots>-<letters>.<digits>, for example official/159.0-beta.48"
 PIN_RE = re.compile(r"^ARG CAMOUFOX_BROWSER=official/([0-9.]+-[a-z]+\.[0-9]+)$", re.MULTILINE)
 ASSET_RE = re.compile(
-    r"^(?:camoufox|camoucat)-(?P<version>[0-9][0-9.]*)-(?P<build>[a-z]+\.[0-9]+)"
+    r"^camoucat-(?P<version>[0-9][0-9.]*)-(?P<build>[a-z]+\.[0-9]+)"
     r"-lin\.(?P<arch>x86_64|arm64)\.zip$"
 )
 ARCHES = {"x86_64", "arm64"}

@@ -12,10 +12,10 @@ monitor = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(monitor)
 
 
-def _release(build, prefix="camoucat", prerelease=False, arches=("x86_64", "arm64")):
+def _release(build, prerelease=False, arches=("x86_64", "arm64")):
     return {
         "prerelease": prerelease,
-        "assets": [{"name": f"{prefix}-{build}-lin.{a}.zip"} for a in arches],
+        "assets": [{"name": f"camoucat-{build}-lin.{a}.zip"} for a in arches],
     }
 
 
@@ -44,9 +44,9 @@ def test_versions_compare_numerically():
     assert monitor.version_key("159.0-alpha.50") < monitor.version_key("159.0-beta.1")
 
 
-def test_stable_builds_skip_prereleases_drafts_and_single_arch_and_accept_both_names():
+def test_stable_builds_skip_prereleases_drafts_and_single_arch():
     releases = [
-        _release("159.0-beta.44", prefix="camoufox"),
+        _release("159.0-beta.44"),
         _release("159.0-beta.45", prerelease=True),
         _release("159.0-beta.46"),
         _release("159.0-beta.47", arches=("x86_64",)),

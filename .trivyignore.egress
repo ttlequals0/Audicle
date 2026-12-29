@@ -45,7 +45,7 @@ CVE-2026-119379
 # Owner: Audicle maintainers. Recheck: 2026-12-22. Added 0.63.0.
 # openssl, libssl3t64, openssl-provider-legacy (HIGH): memory-leak denial of
 # service in QUIC. Debian trixie has no fixed package (trivy status "affected").
-# Accepted by the operator on 2026-11-22; the 0.62.1 images carry the same
+# Accepted by the operator on 2026-11-22; the 0.62.1 images contain the same
 # finding. Remove when trixie ships the fix.
 CVE-2026-124709
 
@@ -60,15 +60,19 @@ CVE-2026-91094
 # glibc, libc6 and libc-bin (HIGH x1): CVE-2026-146838 is a buffer overflow in
 # the character conversion routines. Debian has no fixed package; the installed
 # 2.41-12+deb13u6 is the newest available. Exposure depends on converting
-# attacker-supplied text between character sets through glibc. Accepted because
+# attacker-supplied text between character sets through glibc. In the proxy
+# image, tinyproxy does not reference iconv, and the entrypoint and health check
+# run only sh, awk, sed, iptables, setpriv, nc, and tinyproxy. Accepted because
 # no fix exists and the deployed 0.64.6 images contain the same package.
 CVE-2026-146838
 
 # libsqlite3-0 (HIGH x3): CVE-2026-119586 is in the .recover command of the
 # sqlite3 command-line shell; the images install only the library.
-# CVE-2026-154739 and CVE-2026-154740 are heap overflows in FTS5. Audicle
-# creates no FTS5 tables and runs no SQL taken from outside input; the proxy
-# opens no SQLite database.
+# CVE-2026-154739 and CVE-2026-154740 are heap overflows in FTS5. In the proxy
+# image, tinyproxy links only libc. The one installed package that links the
+# library is liblastlog2-2, which util-linux lslogins uses, and nothing in the
+# entrypoint or health check runs it. The image has no lastlog2 database,
+# Python, or sqlite3 shell, so no process opens a SQLite database.
 CVE-2026-119586
 CVE-2026-154739
 CVE-2026-154740
