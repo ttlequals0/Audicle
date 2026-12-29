@@ -1,12 +1,7 @@
 import XCTest
 @testable import Audicle
 
-final class NetworkExposureTests: XCTestCase {
-    func testTheBindDecisionIsTheSettingAlone() {
-        XCTAssertTrue(NetworkExposure.shouldBindAllInterfaces(allowNetwork: true))
-        XCTAssertFalse(NetworkExposure.shouldBindAllInterfaces(allowNetwork: false))
-    }
-
+final class PasswordStateTests: XCTestCase {
     func testParsesTheStatusReply() {
         func state(_ status: Int?, _ json: String?) -> PasswordState {
             PasswordState.parse(status: status, data: json.map { Data($0.utf8) })

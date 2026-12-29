@@ -103,6 +103,8 @@ enum PrefetchEvent: Equatable {
 // Downloads the speech model and the browser with the bundled Python. Retry by calling start() again.
 @MainActor
 final class ModelPrefetch {
+    // Matches EXIT_PERMANENT in render/fetch_browser.py.
+    static let permanentExit: Int32 = 3
     var onProgress: ((Int?) -> Void)?
     var onFinish: ((Bool) -> Void)?
     // A step failed; the flag is true when retrying cannot help (the browser digest or build is wrong).
@@ -227,7 +229,7 @@ final class ModelPrefetch {
             next()
         } else {
             // The browser script exits 3 for a permanent failure; the error event may arrive after the exit.
-            let permanent = permanentFailure || status == 3
+            let permanent = permanentFailure || status == Self.permanentExit
             LauncherLog.shared.log(
                 .error,
                 "download failed: \(queue.first?.logName ?? "unknown") after \(seconds) s, exit status \(status), permanent: \(permanent ? "yes" : "no")")

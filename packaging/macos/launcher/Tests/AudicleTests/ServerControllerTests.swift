@@ -81,7 +81,7 @@ final class ServerControllerTests: XCTestCase {
             gaveUp.fulfill()
         }
         controller.start()
-        controller.restart()
+        controller.restart(retryRender: false, reason: "test")
         // The bundle is empty, so the spawn fails; that failure proves the second start ran.
         await fulfillment(of: [gaveUp], timeout: 30)
         XCTAssertEqual(message, "tts-wrapper could not be started.")
@@ -117,7 +117,7 @@ final class ServerControllerTests: XCTestCase {
     private func startAndWait(_ controller: ServerController, restart: Bool = false) async {
         let gaveUp = expectation(description: "the start reached the spawn")
         controller.onGaveUp = { _ in gaveUp.fulfill() }
-        if restart { controller.restart() } else { controller.start() }
+        if restart { controller.restart(retryRender: false, reason: "test") } else { controller.start() }
         await fulfillment(of: [gaveUp], timeout: 30)
     }
 
@@ -167,7 +167,7 @@ final class ServerControllerTests: XCTestCase {
 
         let second = expectation(description: "second start, still without render")
         controller.onGaveUp = { _ in second.fulfill() }
-        controller.restart()
+        controller.restart(retryRender: false, reason: "test")
         XCTAssertTrue(controller.renderDisabled)
         await fulfillment(of: [second], timeout: 30)
         XCTAssertEqual(controller.specs.map(\.name), ["tts-wrapper", "web", "worker"])
@@ -184,10 +184,23 @@ final class ServerControllerTests: XCTestCase {
 
         let second = expectation(description: "second start with render")
         controller.onGaveUp = { _ in second.fulfill() }
-        controller.restart(retryRender: true)
+        controller.restart(retryRender: true, reason: "test")
         XCTAssertFalse(controller.renderDisabled)
         await fulfillment(of: [second], timeout: 30)
         XCTAssertEqual(controller.specs.map(\.name), ["tts-wrapper", "render", "web", "worker"])
+    }
+
+    func testAUserRestartResetsTheOptionalFailureCount() throws {
+        let controller = try makeController()
+        controller.specs = plan()
+        controller.restartStack(after: "render")
+        controller.restartStack(after: "render")
+        controller.restart(retryRender: true, reason: "test")
+        // Without the reset this is the third failure inside the window and drops render.
+        controller.restartStack(after: "render")
+        XCTAssertFalse(controller.renderDisabled)
+        // Cancels the relaunch the last call scheduled.
+        controller.stop {}
     }
 
     func testARequiredFailureStillStopsTheApp() async throws {

@@ -1,6 +1,6 @@
 import Foundation
 
-// What the server reported about the admin password. The first-run setup reads it; the bind address does not.
+// What the server reported about the admin password. The first-run setup reads it.
 enum PasswordState: Equatable {
     case unknown, set, unset
 
@@ -11,10 +11,4 @@ enum PasswordState: Equatable {
               let passwordSet = json["password_set"] as? Bool else { return .unknown }
         return passwordSet ? .set : .unset
     }
-}
-
-// The web process listens on all interfaces if and only if the user allowed it. While no admin password is set,
-// the server itself refuses admin routes to every caller that is not the app's own window.
-enum NetworkExposure {
-    static func shouldBindAllInterfaces(allowNetwork: Bool) -> Bool { allowNetwork }
 }

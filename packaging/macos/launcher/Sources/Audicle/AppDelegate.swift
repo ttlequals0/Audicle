@@ -439,9 +439,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // Saves the setting and restarts the stack so the web process binds as the setting says. The setting changes
     // only after the jobs question is answered, so Cancel leaves it as it was.
     @objc private func toggleNetwork() {
-        restartAfterConfirm(reason: "network setting changed", beforeRestart: { [settings, log] in
+        restartAfterConfirm(reason: "network setting changed", beforeRestart: { [settings] in
             settings.allowNetwork.toggle()
-            log.log(.info, "network setting is now \(settings.allowNetwork ? "on" : "off")")
         })
     }
 
