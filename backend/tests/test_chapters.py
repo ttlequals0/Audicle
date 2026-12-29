@@ -97,7 +97,9 @@ def chapter_database(env):
 async def test_long_episode_uses_windows_and_exceeds_old_chapter_cap(
     env, monkeypatch, chapter_database
 ) -> None:
-    settings = get_settings()
+    settings = get_settings().model_copy(
+        update={"CHAPTERS_TARGET_SECONDS": 600, "CHAPTERS_MIN_CHAPTER_SECONDS": 180}
+    )
     cues = [
         (float(at), f"Topic at {at}. " + "Full narration. " * 40) for at in range(0, 10800, 600)
     ]
@@ -380,3 +382,74 @@ async def test_embed_chapters_replaces_existing_frames(env, tmp_path) -> None:
     tags = ID3(str(mp3))
     assert len(tags.getall("CHAP")) == 1
     assert len(tags.getall("CTOC")) == 1
+
+
+# --- default geometry (180 s floor, 120 s target, 60 s minimum chapter) -----
+
+
+def _even_cues(duration: int, count: int) -> list[tuple[float, str]]:
+    step = duration / count
+    return [(step * i, f"Narration {i}.") for i in range(count)]
+
+
+async def test_defaults_give_a_240s_episode_chapters(env, monkeypatch, chapter_database) -> None:
+    settings = get_settings()
+    assert (
+        settings.CHAPTERS_MIN_DURATION_SECS,
+        settings.CHAPTERS_TARGET_SECONDS,
+        settings.CHAPTERS_MIN_CHAPTER_SECONDS,
+    ) == (180, 120, 60)
+    prompts = []
+
+    async def detect(_system, user, _settings):
+        prompts.append(user)
+        return "00:00 Opening\n01:20 Middle\n02:40 Closing\n03:12 Over budget"
+
+    monkeypatch.setattr(pipeline, "_llm_with_retry", detect)
+    # 15 cues, 16 s apart; 240 // 120 s target = 2 topic changes, so 3 chapters.
+    document = await pipeline.generate_chapters_document(
+        _even_cues(240, 15), 240, None, settings
+    )
+    assert document is not None
+    starts = [c["startTime"] for c in json.loads(document)["chapters"]]
+    assert starts == [0, 80, 160]
+    assert [b - a for a, b in zip(starts, [*starts[1:], 240], strict=True)] == [80, 80, 80]
+    assert len(prompts) == 1
+    assert "up to 2 topic changes" in prompts[0]
+
+
+async def test_defaults_skip_a_179s_episode(env, monkeypatch, chapter_database) -> None:
+    async def forbidden(*_args, **_kwargs):
+        raise AssertionError("LLM must not be called")
+
+    monkeypatch.setattr(pipeline, "_llm_with_retry", forbidden)
+    assert (
+        await pipeline.generate_chapters_document(
+            _even_cues(179, 11), 179, None, get_settings()
+        )
+        is None
+    )
+
+
+async def test_defaults_give_a_1200s_episode_ten_to_eleven_chapters(
+    env, monkeypatch, chapter_database
+) -> None:
+    cues = _even_cues(1200, 20)  # one cue every 60 s
+    calls = []
+
+    async def detect(_system, user, _settings):
+        calls.append(user)
+        return "\n".join(f"{int(at) // 60:02d}:00 Topic {int(at)}" for at, _ in cues)
+
+    monkeypatch.setattr(pipeline, "_llm_with_retry", detect)
+    settings = get_settings()
+    document = await pipeline.generate_chapters_document(cues, 1200, None, settings)
+    starts = [c["startTime"] for c in json.loads(document)["chapters"]]
+    assert len(calls) == 1
+    assert "up to 10 topic changes" in calls[0]
+    assert len(starts) == 11  # opening plus the 10-change budget
+    assert all(b - a >= 60 for a, b in zip(starts, [*starts[1:], 1200], strict=True))
+    capped = await pipeline.generate_chapters_document(
+        cues, 1200, None, settings.model_copy(update={"CHAPTERS_MAX_BOUNDARIES": 4})
+    )
+    assert len(json.loads(capped)["chapters"]) <= 5

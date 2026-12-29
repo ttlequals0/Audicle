@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
 import Feed from "./Feed";
+import { ApiError } from "../lib/api";
 import { feedRow, ref, renderWithClient } from "../test/feedFixtures";
 
 const { apiMock, apiListMock } = vi.hoisted(() => ({ apiMock: vi.fn(), apiListMock: vi.fn() }));
@@ -295,5 +296,55 @@ describe("Feed page with one feed", () => {
     );
     fireEvent.error(document.querySelector("img.artwork")!);
     expect(document.querySelector("img.artwork")).toHaveAttribute("src", "/media/feed-art/f1.jpg");
+  });
+  describe("action errors", () => {
+    const failWith = (match: string, err: ApiError) => {
+      const base = apiMock.getMockImplementation()!;
+      apiMock.mockImplementation((path: string, init?: { method?: string }) =>
+        path.includes(match) && init?.method === "POST" ? Promise.reject(err) : base(path, init)
+      );
+    };
+    const run = async (item: RegExp) => {
+      const user = userEvent.setup();
+      renderFeed();
+      await screen.findByText("First story");
+      await user.click(screen.getByRole("button", { name: "Redo actions for First story" }));
+      await user.click(await screen.findByRole("menuitem", { name: item }));
+    };
+
+    it("shows the server reason for a chapters 422", async () => {
+      const reason =
+        "This episode is 1:40 long. Chapters are generated for episodes of at least 3:00 (CHAPTERS_MIN_DURATION_SECS).";
+      failWith(
+        "/chapters",
+        new ApiError(422, { error: reason, status: 422, details: { code: "episode_too_short" } })
+      );
+      await run(/Regenerate chapters/);
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent(`Chapter regeneration failed: ${reason}`);
+    });
+
+    it("falls back to the HTTP status when the server gave no reason", async () => {
+      failWith("/chapters", new ApiError(500, ""));
+      await run(/Regenerate chapters/);
+      expect(await screen.findByRole("alert")).toHaveTextContent("Chapter regeneration failed (HTTP 500)");
+    });
+
+    it("keeps the already-queued text for a reprocess 409", async () => {
+      vi.spyOn(window, "confirm").mockReturnValue(true);
+      failWith("/submit", new ApiError(409, { error: "duplicate", status: 409 }));
+      await run(/Reprocess article/);
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "already queued or processing for that URL"
+      );
+    });
+
+    it("shows the server reason for a chapters 409, not already queued", async () => {
+      failWith("/chapters", new ApiError(409, { error: "transcript has no cues", status: 409 }));
+      await run(/Regenerate chapters/);
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent("Chapter regeneration failed: transcript has no cues");
+      expect(alert).not.toHaveTextContent("already queued");
+    });
   });
 });

@@ -68,12 +68,16 @@ export default function Feed() {
   const onActionError = (verb: string) => (err: unknown) => {
     setActionFailed(true);
     const status = (err as { status?: number })?.status;
-    setActionMsg(
-      status === 409
-        ? "already queued or processing for that URL"
-        : `${verb} failed${status ? ` (HTTP ${status})` : ""}`,
-    );
-    setTimeout(() => setActionMsg(null), 4000);
+    const reason = (err as { reason?: string | null })?.reason ?? null;
+    const label = verb.charAt(0).toUpperCase() + verb.slice(1);
+    // A reprocess 409 means the URL is already in flight; other 409s carry their own reason.
+    let message: string;
+    if (verb === "reprocess" && status === 409) message = "already queued or processing for that URL";
+    else if (reason) message = `${label} failed: ${reason}`;
+    else message = `${label} failed${status ? ` (HTTP ${status})` : ""}`;
+    setActionMsg(message);
+    // A sentence with a reason needs longer to read.
+    setTimeout(() => setActionMsg(null), reason ? 10000 : 4000);
   };
 
   const episodesQ = useQuery({
