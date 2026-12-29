@@ -20,10 +20,10 @@ had. Audicle's own names (`CAMOUFOX_BROWSER`, `camoufox_renderer.py`, the monito
 
 `/render` also accepts optional `email`, `cookies`, and `budget_seconds` fields and
 per-request overrides of the `RENDER_*` tuning values (navigation, click, and settle
-timeouts, attempts, total budget). The backend sends these from Settings; the
+timeouts, attempts, and total budget). The backend sends these from Settings; the
 defaults and units are in [Renderer settings](../docs/environment-variables.md#renderer-settings).
 
-The backend calls this only for a host whose Site-override rule is the `render`
+The backend calls the sidecar only for a host whose Site-override rule is the `render`
 strategy (or a solved page that still looks truncated). It never calls it on the request
 path of a normal extraction.
 
@@ -36,9 +36,9 @@ network.
 
 The browser has no direct route out. `entrypoint.sh` runs as root with only the
 capabilities it needs and installs a default-drop `iptables` OUTPUT policy. It then drops
-privileges before starting Xvfb and uvicorn as uid 1000 (`render`). Uid 1000 may
+privileges before starting Xvfb and uvicorn as UID 1000 (`render`). UID 1000 may
 reach only the egress proxy (`RENDER_PROXY_IP`, port `RENDER_PROXY_PORT`, default
-3128) and Docker's embedded DNS; all IPv6 egress is dropped. Uid 1001
+3128) and Docker's embedded DNS; all IPv6 egress is dropped. UID 1001
 (`healthcheck`) may reach only port 8000 on loopback.
 
 The proxy is the separate `render-egress` image (`egress-proxy/`, tinyproxy):
@@ -47,7 +47,7 @@ The proxy is the separate `render-egress` image (`egress-proxy/`, tinyproxy):
   from this service to the proxy is IPv4-only by design: a pinned address on an
   internal Docker network.
 - Its firewall rejects loopback, private, link-local, shared, multicast, and
-  other special-use IPv4 ranges, and allows only outbound TCP 80 and 443. A public
+  other special-use IPv4 ranges and allows only outbound TCP 80 and 443. A public
   name that resolves to a private address is therefore rejected at the proxy.
 - The proxy runs as the `proxy` user with all capabilities dropped; only root's
   DNS forwarding is allowed in addition to web traffic.
@@ -65,8 +65,8 @@ compose service also requires `shm_size: "1gb"`; headful Firefox crashes with th
 ## Layout
 
 - `renderer.py`: the result shape and the browser-agnostic helpers (expand-control
-  matcher, CAPTCHA detector, public-host guard). Pure and unit tested.
-- `camoufox_renderer.py`: the real Camoucat driver. Imported lazily so the app and
+  matcher, CAPTCHA detector, public-host guard). The helpers are pure and unit tested.
+- `camoufox_renderer.py`: the real Camoucat driver. It is imported lazily so the app and
   its tests run without a browser installed.
 - `main.py`: the FastAPI app factory.
 - `log_config.py`: logging setup.
@@ -86,7 +86,7 @@ docker build -t audicle-render:dev -f render/Dockerfile render/
 Then pin that tag in `docker-compose.yml` and `docker compose up render`. The
 `render` service depends on `render-egress`.
 
-The egress proxy has its own image:
+The egress proxy has a separate image:
 
 ```
 docker build -t audicle-render-egress:dev render/egress-proxy/
@@ -95,9 +95,9 @@ docker build -t audicle-render-egress:dev render/egress-proxy/
 The image includes the Camoucat browser at build time (`camoucat fetch`). If that
 step exceeds the GitHub API rate limit, pass a token as an optional BuildKit secret:
 `GITHUB_TOKEN=<token> docker build --secret id=github_token,env=GITHUB_TOKEN ... render/`.
-The token is mounted for that step only and is not stored in the image. DataDome is
+The token is mounted only for that step and is not stored in the image. DataDome is
 probabilistic and aware of IP reputation, so a fraction of renders still encounter a CAPTCHA
-the sidecar cannot pass; those return `status: "captcha"` and the backend retains
+that the sidecar cannot pass; those return `status: "captcha"` and the backend retains
 what the cascade already had.
 
 ## Tests
