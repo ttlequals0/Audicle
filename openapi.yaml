@@ -2486,8 +2486,14 @@ paths:
       tags:
       - system
       summary: Latest stable and edge releases
-      description: Release info from GitHub, cached 6 h. ``refresh=true`` forces a
-        live fetch.
+      description: 'Release info from GitHub, cached 6 h. ``refresh=true`` forces
+        a live fetch.
+
+
+        ``enabled`` is the update-check setting. While it is off and ``refresh`` is
+        not
+
+        set, the answer comes from the cache with no outbound request.'
       operationId: get_updates_api_v1_system_updates_get
       parameters:
       - name: refresh
@@ -5051,6 +5057,9 @@ components:
         update_available:
           type: boolean
           title: Update Available
+        enabled:
+          type: boolean
+          title: Enabled
         mac_download_url:
           anyOf:
           - type: string
@@ -5063,6 +5072,7 @@ components:
       - edge
       - channel
       - update_available
+      - enabled
       title: UpdateStatus
     ValidationError:
       properties:

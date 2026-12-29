@@ -47,6 +47,7 @@ class UpdateStatus(BaseModel):
     edge: ReleaseInfo | None
     channel: Literal["stable", "edge"]
     update_available: bool
+    enabled: bool
     mac_download_url: str | None = None
 
 
@@ -100,10 +101,13 @@ def get_updates(
     settings: Annotated[Settings, Depends(get_settings)],
     refresh: bool = False,
 ) -> dict[str, Any]:
-    """Release info from GitHub, cached 6 h. ``refresh=true`` forces a live fetch."""
+    """Release info from GitHub, cached 6 h. ``refresh=true`` forces a live fetch.
+
+    ``enabled`` is the update-check setting. While it is off and ``refresh`` is not
+    set, the answer comes from the cache with no outbound request."""
 
     response.headers["Cache-Control"] = "no-store"
-    return _status(conn, settings, force=refresh)
+    return {**_status(conn, settings, force=refresh), "enabled": update_check.is_enabled(conn)}
 
 
 def _settings_payload(conn: sqlite3.Connection) -> UpdateCheckSettings:

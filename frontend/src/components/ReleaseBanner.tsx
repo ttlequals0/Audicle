@@ -1,13 +1,6 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import {
-  UPDATE_SETTINGS_KEY,
-  UPDATE_STALE_MS,
-  UPDATE_STATUS_KEY,
-  fetchUpdateSettings,
-  fetchUpdateStatus,
-  targetRelease,
-} from "../lib/updates";
+import { UPDATE_STALE_MS, UPDATE_STATUS_KEY, fetchUpdateStatus, targetRelease } from "../lib/updates";
 import { WARNING_TONE } from "../lib/tones";
 import Banner from "./Banner";
 import { NOTICE_LINK } from "./noticeLink";
@@ -25,20 +18,14 @@ function readDismissed(): string | null {
 // A new Audicle release on the selected channel. Dismissal is per version, so a newer release shows it again.
 export default function ReleaseBanner({ pageWidth }: { pageWidth: string }) {
   const [dismissed, setDismissed] = useState(readDismissed);
-  const settings = useQuery({
-    queryKey: UPDATE_SETTINGS_KEY,
-    queryFn: fetchUpdateSettings,
-    staleTime: UPDATE_STALE_MS,
-  });
   const status = useQuery({
     queryKey: UPDATE_STATUS_KEY,
     queryFn: () => fetchUpdateStatus(),
     staleTime: UPDATE_STALE_MS,
     refetchOnWindowFocus: false,
-    enabled: settings.data?.enabled === true,
   });
 
-  if (!status.data?.update_available) return null;
+  if (!status.data?.enabled || !status.data.update_available) return null;
   const target = targetRelease(status.data);
   if (!target || dismissed === target.version) return null;
   const downloadUrl = status.data.mac_download_url;

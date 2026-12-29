@@ -101,7 +101,7 @@ describe("App setup gate", () => {
       if (path === "/api/v1/auth/status") return Promise.resolve({ authenticated: true, ...status });
       if (path === "/api/v1/settings/update-check") return Promise.resolve({ enabled: true, channel: "stable" });
       if (path === "/api/v1/system/updates") {
-        return Promise.resolve({ current: { version: "1.0.0" }, stable: release, edge: release, channel: "stable", update_available: true });
+        return Promise.resolve({ current: { version: "1.0.0" }, stable: release, edge: release, channel: "stable", update_available: true, enabled: true });
       }
       return Promise.resolve({});
     };
