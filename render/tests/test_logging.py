@@ -91,3 +91,15 @@ def test_text_format_starts_every_line_with_a_timestamp(capsys) -> None:
         root.setLevel(saved[1])
     assert len(lines) == 3
     assert all(re.match(r"^\d{2}:\d{2}:\d{2} (INFO |WARNING) (render\.main|uvicorn\.error|uvicorn\.access) ", line) for line in lines), lines
+
+
+def test_uvicorn_color_message_is_never_emitted() -> None:
+    record = _record(color_message="x \x1b[36m%d\x1b[0m", kept="yes")
+
+    text = TextFormatter().format(record)
+    line = JSONFormatter().format(record)
+
+    for out in (text, line):
+        assert "color_message" not in out
+        assert "\x1b" not in out
+        assert "kept" in out
