@@ -84,6 +84,14 @@ Every release gets a CHANGELOG.md section. If a branch bumps the version more th
    docker buildx imagetools create -t ttlequals0/audicle-tts:latest-cpu ttlequals0/audicle-tts:X.Y.Z-cpu
    ```
 
+## How releases feed the update check
+
+The daily update check reads this project's GitHub releases, so a published release decides what installs announce:
+
+- A draft is never announced. A published release is announced on the Edge channel, and on the Stable channel only when it is not marked as a pre-release.
+- The tag must be three integers with an optional leading `v` (for example, `v1.2.3`). Any other tag is never announced.
+- The Mac app announces a release only once an asset named exactly `Audicle-<version>-arm64.dmg` is attached to it.
+
 ## Rolling back
 
 Previous version tags stay on Docker Hub. Point the stack's `BUILD_VERSION` back at the last good version; the [runbook](DEPLOYMENT.md#rolling-back) covers it.
