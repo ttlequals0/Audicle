@@ -70,6 +70,6 @@ The podcast as subscribers receive it: [artwork](feeds-and-podcasting.md#episode
 - **Operations**: the interval between worker queue checks.
 - **Security**: login rate and lockout limits, proxy trust and session cookie policy.
 - **Admin access**: set, change or remove the admin password. Until one is set, admin actions are open.
-- **System info**: the sign-in state and a link to the interactive API docs. The version, the uptime, and the health of the LLM provider, speech engine, and Culvert are in the System status section at the top of Settings; see [Deployment](DEPLOYMENT.md#system-status).
+- **System info**: the sign-in state and a link to the interactive API docs. The version, the uptime, and the health of the LLM provider, speech engine, and Culvert are shown in the System status section at the top of Settings; see [Deployment](DEPLOYMENT.md#system-status).
 
 [< Docs index](README.md)
