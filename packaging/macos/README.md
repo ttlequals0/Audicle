@@ -30,7 +30,7 @@ No Apple credentials are needed for any step here. Signing is ad-hoc, and the re
    - a Dock icon and a menu bar item, then a window that shows the Audicle setup page within about a minute;
    - the status line moving from starting to running, and Download speech model and browser offering the first-run downloads;
    - four processes in `ps aux | grep -E 'listen.py|app.listen|app.worker'`, and none left after Quit;
-   - after the speech model, the status line showing Downloading browser until the 1304 MB browser download finishes;
+   - after the speech model, the status line showing Downloading browser until the 1268 MB browser download finishes;
    - an admin password set in the window without a setup token prompt;
    - with no admin password set, a request to the app from another device receives a 403 with code `mac_open_mode_remote`, and the launcher binds the web process to `0.0.0.0` when Allow other devices on my network is enabled, which is the default.
 8. Logs: The launcher writes `launcher.log` (its own events with timestamps, no secrets), `tts-wrapper.log`, `render.log`, `web.log`, and `worker.log` under `~/Library/Application Support/Audicle/logs`. The alert shown on a startup failure includes an Open log folder button. The terminal output from steps 2 to 6 is the only other log, so keep it. Report the first compile error or the first `error:` line.
@@ -127,7 +127,7 @@ packaging/macos/sign_and_package.sh
 
 1. `requirements-macos.txt` matches the lockfiles (`refresh_requirements.sh --check`).
 2. The `mlx` and `mlx-metal` wheels it downloaded are tagged `macosx_15_0_arm64`.
-3. Every package imports from the bundled Python. `torch` has no `+cpu` local version and has MPS built in. The installed versions of the Mac-only packages equal the pins. The wrapper modules `listen` and `mlx_engine` import with `TTS_DEVICE=mlx`. `perth.PerthImplicitWatermarker` is not `None` (the MLX engine applies the watermark by default and does not load without it). The render modules and `camoufox` and `playwright` import, and the Playwright `driver/node` executable is present.
+3. Every package imports from the bundled Python. `torch` has no `+cpu` local version and has MPS built in. The installed versions of the Mac-only packages equal the pins. The wrapper modules `listen` and `mlx_engine` import with `TTS_DEVICE=mlx`. `perth.PerthImplicitWatermarker` is not `None` (the MLX engine applies the watermark by default and does not load without it). The render modules and `camoucat` and `playwright` import, and the Playwright `driver/node` executable is present.
 4. After the launcher is built, no Mach-O file in the bundle has a minimum OS above 15.0. This is a hard failure without an override. The check reads `LC_BUILD_VERSION` and `LC_VERSION_MIN_MACOSX` using `otool -l`.
 
 ## Bundle layout
@@ -206,21 +206,21 @@ The configure flags and the checks were exercised on x86-64 Linux with ffmpeg 9.
 
 ## First-run browser download
 
-The render service drives a Camoufox browser that is not part of the bundle. The launcher downloads it on first use, after the speech model. The step runs `render/fetch_browser.py` from the bundle with the pinned build, its SHA-256, and `--install-to` the live cache. The Docker image runs the same script at build time, without `--install-to`.
+The render service drives a Camoucat browser (formerly Camoufox) that is not part of the bundle. The launcher downloads it on first use, after the speech model. The step runs `render/fetch_browser.py` from the bundle with the pinned build, its SHA-256, and `--install-to` the live cache. The Docker image runs the same script at build time, without `--install-to`.
 
 | Item | Value |
 |---|---|
-| Build | `CAMOUFOX_BROWSER` in `server.env`, `official/159.0-beta.43`. It must match the `CAMOUFOX_BROWSER` ARG in `render/Dockerfile`. |
+| Build | `CAMOUFOX_BROWSER` in `server.env`, `official/159.0-beta.48`. It must match the `CAMOUFOX_BROWSER` ARG in `render/Dockerfile`. |
 | Digest | `CAMOUFOX_BROWSER_SHA256` in `server.env`: the SHA-256 of the macOS arm64 release asset of that build. The Dockerfile contains the Linux digests as `CAMOUFOX_BROWSER_SHA256_AMD64` and `CAMOUFOX_BROWSER_SHA256_ARM64`. All three move together with the build. |
-| Staging | The launcher runs the script with `XDG_CACHE_HOME` set to `cache/browser-staging`, a folder that the render service never reads. The script clears any leftover staging `camoufox` folder, fetches there, verifies, and only then replaces `cache/browser/camoufox` with the staging folder by an atomic rename on the same volume. The live cache therefore receives only a verified build. A new build replaces the old one, and a superseded build is removed with it. On any failure, the staging folder is removed and the live cache remains unchanged. A rename across volumes is refused and never falls back to a copy. |
-| Verification | After `camoufox fetch`, the script finds the install folder in the staging cache. It requires that the executable exists, that the recorded version and build equal the pinned version and build, and that the recorded `sha256` equals the pinned digest. If the install has a different version or build, a different digest, or no digest, the script removes it and exits with code 3. The launcher treats that as a permanent failure. If the fetch installed nothing, or failed for any other reason, the script exits with code 1 and the step can be retried. |
-| Why | A test showed that when a build name no longer exists upstream, camoufox silently downloads the latest build (3 GB) and leaves it in the cache. The locked package cannot start that build. |
-| Size | 1304 MB to download, 2429 MB on disk. The download took about 25 s on a fast link, measured at commits 7055b46 and bc031b0. |
-| Folder | `~/Library/Application Support/Audicle/cache/browser/camoufox`. Camoufox uses `XDG_CACHE_HOME`, so the render service runs with `XDG_CACHE_HOME` set to `cache/browser`, and the download runs with it set to `cache/browser-staging`. |
+| Staging | The launcher runs the script with `XDG_CACHE_HOME` set to `cache/browser-staging`, a folder that the render service never reads. The script clears any leftover staging `camoucat` or `camoufox` folder, fetches there, verifies, and only then replaces `cache/browser/camoucat` with the staging folder by an atomic rename on the same volume. The live cache therefore receives only a verified build. A new build replaces the old one, and a superseded build is removed with it. On any failure, the staging folder is removed and the live cache remains unchanged. A rename across volumes is refused and never falls back to a copy. |
+| Verification | After `camoucat fetch`, the script finds the install folder in the staging cache. It requires that the executable exists, that the recorded version and build equal the pinned version and build, and that the recorded `sha256` equals the pinned digest. If the install has a different version or build, a different digest, or no digest, the script removes it and exits with code 3. The launcher treats that as a permanent failure. If the fetch installed nothing, or failed for any other reason, the script exits with code 1 and the step can be retried. |
+| Why | With the previous package (camoufox 0.5.6), a build name that no longer exists upstream made the fetch silently download the latest build (3 GB) and leave it in the cache. `camoucat fetch` exits with 1 and installs nothing for a missing build (tested on Linux with 159.0-beta.99). The script keeps its version, build, and digest checks. |
+| Size | 1268 MB to download and 2475 MB extracted, computed from the macOS arm64 asset of 159.0-beta.48 (1 MB is 1048576 bytes). Not yet measured on a Mac. |
+| Folder | `~/Library/Application Support/Audicle/cache/browser/camoucat`. Camoucat uses `XDG_CACHE_HOME`, so the render service runs with `XDG_CACHE_HOME` set to `cache/browser`, and the download runs with it set to `cache/browser-staging`. |
 | Settings | `prefetchedBrowser` contains `<build> <sha256>` of the fetched browser. The browser counts as done only if that value equals the current pin, so an app version with a new pin fetches the new build. `failedBrowser` contains the pin after a permanent failure. The automatic download skips that pin, and Download speech model and browser clears it and tries once more. |
 | Signature | The browser runs with the ad-hoc signature it has when downloaded. The app's signature and notarization do not cover it, and nothing re-signs it. |
 | Until it finishes | The render service starts without the browser. A render request fails, and the app falls back to its extraction cascade. |
-| Known behavior | macOS displays a small system panel for about 1 s on the first render after each browser download. Camoufox also downloads the uBlock Origin add-on (16 MB) into the cache on the first render attempt. |
+| Known behavior | macOS displays a small system panel for about 1 s on the first render after each browser download. The uBlock Origin add-on is bundled in the browser build, so the first render downloads nothing more (checked on the Linux build). |
 
 The render process is optional. If it cannot start, does not respond within 30 s, or exits repeatedly, the launcher restarts the stack once without it, and the app uses its extraction cascade. The launcher README describes the cases.
 
