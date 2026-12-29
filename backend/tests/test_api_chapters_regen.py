@@ -294,3 +294,90 @@ def test_episode_list_reports_whether_chapters_exist(
         assert client.post("/api/v1/episodes/ep1/chapters").status_code == 200
         after = client.get("/api/v1/episodes").json()[0]
     assert after["has_chapters"] is True
+
+
+def _forbid_work(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fail the test if the LLM is called or an MP3 is copied."""
+
+    import shutil
+
+    async def _no_llm(*_args, **_kwargs):
+        raise AssertionError("LLM must not be called")
+
+    def _no_copy(*_args, **_kwargs):
+        raise AssertionError("audio must not be copied")
+
+    monkeypatch.setattr(pipeline, "_llm_with_retry", _no_llm)
+    monkeypatch.setattr(shutil, "copy2", _no_copy)
+
+
+
+def _put_audio(env: Path) -> None:
+    mp3 = media_dir(get_settings()) / "ep1.mp3"
+    mp3.parent.mkdir(parents=True, exist_ok=True)
+    mp3.write_bytes(b"AUDIO")
+
+
+def test_regenerate_422_episode_too_short(env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _seed(env, duration=242)
+    _put_audio(env)
+    _forbid_work(monkeypatch)
+    with _client(env) as client:
+        response = client.post("/api/v1/episodes/ep1/chapters")
+    assert response.status_code == 422
+    body = response.json()
+    assert body["error"] == (
+        "This episode is 4:02 long. Chapters are generated for episodes of at least 10:00 "
+        "(CHAPTERS_MIN_DURATION_SECS)."
+    )
+    assert body["details"] == {
+        "code": "episode_too_short",
+        "duration_secs": 242,
+        "min_duration_secs": 600,
+    }
+
+
+def test_regenerate_too_short_message_uses_hours(env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("CHAPTERS_MIN_DURATION_SECS", "7200")
+    _seed(env, duration=3725)
+    _forbid_work(monkeypatch)
+    with _client(env) as client:
+        response = client.post("/api/v1/episodes/ep1/chapters")
+    assert "1:02:05 long" in response.json()["error"]
+    assert "at least 2:00:00" in response.json()["error"]
+
+
+def test_regenerate_422_chapters_disabled(env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("CHAPTERS_ENABLED", "false")
+    _seed(env)
+    _put_audio(env)
+    _forbid_work(monkeypatch)
+    with _client(env) as client:
+        response = client.post("/api/v1/episodes/ep1/chapters")
+    assert response.status_code == 422
+    assert response.json()["error"] == "Chapters are disabled (CHAPTERS_ENABLED)."
+    assert response.json()["details"] == {"code": "chapters_disabled"}
+
+
+def test_regenerate_422_no_chapters_code(env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _seed(env)
+
+    async def _junk(_system, _user, _settings, **_kwargs):
+        return "nothing usable"
+
+    monkeypatch.setattr(pipeline, "_llm_with_retry", _junk)
+    with _client(env) as client:
+        response = client.post("/api/v1/episodes/ep1/chapters")
+    assert response.status_code == 422
+    assert response.json()["error"] == (
+        "Chapter generation produced fewer than 2 chapters. The existing chapters were kept."
+    )
+    assert response.json()["details"] == {"code": "no_chapters"}
+
+
+def test_regenerate_at_the_minimum_still_runs(env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("CHAPTERS_MIN_DURATION_SECS", "1800")
+    _seed(env, duration=1800)
+    monkeypatch.setattr(pipeline, "_llm_with_retry", _fake_llm)
+    with _client(env) as client:
+        assert client.post("/api/v1/episodes/ep1/chapters").status_code == 200
