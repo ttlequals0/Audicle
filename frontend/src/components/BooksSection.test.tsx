@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useState } from "react";
@@ -166,17 +166,18 @@ describe("BooksSection", () => {
   it("shows the processing message when Delete returns 409", async () => {
     const user = userEvent.setup();
     deleteStatus = 409;
-    vi.spyOn(window, "confirm").mockReturnValue(true);
     renderSection();
     await user.click(await screen.findByRole("button", { name: /Delete/ }));
+    await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Delete" }));
     expect(await screen.findByText("chapters are still queued or processing")).toBeInTheDocument();
   });
 
-  it("does not delete when confirm is declined", async () => {
+  it("does not delete when the dialog is cancelled", async () => {
     const user = userEvent.setup();
-    vi.spyOn(window, "confirm").mockReturnValue(false);
     renderSection();
     await user.click(await screen.findByRole("button", { name: /Delete/ }));
+    await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(apiMock.mock.calls.some(([, o]) => o?.method === "DELETE")).toBe(false);
   });
 

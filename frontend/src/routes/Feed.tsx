@@ -8,6 +8,7 @@ import ActionMenu from "../components/ActionMenu";
 import AudioPlayer from "../components/AudioPlayer";
 import FeedUrlActions from "../components/FeedUrlActions";
 import MoveToFeed from "../components/MoveToFeed";
+import { useConfirm } from "../components/useConfirm";
 
 // Cards are tall (artwork, player, action row), so a page is about a screen of
 // scrolling. The endpoint caps per_page at 500.
@@ -92,6 +93,8 @@ export default function Feed() {
     // blanking the list on every click.
     placeholderData: keepPreviousData,
   });
+
+  const { ask, dialog } = useConfirm();
 
   const deleteM = useMutation({
     mutationFn: (id: string) =>
@@ -404,12 +407,13 @@ export default function Feed() {
                   {
                     label: "Reprocess article",
                     hint: "re-runs the whole pipeline",
-                    run: () => {
-                      if (
-                        confirm(`Reprocess "${ep.title ?? ep.source_filename ?? ep.original_url}"?`)
-                      )
-                        reprocessM.mutate(ep);
-                    },
+                    run: () =>
+                      ask({
+                        title: `Reprocess "${ep.title ?? ep.source_filename ?? ep.original_url}"?`,
+                        confirmLabel: "Reprocess",
+                        busyLabel: "Reprocessing...",
+                        onConfirm: () => reprocessM.mutateAsync(ep),
+                      }),
                   },
                   {
                     label: "Regenerate chapters",
@@ -434,9 +438,17 @@ export default function Feed() {
                 className="btn-ghost btn-danger ml-auto"
                 disabled={deleteM.isPending}
                 aria-label={`Delete ${ep.title ?? ep.source_filename ?? ep.original_url}`}
-                onClick={() => {
-                  if (confirm(`Delete episode ${ep.id}?`)) deleteM.mutate(ep.id);
-                }}
+                onClick={(e) =>
+                  ask(
+                    {
+                      title: `Delete episode "${ep.title ?? ep.source_filename ?? ep.original_url}"?`,
+                      confirmLabel: "Delete",
+                      busyLabel: "Deleting...",
+                      onConfirm: () => deleteM.mutateAsync(ep.id),
+                    },
+                    e
+                  )
+                }
               >
                 Delete
               </button>
@@ -474,6 +486,7 @@ export default function Feed() {
           </button>
         </nav>
       )}
+      {dialog}
     </div>
   );
 }

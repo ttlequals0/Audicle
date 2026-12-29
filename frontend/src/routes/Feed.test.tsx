@@ -154,6 +154,20 @@ describe("Feed page with several feeds", () => {
     );
   });
 
+  it("asks with the episode title before deleting, and sends nothing on Cancel", async () => {
+    const user = userEvent.setup();
+    renderFeed();
+    await screen.findByText("First story");
+    await user.click(screen.getByRole("button", { name: "Delete First story" }));
+    const dialog = screen.getByRole("dialog", { name: 'Delete episode "First story"?' });
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(apiMock).not.toHaveBeenCalledWith("/api/v1/episodes/e1", { method: "DELETE" });
+    await user.click(screen.getByRole("button", { name: "Delete First story" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(apiMock).toHaveBeenCalledWith("/api/v1/episodes/e1", { method: "DELETE" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
   it("moves an episode with PATCH and refreshes the lists", async () => {
     const user = userEvent.setup();
     renderFeed();
@@ -354,6 +368,7 @@ describe("Feed page with one feed", () => {
       await screen.findByText("First story");
       await user.click(screen.getByRole("button", { name: "Redo actions for First story" }));
       await user.click(await screen.findByRole("menuitem", { name: item }));
+      return user;
     };
 
     it("shows the server reason for a chapters 422", async () => {
@@ -375,9 +390,9 @@ describe("Feed page with one feed", () => {
     });
 
     it("keeps the already-queued text for a reprocess 409", async () => {
-      vi.spyOn(window, "confirm").mockReturnValue(true);
       failWith("/submit", new ApiError(409, { error: "duplicate", status: 409 }));
-      await run(/Reprocess article/);
+      const user = await run(/Reprocess article/);
+      await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Reprocess" }));
       expect(await screen.findByRole("alert")).toHaveTextContent(
         "already queued or processing for that URL"
       );

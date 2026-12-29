@@ -26,6 +26,7 @@ import SecuritySection from "../components/SecuritySection";
 import Toggle from "../components/Toggle";
 import SystemStatusSection from "../components/SystemStatusSection";
 import VoicesWidget from "../components/VoicesWidget";
+import { useConfirm } from "../components/useConfirm";
 
 /**
  * Operator-facing setting groups, plus the prompt
@@ -1957,6 +1958,7 @@ function ChimeWidget() {
   });
   const [msg, setMsg] = useState<string | null>(null);
   const [bust, setBust] = useState(0);
+  const { ask, dialog } = useConfirm();
 
   const enabled = Boolean(
     settingsQ.data?.values.CHIME_ENABLED ?? settingsQ.data?.defaults.CHIME_ENABLED
@@ -1987,7 +1989,6 @@ function ChimeWidget() {
   };
 
   const clear = async () => {
-    if (!confirm("Remove the end-of-episode chime?")) return;
     try {
       await api("/api/v1/chime", { method: "DELETE" });
       setMsg("Chime removed");
@@ -2046,12 +2047,26 @@ function ChimeWidget() {
         {data?.present && (
           <>
             <span className="text-sm text-mute">Chime: {data.duration_secs} seconds</span>
-            <button className="btn-ghost btn-danger" onClick={clear}>
+            <button
+              className="btn-ghost btn-danger"
+              onClick={(e) =>
+                ask(
+                  {
+                    title: "Remove the end-of-episode chime?",
+                    confirmLabel: "Remove",
+                    busyLabel: "Removing...",
+                    onConfirm: clear,
+                  },
+                  e
+                )
+              }
+            >
               Clear
             </button>
           </>
         )}
       </div>
+      {dialog}
     </div>
   );
 }

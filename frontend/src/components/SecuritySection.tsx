@@ -3,6 +3,7 @@ import { useMutation } from "@tanstack/react-query";
 import { api, ApiError } from "../lib/api";
 import { errorMessage, useInvalidateFeedData } from "../lib/feeds";
 import StatusMessage, { type Msg } from "./StatusMessage";
+import { useConfirm } from "./useConfirm";
 
 export default function SecuritySection({
   passwordSet,
@@ -22,6 +23,7 @@ export default function SecuritySection({
   const [next, setNext] = useState("");
   const [confirmPw, setConfirmPw] = useState("");
   const [msg, setMsg] = useState<Msg | null>(null);
+  const { ask, dialog } = useConfirm();
 
   const m = useMutation({
     mutationFn: (clear: boolean) => {
@@ -138,16 +140,24 @@ export default function SecuritySection({
             type="button"
             className="btn-ghost btn-danger"
             disabled={m.isPending}
-            onClick={() => {
-              if (confirm("Remove the password and reopen the admin UI to anyone?"))
-                m.mutate(true);
-            }}
+            onClick={(e) =>
+              ask(
+                {
+                  title: "Remove the password and reopen the admin UI to anyone?",
+                  confirmLabel: "Remove",
+                  busyLabel: "Removing...",
+                  onConfirm: () => m.mutateAsync(true),
+                },
+                e
+              )
+            }
           >
             Remove password
           </button>
         )}
         <StatusMessage msg={msg} />
       </div>
+      {dialog}
     </form>
   );
 }

@@ -274,15 +274,30 @@ describe("Feeds settings", () => {
     expect(await screen.findByDisplayValue("https://feeds.test/rss/tech-reads.xml?key=k3y")).toBeInTheDocument();
   });
 
+  it("rotates the feed key only after confirmation", async () => {
+    const user = userEvent.setup();
+    renderWidget();
+    await openFeed(user, "Tech Reads");
+    await user.click(await screen.findByRole("switch", { name: "Require a key for Tech Reads" }));
+    await user.click(await screen.findByRole("button", { name: "Regenerate key" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel" }));
+    expect(calls("POST")).toHaveLength(0);
+    await user.click(screen.getByRole("button", { name: "Regenerate key" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Rotate key" }));
+    await waitFor(() =>
+      expect(apiMock).toHaveBeenCalledWith("/api/v1/feeds/f2/auth/regenerate", { method: "POST" })
+    );
+  });
+
   it("recreates a feed only after confirmation", async () => {
     const user = userEvent.setup();
-    const confirmMock = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true);
-    vi.stubGlobal("confirm", confirmMock);
     renderWidget();
     await openFeed(user, "Tech Reads");
     await user.click(screen.getByRole("button", { name: "Recreate feed" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel" }));
     expect(calls("POST")).toHaveLength(0);
     await user.click(screen.getByRole("button", { name: "Recreate feed" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Recreate" }));
     await waitFor(() =>
       expect(apiMock).toHaveBeenCalledWith("/api/v1/feeds/f2/recreate?confirm=true", { method: "POST" })
     );
