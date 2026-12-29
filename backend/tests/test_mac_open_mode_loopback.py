@@ -60,7 +60,9 @@ def test_admin_routes_in_open_mode(mac_env: Path, monkeypatch, mac: bool, peer: 
         post = client.post(f"{API}/auth/revoke-sessions")
         state = client.get(f"{API}/setup/state")
         complete = client.post(f"{API}/setup/complete")
-    for res in (get, post, state, complete):
+        status = client.get(f"{API}/system/status")
+        culvert = client.get(f"{API}/culvert")
+    for res in (get, post, state, complete, status, culvert):
         assert _is_mac_refusal(res) if blocked else res.status_code == 200
 
 
