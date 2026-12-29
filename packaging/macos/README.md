@@ -44,7 +44,7 @@ No Apple credentials are needed for any step here. Signing is ad-hoc, and the re
 | uv 0.13.10 or newer | `uv export --locked` reads the repo lockfiles. Older uv rewrites the lockfile revision, and `lib.sh` stops if the system uv is older. Install it with `brew install uv`. |
 | Node 26 and npm | The frontend build, same major as the Dockerfile. |
 | Network | PyPI, GitHub, ffmpeg.org, SourceForge, npm. |
-| Free disk | The bundle is 2,378,264 KB on disk and the DMG is 837,322,077 bytes, measured at commit 595e2d7. The cache size was not measured (torch and MLX are the bulk). |
+| Free disk | The bundle is 2,378,352 KB on disk and the DMG is 837,939,666 bytes, measured at commit 004ffcf. The cache size was not measured (torch and MLX are the bulk). |
 
 The scripts are written for the bash 3.2 that macOS includes. `checksums.sh`, `build_app.sh`, `sign_and_package.sh`, and `smoke_test.sh` ran under bash 3.2.57. A full `build_ffmpeg.sh` build ran only under bash 5.2.15. `shellcheck` was run only on a Linux machine.
 
@@ -268,10 +268,10 @@ The launcher, `build_ffmpeg.sh`, `build_app.sh`, `sign_and_package.sh`, and `smo
 
 | Result | Measured |
 |---|---|
-| Launcher | `swift build -c release` finished with 0 errors and 0 warnings, and `swift test` passed 118 tests, at commit 595e2d7. |
+| Launcher | `swift build -c release` finished with 0 errors and 0 warnings, and `swift test` passed 125 tests, at commit 004ffcf. |
 | `build_ffmpeg.sh` | Built ffmpeg 9.1 and LAME 3.100 with clang in about 75 s. Neither nasm nor yasm was required. The license and feature checks passed. |
-| `build_app.sh` | Built `dist/Audicle.app` in about 64 s with downloads cached. The minimum-OS check reported 637 Mach-O files, none above macOS 15.0. |
-| `sign_and_package.sh` | With `SIGN_IDENTITY=-`, produced a valid ad-hoc signature. The bundle is 2,378,264 KB on disk and the DMG is 837,322,077 bytes. |
+| `build_app.sh` | Built `dist/Audicle.app` in about 67 s with downloads cached. The minimum-OS check reported 637 Mach-O files, none above macOS 15.0. |
+| `sign_and_package.sh` | With `SIGN_IDENTITY=-`, produced a valid ad-hoc signature. The bundle is 2,378,352 KB on disk and the DMG is 837,939,666 bytes. |
 | `smoke_test.sh` | Passed with a reference WAV in about 30 to 45 s once the model was cached. The wrapper reported device `mlx`, and one `/generate` call returned 2.24 s of audio at 24000 Hz. The PerTh watermark detector scored 1.0 on that audio. The ffmpeg commands (MP3 encode, loudnorm, M4B with chapters and cover, upload decode) worked. |
 | Smoke test, bash | Passed 20 of 20 runs under the system bash 3.2.57, with the render process included. |
 | Render | With an empty browser cache, a render returned status `error` in 1.48 s. With the browser downloaded, 4 of 4 renders returned `ok` in 7.22 to 13.62 s from the bundle. These were measured at commits 7055b46 and bc031b0. |
@@ -285,7 +285,7 @@ Still missing or unproven:
 | MLX Whisper | Not installed. Verification uses faster-whisper on CPU, and only when enabled. |
 | Local LLM | None, by decision. Cleanup uses the LLM provider and the API key that are set in Settings. Five 4-bit models of 3B to 7B parameters were measured through `mlx-lm` 0.32.2, and none preserved the article text reliably. The closest, Qwen3-4B, ran at about 20 tokens per second and omitted 3 of 55 sentences from a 1,500-word article and 34 of 417 from a 12,000-word article. With `--prompt-cache-size 1`, the memory footprint of the server peaked between 6,244 and 7,755 MB. Apple's on-device model ran at about 60 tokens per second. Its 4,096-token context limit requires windows of 4,000 characters or fewer. It left 7 to 18 of 22 page furniture markers in the text, and its default guardrails rejected one article. |
 | Multilingual on MLX | `chatterbox-multilingual` generates slower than real time. A 60-chunk run on the M4 produced 0.684 s of audio per second, with 60 of 60 chunks succeeding and a peak of 4,886.6 MB of MLX memory. Turbo, the default, measured 2.81 s of audio per second. |
-| CI app build | `.github/workflows/macos-app.yml` was written on Linux and has not run on a GitHub runner. `.github/workflows/macos-tests.yml` builds and tests only the launcher. |
+| CI app build | `.github/workflows/macos-app.yml` has run once, on a pull request, on a hosted macOS arm64 runner. It signed ad hoc, and the smoke test passed with speech generation skipped, in 18 min 28 s. The release path (Developer ID signing, notarization, attaching the DMG) has not run yet. `.github/workflows/macos-tests.yml` builds and tests only the launcher. |
 | Dependency licenses | The bundle includes Audicle, ffmpeg, LAME, Python, and `THIRD_PARTY_NOTICES.md`. It has no inventory of every Python dependency license. |
 | 8 GB Macs | Nothing was tested on an 8 GB machine. |
 | App window | The app window has not been launched by hand, so the look-for list in step 7 is untested. |

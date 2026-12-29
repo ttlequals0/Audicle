@@ -114,6 +114,26 @@ The app, render, render-egress and TTS `-cpu` images are published for both linu
 
 Give Docker Desktop enough memory for the TTS wrapper. It starts trimming memory at `TTS_MEMORY_SOFT_LIMIT_MB` (default 8000) and restarts itself at `TTS_MEMORY_HARD_LIMIT_MB` (default 14000). The VM needs to hold at least the soft limit plus the app and render containers. Raise the VM memory in Docker Desktop under Settings > Resources, or lower both limits in `.env`.
 
+## Updating the Mac app
+
+The Mac app learns of a release from its own local server. That server checks GitHub's release list once a day, and the launcher only asks the local server, so the launcher contacts nothing else. A release is announced only once its DMG, named `Audicle-<version>-arm64.dmg`, is attached to it.
+
+An announced release appears in two places:
+
+- The banner in the app window reads "Audicle {version} is available (release notes)." It adds a Download update link and the line "Quit Audicle, then drag the new app into Applications."
+- The launcher adds an "Update available: {version}" menu item to the app menu and the menu bar menu, with Download update and Release notes entries. The first time a version is announced, the launcher posts a notification titled "Audicle {version} is available" with the text "Click to download the update." Clicking it opens the download.
+
+To update:
+
+1. Download the DMG from the banner's Download update link, the menu item, or the release page.
+2. Choose Quit Audicle from the app menu.
+3. Drag the new app into Applications and replace the old one.
+4. Open Audicle.
+
+Data is kept because it lives outside the app bundle, in `~/Library/Application Support/Audicle`.
+
+To turn the daily check off, switch off "Check for updates daily" under Settings > System status > Update settings. The scheduled request to GitHub stops, and the banner no longer appears.
+
 ## Required configuration
 
 Set the public feed URL, an LLM connection and model, and a reference voice in Settings. Use Services > Connections for the public URL, Services > LLM for the AI provider, Voice > Voices for a reference clip, and Publishing > Feed for podcast metadata. The variables below are the same settings by name; see [Environment variables](environment-variables.md) for the full list.
