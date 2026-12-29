@@ -3,7 +3,7 @@
 # Do not pass this file to the app or tts scans.
 # Owner: Audicle maintainers. Recheck all retained entries: 2026-12-17.
 
-# -- render image only (python:3.12-slim + xvfb + mesa for Camoufox browser):
+# -- render image only (python:3.14-slim + xvfb + mesa for Camoufox browser):
 
 # Owner: Audicle maintainers. Recheck: 2026-12-17.
 # xserver-common / xvfb: Xvfb runs as uid 1000 with one screen and
@@ -42,7 +42,7 @@ CVE-2026-52490
 # Owner: Audicle maintainers. Recheck: 2026-12-17.
 # Debian 13 has no fixed package versions. The system libxml2 is present through
 # shared-mime-info and Mesa; its vulnerable Python bindings are not installed.
-# Python lxml bundles its own libxml2. Camoufox uses its own XML parser for
+# Camoufox uses its own XML parser for
 # pages; libxul has no undefined XML_Parse or XML_Parser symbols.
 CVE-2026-74860
 CVE-2026-86140
@@ -119,3 +119,13 @@ CVE-2026-137992
 # the fixes.
 CVE-2026-109094
 CVE-2026-109908
+
+# Owner: Audicle maintainers. Recheck: 2027-01-05. Added 1.0.0. Accepted 2026-12-29.
+# orjson (CRITICAL x1, HIGH x1): CVE-2026-120506 (memory overflow during JSON
+# serialization) and CVE-2026-111182 (cache poisoning). orjson is installed as a
+# dependency of the browser package (camoucat -> camoucore -> fpgen); no Audicle
+# render code imports it. No fixed release available as of 2026-12-29. The lock
+# moved to orjson 3.13.0 in 1.0.0; remove these entries if a scan of the rebuilt
+# image no longer reports them, and otherwise when a fixed package is published.
+CVE-2026-120506
+CVE-2026-111182
