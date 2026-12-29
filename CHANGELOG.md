@@ -1620,16 +1620,16 @@ image could not start.
 
 - WebVTT transcript timestamps now come from the true post-trim chunk
   durations measured in the audio stage instead of the wrapper-reported
-  pre-trim durations, which accumulated tens of seconds of drift on long
+  pre-trim durations. The wrapper-reported durations accumulated tens of seconds of drift on long
   episodes.
 
 ## [0.45.3] - 2026-07-04
 
 ### Fixed
 
-- With authenticated feeds enabled, the Feed page's own transcript (`.vtt`),
+- With authenticated feeds enabled, the Feed page's transcript (`.vtt`),
   cleaned-text (`.txt`), and artwork links returned 401 for the logged-in
-  operator: they point at `/media/...` without the feed key. The media/RSS key
+  operator because they point at `/media/...` without the feed key. The media/RSS key
   gate now exempts an authenticated admin session (same-origin, so the browser
   sends the session cookie); public podcast clients have no session and still
   require the key.
@@ -1639,15 +1639,15 @@ image could not start.
 ### Fixed
 
 - Articles on sites where the extractor grabbed the wrong block now process. On
-  some layouts (e.g. The Register) trafilatura scored a dense "most popular"
+  some layouts (e.g., The Register) trafilatura scored a dense "most popular"
   sidebar rail as the main content and returned a list of other articles'
   headlines; the real body never reached cleanup, so the job failed with "no
   article". Extraction now falls back to the page's `<article>` element when
-  trafilatura's output isn't inside it and that element holds more text, an
-  in-process recall net using lxml (already a dependency), no external service.
+  trafilatura's output is not inside it and that element holds more text. This is an
+  in-process recall net that uses lxml (already a dependency) and needs no external service.
   The size guard keeps a good long extraction from being replaced by a small
   decoy `<article>` (a comment or promo card) on pages with no `<article>` wrapper.
-- The cleanup fallback (used when the model won't clean an article) now runs a
+- The cleanup fallback (used when the model will not clean an article) now runs a
   deterministic boilerplate strip (ad markers, skip/jump nav, datelines,
   editorial tip-lines, subscribe prompts, inline links/images) so a fallback
   episode narrates the article body, not the surrounding chrome. It replaces the
@@ -1661,13 +1661,13 @@ image could not start.
 
 - LLM cleanup no longer fails a whole episode when the model balks. Newer models
   (and agent-style endpoints) sometimes deflect into chat or refuse to reproduce
-  certain content (e.g. a detailed security-incident write-up), which came back
+  certain content (e.g., a detailed security-incident write-up), which came back
   below `MIN_CLEANUP_CHARS` and dead-looped the job. When cleanup is too short
   because the model balked, the pipeline now narrates the de-chromed extraction
-  (inline links/images stripped so URLs aren't read aloud) instead of failing. A
+  (inline links and images stripped so URLs are not read aloud) instead of failing. A
   page the model reports as all boilerplate (`NO_ARTICLE_CONTENT` for every
   window), or one whose extraction is itself below the floor, still fails; the
-  fallback only rescues a real article the model wouldn't clean.
+  fallback only rescues a real article the model would not clean.
 - The Anthropic provider rejected requests with `temperature` on models that no
   longer accept the parameter ("temperature is deprecated for this model"). The
   client now omits `temperature` when unset and, if a model rejects it, drops the
@@ -1690,20 +1690,20 @@ image could not start.
 ### Added
 
 - Authenticated feeds (optional, off by default). Enable it in Settings ->
-  authenticated feeds and every public feed and media URL requires a global
-  64-hex key; requests without it get 401. RSS, mp3, vtt, and txt carry the key
+  authenticated feeds, and every public feed and media URL requires a global
+  64-hex key; requests without it receive 401. RSS, mp3, vtt, and txt include the key
   as `?key=`; cover art embeds it in the path token
   (`/media/<episode-id>-<key>.jpg`), so the URL still ends in `.jpg` for Apple
   and the Cloudflare edge. The key is generated on enable, shown in the widget
   to build the subscribe URL, and rotatable via `POST /api/v1/feed-auth/regenerate`.
   Disabling retains the key so re-enabling reuses it. `podcast:guid` stays keyless,
   so enabling or rotating never changes feed identity. Enabling or rotating breaks
-  currently-subscribed apps until they re-subscribe with the keyed URL. No
+  currently subscribed apps until they re-subscribe with the keyed URL. No
   Cloudflare rule change is needed.
 
 ### Security
 
-- Dismissed two unfixable HIGH Dependabot alerts in the tts-wrapper as not-reachable:
+- Dismissed two unfixable HIGH Dependabot alerts in the tts-wrapper as not reachable:
   `transformers` (GHSA-29pf-2h5f-8g72, RCE via untrusted model load) and `gradio`
   (GHSA-7hp7-4p35-3cx2, cookie injection). Both are transitive pins of
   chatterbox-tts 0.1.7 under the torch 2.6.0 constraint and are not bumpable
@@ -1733,17 +1733,17 @@ image could not start.
   and the per-piece max-chars cap) are now runtime settings, editable in Settings ->
   TTS generation and `PUT /api/v1/settings`, with value ranges enforced at save time.
   The backend sends them on every `/generate` call; a change applies to the next job
-  (auditions pick it up immediately), no restart. The wrapper's `CHATTERBOX_*` and
-  `TTS_MAX_CHARS` env vars are removed; if a deployment overrode them, re-enter those
-  values in Settings once after upgrading (stale lines in `.env` are harmless: the
-  backend reads them as its defaults). Voice auditions use the same knobs (and seed)
+  (auditions apply it immediately), and no restart is required. The wrapper's `CHATTERBOX_*` and
+  `TTS_MAX_CHARS` env vars are removed. If a deployment overrode them, re-enter those
+  values in Settings once after upgrading. Stale lines in `.env` are harmless because the
+  backend reads them as its defaults. Voice auditions use the same knobs (and seed)
   as episode synthesis, so a sample previews exactly what an episode will sound like.
-- The old `CHATTERBOX_EXAGGERATION` and `CHATTERBOX_CFG_WEIGHT` env vars are gone
-  without replacement: the Turbo model ignores both ("CFG, min_p and exaggeration are
-  not supported by Turbo version"), so they were silent no-ops even as env vars. The
+- The old `CHATTERBOX_EXAGGERATION` and `CHATTERBOX_CFG_WEIGHT` env vars are removed
+  without replacement because the Turbo model ignores both ("CFG, min_p and exaggeration are
+  not supported by Turbo version"). They were silent no-ops even as env vars. The
   wrapper also stops passing them to the model, which silences a per-piece library
-  warning. The newly exposed repetition penalty / top_p / top_k are knobs Turbo
-  actually honors.
+  warning. The newly exposed repetition penalty, top_p, and top_k are knobs that Turbo
+  honors.
 - `TTS_CHUNK_MAX_CHARS` joins the other chunker knobs as a runtime setting
   (Settings -> TTS), with the same save-time range check.
 - Upgrade note: deploy the app and tts images together (the compose stack pins one
@@ -1754,7 +1754,7 @@ image could not start.
 
 ### Fixed
 
-- The end-of-episode chime now has its own enable toggle in Settings -> end chime. Uploading a
+- The end-of-episode chime now has an enable toggle in Settings -> end chime. Uploading a
   clip and turning the chime on used to be two separate steps (the enable flag lived in the TTS
   settings group), so an uploaded clip could silently never play. The widget now shows the
   enabled state and warns when a clip is uploaded but the chime is still off.
@@ -1769,8 +1769,8 @@ image could not start.
 
 ### Changed
 
-- `GET /api/v1/corrections/export` is JSON-only now; the `format` query parameter (which selected
-  JSON or PLS) is gone.
+- `GET /api/v1/corrections/export` is now JSON-only, and the `format` query parameter (which selected
+  JSON or PLS) is removed.
 
 ## [0.42.2] - 2026-06-24
 
@@ -1784,7 +1784,7 @@ image could not start.
 ### Added
 
 - A weekly GitHub Actions workflow watches PyPI for a `chatterbox-tts` release newer than the
-  wrapper's pin and opens an issue, so the TTS engine stays in sync with upstream.
+  wrapper's pin and opens an issue, so the TTS engine remains in sync with upstream.
 
 ### Changed
 
@@ -1796,7 +1796,7 @@ image could not start.
 ### Added
 
 - The reader-proxy endpoint (`READER_PROXY_TEMPLATE`) and Jina API key (`READER_API_KEY`)
-  are now settable live from Settings -> Connections and `PUT /api/v1/settings`, no restart.
+  are now settable live from Settings -> Connections and `PUT /api/v1/settings`, with no restart.
   The key is stored masked, like the other API keys. Get a free Jina key at jina.ai/reader
   if the keyless endpoint starts returning empty or truncated articles.
 
@@ -1804,26 +1804,25 @@ image could not start.
 
 ### Fixed
 
-- Articles behind a DataDome bot wall (e.g. wsj.com) no longer fail instantly. Those sites
-  answer a scrape with HTTP 401, which the extractor treated as a dead end and failed the
-  job before any fallback ran, so none of the per-host overrides ever got a chance. A 401
-  now routes into the fallback cascade like a 403/429 does.
+- Articles behind a DataDome bot wall (e.g., wsj.com) no longer fail instantly. Those sites
+  respond to a scrape with HTTP 401. The extractor treated that as a dead end and failed the
+  job before any fallback ran, so none of the per-host overrides ran. A 401
+  now routes into the fallback cascade like a 403 or 429 does.
 
 ### Added
 
 - A "reader" per-host strategy under Site overrides. It fetches the article through the
-  Jina Reader proxy, which returns clean markdown and bypasses DataDome/PerimeterX bot walls
-  that FlareSolverr can't solve. The endpoint is configurable (`READER_PROXY_TEMPLATE`, must
-  contain `{url}`) with an optional `READER_API_KEY`; the keyless public endpoint is rate
-  limited, so a free key raises the limit if it starts returning empty bodies.
+  Jina Reader proxy, which returns clean markdown and bypasses DataDome or PerimeterX bot walls
+  that FlareSolverr cannot solve. The endpoint is configurable (`READER_PROXY_TEMPLATE`, must
+  contain `{url}`) with an optional `READER_API_KEY`; the keyless public endpoint is rate-limited, so a free key raises the limit if it starts returning empty bodies.
 
 ## [0.41.0] - 2026-06-19
 
 ### Added
 
 - Episode cover art is embedded into each MP3 as an ID3v2.3 APIC frame, so players that read
-  only embedded art (Pocket Casts) show the per-episode cover instead of the feed icon. Only
-  episodes with their own artwork get an embedded cover; the rest still fall back to the feed
+  only embedded art (Pocket Casts) display the per-episode cover instead of the feed icon. Only
+  episodes with their own artwork receive an embedded cover; the rest still fall back to the feed
   image. The embed is a 1400px copy (EMBED_ARTWORK_SIZE_PX); the 3000px master still drives
   the feed. The feed's itunes:image tag is unchanged, so nothing regresses for players that
   already use it.
@@ -1838,9 +1837,9 @@ image could not start.
 
 - Cancel a queued or processing article. Each queue row has a Cancel button: a queued job
   never starts, and a running one stops at the worker's next checkpoint (within a chunk) and
-  is marked cancelled, not failed.
+  is marked canceled, not failed.
 - An optional end-of-episode chime. Upload a short clip under Settings -> end chime, enable
-  CHIME_ENABLED, and every episode ends with it, handy for telling back-to-back episodes
+  CHIME_ENABLED, and every episode ends with it, which helps tell back-to-back episodes
   apart. The clip is transcoded and loudness-matched to the narration.
 
 ### Fixed
@@ -1848,9 +1847,9 @@ image could not start.
 - The narrating voice no longer switches partway through an episode. A voice audition during
   narration could reset the wrapper's voice between chunks, leaving the rest of the episode
   in a different voice. The pipeline now re-asserts the job's voice before every chunk, and
-  the wrapper skips the re-encode when nothing changed, so it stays cheap.
+  the wrapper skips the re-encode when nothing changed, so it remains cheap.
 - Seed abbreviations are spelled phonetically ("bee ess dee") instead of as spaced letters
-  ("B S D"), which Chatterbox reads more cleanly, and EBITDA/EBIT are said as words.
+  ("B S D"), which Chatterbox reads more cleanly, and EBITDA and EBIT are said as words.
 
 ### Fixed
 
@@ -1858,46 +1857,46 @@ image could not start.
   read the version from a build argument the build command had to pass by hand, which was
   easy to forget; it now reads the version baked into its installed package metadata (from
   `render/pyproject.toml`, which `sync_version` already keeps current), so no build
-  argument is needed. The dev/test path still falls back to the repo-root VERSION file.
+  argument is needed. The dev and test path still falls back to the repo-root VERSION file.
 
 ## [0.39.4] - 2026-06-18
 
 ### Fixed
 
-- The render sidecar now retries when DataDome blocks it, which is the actual cause of the
-  missing-tail inc.com articles. A captured render proved the article (tail included)
-  was already fully extracted whenever render got through; the truncated copies were the
+- The render sidecar now retries when DataDome blocks it, which causes the
+  missing-tail inc.com articles. Whenever render got through, the article (tail included)
+  was already fully extracted; the truncated copies were the
   FlareSolverr front-half partial, kept on the attempts where DataDome served a CAPTCHA
   shell instead of the page. Because that wall is probabilistic and tied to the browser
   fingerprint, the sidecar now retries up to three times, each with a fresh Camoufox
-  context, and keeps the first attempt that returns the article. A wall is detected by its
+  context, and retains the first attempt that returns the article. A wall is detected by its
   near-empty body plus the challenge host in the page HTML. The whole retry loop is capped
-  at 80 seconds so it stays inside the backend's render timeout.
+  at 80 seconds so it remains inside the backend's render timeout.
 
 ### Removed
 
 - The lazy-load scroll added in 0.39.2 and the `favor_recall` extraction tweak from 0.39.3:
-  the captured render showed the expand click alone already pulls the full article into
-  the DOM and trafilatura already extracts all of it, so neither change did anything for
-  inc.com. Removing the scroll also drops up to ~24 seconds of settle waits per render,
+  the expand click alone already pulls the full article into
+  the DOM and trafilatura already extracts all of it, so neither change had any effect on
+  inc.com. Removing the scroll also drops up to about 24 seconds of settle waits per render,
   which is what makes room for the retries.
 
 ## [0.39.3] - 2026-06-18
 
 ### Fixed
 
-- Render extraction now keeps the full article tail. inc.com renders capped at a stable
-  4736 chars even after the 0.39.2 scroll change, which pointed at extraction rather than
-  the browser: trafilatura's default precision was cutting the article at a mid-article
+- Render extraction now retains the full article tail. inc.com renders capped at a stable
+  4736 chars even after the 0.39.2 scroll change, because
+  trafilatura's default precision was cutting the article at a mid-article
   promo block ("more from Inc."). The render path now extracts with `favor_recall`, which
-  keeps the trailing paragraphs. Other extraction paths (FlareSolverr, archive, direct
+  retains the trailing paragraphs. Other extraction paths (FlareSolverr, archive, direct
   fetch) keep the default precision.
 
 ### Added
 
 - A `render_extracted` log line (browser word estimate, click count, extracted character
   count) so a short render can be attributed to the browser (little loaded) versus
-  extraction (a lot loaded, little kept). The empty-extract warning now carries the same
+  extraction (a lot loaded, little kept). The empty-extract warning now includes the same
   browser counts.
 
 ## [0.39.2] - 2026-06-18
@@ -1906,12 +1905,12 @@ image could not start.
 
 - The render sidecar now scrolls the page before capturing it, so it returns the full article
   body instead of the front half. inc.com (and sites like it) mount the article tail into the DOM
-  only as it nears the viewport, so a render that never scrolled captured what was loaded above the
-  fold and stopped; the click expanded the gate, but the paragraphs below it never rendered. The
+  only as it nears the viewport. A render that never scrolled captured what was loaded above the
+  fold and stopped: the click expanded the gate, but the paragraphs below it never rendered. The
   driver now scrolls to the bottom in steps until the page stops growing, clicks the expand gate,
-  then scrolls again to pull in whatever the gate revealed. The scroll height uses the larger of
+  then scrolls a second time to pull in whatever the gate revealed. The scroll height uses the larger of
   `document.body` and `document.documentElement` so it still reaches the bottom on sites whose
-  scroll container is the `<html>` element. A diagnostic with this fix off confirmed inc.com's
+  scroll container is the `<html>` element. With this fix disabled, inc.com's
   render capped at 4736 chars (about 790 words) versus the roughly 6300-char full article.
 
 ### Added
@@ -1927,9 +1926,9 @@ image could not start.
 - The render sidecar now returns the full article instead of crashing. Camoufox 0.4.11
   declares no Playwright version cap, so the image picked up Playwright 1.60.0, whose Firefox
   driver crashes on a page error with no location ("Cannot read properties of undefined (reading
-  'url')"), which inc.com triggers. Render came back with an error and the pipeline fell back to
+  'url')"), which inc.com triggers. Render returned an error and the pipeline fell back to
   the front-half partial. Pinning `playwright<1.60` (1.59.0) fixes it: a live inc.com render now
-  clicks the expander and returns ~1019 words versus the 449-word partial.
+  clicks the expander and returns about 1019 words versus the 449-word partial.
 - The "test a URL" button (`POST /api/v1/source-fallbacks/test`) now applies the runtime-settings
   overlay, so it reflects the operator's UI-set config. Without this it used only env defaults, so
   it could never exercise the render strategy (the render sidecar URL is set in the UI, not env).
@@ -1938,11 +1937,11 @@ image could not start.
 
 ### Changed
 
-- The render sidecar is now a per-host extraction strategy, not a global setting. Pick "render"
+- The render sidecar is now a per-host extraction strategy, not a global setting. Select "render"
   for a host in the Settings page (the section formerly "paywall sites", now "Site overrides")
-  the same way you pick FlareSolverr or archive. Render runs after the normal cascade: as
-  enrichment when FlareSolverr returned only the front half, and, new in this release, as a
-  rescue when the cascade was blocked entirely, so a render site still gets the stronger headful
+  the same way you select FlareSolverr or archive. Render runs after the normal cascade, as
+  enrichment when FlareSolverr returned only the front half. New in this release, it also runs as a
+  rescue when the cascade was blocked entirely, so a render site still receives the stronger headful
   browser when FlareSolverr is DataDome-blocked. inc.com ships with the render strategy by
   default; the shipped defaults live in one place, `config.RENDER_BUILTIN_HOSTS`, so adding a site
   over time is a one-line edit.
@@ -1960,7 +1959,7 @@ image could not start.
 - The render sidecar settings (`RENDER_URL`, `RENDER_HOSTS`) now appear on the Settings page.
   They were already accepted by the settings API but were missing from the page's field groups,
   so they only showed up in 0.38.1. `RENDER_URL` sits under Connections and `RENDER_HOSTS` under
-  Extraction; both stay tunable from the API as well.
+  Extraction; both remain tunable from the API as well.
 
 ## [0.38.0] - 2026-06-17
 
@@ -1971,21 +1970,21 @@ image could not start.
   challenge but runs a headless browser that cannot click, so the cascade was accepting the
   visible front half as a complete article. The new `audicle-render` container runs a headful
   Camoufox browser under xvfb, clicks the expander until the body stops growing, and returns the
-  full HTML; the backend turns it into article markdown with the same trafilatura path it uses
-  for FlareSolverr. It runs as a post-extraction step, not in the fallback loop: after the
+  full HTML. The backend turns it into article markdown with the same trafilatura path it uses
+  for FlareSolverr. It runs as a post-extraction step, not in the fallback loop. After the
   cascade settles on a result, a page whose host is in `RENDER_HOSTS` (default `inc.com`) or that
-  still looks truncated is sent to the sidecar, and the rendered body is kept only when it is
+  still looks truncated is sent to the sidecar. The rendered body is retained only when it is
   longer than what the cascade already had. DataDome is probabilistic, so a render that hits a
   CAPTCHA falls back to the front-half partial and is logged. New `RENDER_URL` (empty disables),
-  `RENDER_TIMEOUT_SECONDS`, and `RENDER_HOSTS` settings; `RENDER_URL`/`RENDER_HOSTS` are tunable
+  `RENDER_TIMEOUT_SECONDS`, and `RENDER_HOSTS` settings; `RENDER_URL` and `RENDER_HOSTS` are tunable
   from the Settings page. `/health/ready` reports the sidecar under `components.render`.
 
 ### Security
 
 - Cleared the fixable HIGH advisories in both images. The app bumps `python-multipart` to 0.0.32
   (CVE-2026-53539, querystring-parsing DoS) and `starlette` to 1.3.1 (CVE-2026-54283, form-limit
-  DoS). The tts-wrapper Dockerfile now runs a full `apt-get upgrade`, picking up the patched
-  openssl/libssl3 (CVE-2026-45447) and kernel-header (`linux-libc-dev`) packages.
+  DoS). The tts-wrapper Dockerfile now runs a full `apt-get upgrade`, which picks up the patched
+  openssl and libssl3 (CVE-2026-45447) and kernel-header (`linux-libc-dev`) packages.
 - Documented the four remaining wrapper advisories that cannot be cleared yet: `diffusers==0.29.0`
   and `gradio==6.8.0` are exact pins inside chatterbox-tts, and neither advisory is reachable here
   (the diffusers `trust_remote_code` path is never used; the wrapper exposes only JSON and GET
@@ -2003,8 +2002,8 @@ image could not start.
 ### Changed
 
 - Extraction logs when a fetch is blocked by an interactive CAPTCHA. When FlareSolverr clears a
-  site's JS challenge but the host escalates to a DataDome/PerimeterX-style CAPTCHA it cannot
-  solve (e.g. inc.com), the failure is logged as `flaresolverr_captcha` with the host, so a
+  site's JS challenge but the host escalates to a DataDome-style or PerimeterX-style CAPTCHA it cannot
+  solve (e.g., inc.com), the failure is logged as `flaresolverr_captcha` with the host, so a
   blocked article reads as "blocked by CAPTCHA" rather than a silent "no article text."
 
 ## [0.36.0] - 2026-06-17
@@ -2012,46 +2011,46 @@ image could not start.
 ### Changed
 
 - Common acronyms are no longer auto-spelled into separate letters. Chatterbox is a
-  BPE/character model with no grapheme-to-phoneme step and no acronym rule, so it pronounces
-  common acronyms (CEO, GPU, API, LLM) natively; the old deterministic speller forced every
+  BPE or character model with no grapheme-to-phoneme step and no acronym rule, so it pronounces
+  common acronyms (CEO, GPU, API, LLM) natively. The old deterministic speller forced every
   unknown all-caps token to "C E O" with spaces, which the model read as three separate letters
-  and voiced choppily. That speller and the 148 pure letter-spaced rows in the seed list (an
-  XTTS-2-era carryover) were removed, so bare acronyms now reach Chatterbox verbatim. Real-word
-  swaps (`SQL` -> sequel), expansions (`OMG` -> oh my god), curated brand/identifier
+  and voiced choppily. That speller and the 148 pure letter-spaced rows in the seed list (left
+  over from the XTTS-2 era) were removed, so bare acronyms now reach Chatterbox verbatim. Real-word
+  swaps (`SQL` -> sequel) and expansions (`OMG` -> oh my god) are unchanged. Curated brand and identifier
   pronunciations (`MySQL` -> "my S Q L"), the dotted-acronym fix (`U.S.` -> `U S`), and the user
-  dictionary are unchanged; the dictionary is the escape hatch for any acronym Chatterbox
+  dictionary are unchanged. The dictionary is the escape hatch for any acronym Chatterbox
   mispronounces. Migration 019 re-imports the trimmed seed into existing databases.
-- TTS narration splits more naturally, removing mid-sentence pauses. The wrapper used to cut any
+- TTS narration now splits more naturally, which removes mid-sentence pauses. The wrapper used to cut any
   sentence over 200 characters at the nearest space (mid-word) and insert a short silence
-  there. It now collapses stray whitespace (newlines read as pauses in Chatterbox), splits an
-  oversize sentence at a clause boundary (comma, semicolon, colon, dash) so the gap lands on a
-  natural pause, and raises the per-piece cap to 300 characters so most whole sentences stay
+  there. It now collapses stray whitespace (newlines read as pauses in Chatterbox), and splits an
+  oversize sentence at a clause boundary (comma, semicolon, colon, dash) so the gap falls on a
+  natural pause. It also raises the per-piece cap to 300 characters so most whole sentences remain
   intact. `TTS_MAX_CHARS` remains tunable.
 
 ### Fixed
 
-- A `403`/`429` from the article host (an IP or WAF block, e.g. inc.com) no longer dead-ends the
+- A `403` or `429` from the article host (an IP or WAF block, e.g., inc.com) no longer dead-ends the
   job. The extraction orchestrator now treats it as a block and runs the existing bypass cascade
-  (FlareSolverr from a different IP, then a Wayback capture) instead of failing immediately; if no
-  bypass succeeds the job fails with the cascade's actionable message rather than a raw "got 403".
+  (FlareSolverr from a different IP, then a Wayback capture) instead of failing immediately. If no
+  bypass succeeds, the job fails with the cascade's actionable message rather than a raw "got 403".
 
 ## [0.35.0] - 2026-06-16
 
 ### Changed
 
-- Voices are now slots-only. The single fallback `voice.wav` ("Default") is gone; every
+- Voices are now slots-only. The single fallback `voice.wav` ("Default") is removed; every
   voice lives in one of the five reference slots. A random filled slot narrates each episode
-  unless you pick one at submit. Migration 018 copies an existing committed `voice.wav` into
+  unless you select one at submit. Migration 018 copies an existing committed `voice.wav` into
   slot 1 (a copy, so a rollback to a pre-0.35.0 build still finds the old file). At least one
-  slot must stay loaded: the API refuses to clear the last filled slot (409), and every
+  slot must remain loaded: the API rejects clearing the last filled slot (409), and every
   job-creating path (submit, upload, reprocess, requeue) returns 400 when every slot is
   empty. The committed-voice endpoints
   (`/api/v1/reference` `preview`, `status`, `test`, `audition`, `commit`) and the Settings
   "Default" row were removed; manage voices entirely through the five slots. The wrapper
-  boots on its lowest filled slot and stays up (returning 503 from `/generate`) until a slot
+  boots on its lowest filled slot and remains up (returning 503 from `/generate`) until a slot
   is uploaded.
 - Removed all pseudo-phonetic respellings from the pronunciation system. The seed list
-  spelled ~396 words and names as hyphenated syllables (`Kubernetes -> koo-ber-neh-tees`,
+  spelled about 396 words and names as hyphenated syllables (`Kubernetes -> koo-ber-neh-tees`,
   `pseudonym -> soo-doh-nim`, `Nike -> ny-kee`), and the month names were respelled the
   same way (`February -> feb-roo-air-ee`). Chatterbox reads the hyphenated syllables
   choppily, so those terms now use its native pronunciation instead. Acronym
@@ -2065,7 +2064,7 @@ image could not start.
 - The "random" voice picker now varies across episodes. The legacy `voice.wav` was never a
   candidate in the random pool, so an install whose only real voice was a single slot always
   picked that same voice. Migrating `voice.wav` into slot 1 adds it to the rotation.
-- Auditioning a voice in Settings now uses the slot you picked. The removed committed
+- Auditioning a voice in Settings now uses the slot you selected. The removed committed
   `/audition` generated against whatever voice the wrapper had last loaded rather than the
   selected one; the Settings widget now runs entirely through the per-slot audition, which
   selects the slot first and restores the wrapper's resting voice afterward.
@@ -2075,14 +2074,14 @@ image could not start.
 ### Added
 
 - The extraction engine is now a first-class setting in the UI and API. Settings has an
-  "Extraction" section with an `EXTRACTION_ENGINE` dropdown (`direct` / `firecrawl`), the
-  direct-fetch timeout, and the Arc/archive fallback toggles (the latter two were
+  "Extraction" section with an `EXTRACTION_ENGINE` dropdown (`direct` or `firecrawl`), the
+  direct-fetch timeout, and the Arc and archive fallback toggles (the latter two were
   allowlisted but previously had no control).
 
 ### Fixed
 
 - `PUT /api/v1/settings` now validates each value against its `Settings` field before
-  storing: an enum field (e.g. `EXTRACTION_ENGINE`) must be one of its allowed members and
+  storing: an enum field (e.g., `EXTRACTION_ENGINE`) must be one of its allowed members and
   numeric fields must be coercible, returning `400` otherwise. Previously an invalid value
   was stored and only surfaced as a crash or silent mis-route when the overlay was read.
   Validation runs across the whole payload before anything is applied, so one bad value no
@@ -2094,11 +2093,11 @@ image could not start.
 
 - Built-in `direct` extraction engine and a new `EXTRACTION_ENGINE` setting (`direct` |
   `firecrawl`, default `direct`). The direct engine fetches the article in-process with
-  httpx and parses it with trafilatura (already a dependency), so a fresh deploy needs no
+  httpx and parses it with trafilatura (already a dependency), so a fresh deploy requires no
   Firecrawl container. It is SSRF-pinned (initial request and every redirect hop) and
-  size-capped, returns the same `ExtractionResult` as the other engines, and degrades into
-  the existing FlareSolverr, web-archive, and Arc fallbacks unchanged. Firecrawl stays
-  fully supported as an opt-in engine; its per-host re-scrape bypasses (Googlebot/Freedium/
+  size-capped. It returns the same `ExtractionResult` as the other engines, and degrades into
+  the existing FlareSolverr, web-archive, and Arc fallbacks unchanged. Firecrawl remains
+  fully supported as an opt-in engine; its per-host re-scrape bypasses (Googlebot, Freedium, and
   custom) are skipped cleanly when no real `FIRECRAWL_URL` is configured. `EXTRACTION_ENGINE`
   and `EXTRACTION_DIRECT_TIMEOUT_SECONDS` are runtime-tunable from Settings.
 
@@ -2112,7 +2111,7 @@ image could not start.
   "404 Media" in the article. The deterministic apply path was always case-sensitive,
   ignoring each lexicon entry's `case_sensitive` flag.
 - Pseudo-phonetic respellings no longer sound "spelled out": an emphasis-capitalized
-  syllable the LLM pronunciation pass introduced ("koo-BER-neh-tees") is folded back to the
+  syllable the LLM pronunciation pass introduced ("koo-BER-neh-tees") is folded to the
   canonical lowercase ("koo-ber-neh-tees"), since the engine reads an all-caps syllable as
   letters. The pronunciation prompt also now forbids the capitalization.
 - FlareSolverr error logging no longer crashes on a non-ok solver response (it used the
@@ -2121,14 +2120,14 @@ image could not start.
 ### Docs
 
 - README now documents the pronunciation corrections table, including that the optional
-  IPA field is auto-derived, only feeds the PLS export, and never affects narration (so a
+  IPA field is auto-derived, feeds only the PLS export, and never affects narration (so a
   gibberish or stale IPA value is expected, not a bug).
 
 ## [0.32.1] - 2026-06-15
 
 ### Added
 
-- The episode webhook payload now carries the narrating voice as a `voice` field (a slot
+- The episode webhook payload now includes the narrating voice as a `voice` field (a slot
   label, `Slot N`, or `Default`) on both `episode.processed` and `episode.failed`. On a
   failure, where no finalized episode exists yet, it is resolved from the job's chosen
   slot. The "send test webhook" sample and the README field table include it.
