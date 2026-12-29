@@ -35,7 +35,7 @@ final class MonitorLogicTests: XCTestCase {
     }
 
     func testCulvertParse() {
-        let on = Data(#"{"enabled": true, "status": {"state": "connected"}, "remote_base": null}"#.utf8)
+        let on = Data(#"{"enabled": true, "status": {"state": "connected"}}"#.utf8)
         XCTAssertEqual(CulvertAPI.parse(on)?.enabled, true)
         XCTAssertEqual(CulvertAPI.parse(on)?.state, "connected")
         XCTAssertNil(CulvertAPI.parse(Data(#"{"enabled": true}"#.utf8)))
