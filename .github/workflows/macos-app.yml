@@ -10,9 +10,14 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag to build and attach, e.g. v0.64.6 (empty: the newest release if it has no DMG, else build this ref)"
+        description: "Release tag to build and attach, e.g. v0.64.6 (empty: the newest release if it has no DMG and its tag has the Mac packaging scripts, else build this ref)"
         required: false
         default: ""
+      sign:
+        description: "Sign and notarize this ref with the Developer ID certificate as a rehearsal; nothing is attached to a release"
+        type: boolean
+        required: false
+        default: false
   pull_request:
     paths:
       - "packaging/macos/**"
@@ -27,6 +32,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       tag: ${{ steps.pick.outputs.tag }}
+      sign: ${{ steps.pick.outputs.sign }}
       sha: ${{ steps.sha.outputs.sha }}
     steps:
       - name: Pick the release tag to build
@@ -36,14 +42,20 @@ jobs:
           EVENT: ${{ github.event_name }}
           RELEASE_TAG: ${{ github.event.release.tag_name }}
           INPUT_TAG: ${{ inputs.tag }}
+          INPUT_SIGN: ${{ inputs.sign }}
         run: |
           set -euo pipefail
           TAG=""
+          SIGN=false
+          # A signing rehearsal exists only for a manual run.
+          if [ "$EVENT" = "workflow_dispatch" ] && [ "$INPUT_SIGN" = "true" ]; then SIGN=true; fi
           SHAPE='^v[0-9]+\.[0-9]+\.[0-9]+$'
           if [ "$EVENT" = "release" ]; then
             TAG="$RELEASE_TAG"
           elif [ -n "$INPUT_TAG" ]; then
             TAG="$INPUT_TAG"
+          elif [ "$SIGN" = "true" ]; then
+            echo "Signing rehearsal: building the ref this run started from"
           elif [ "$EVENT" = "schedule" ] || [ "$EVENT" = "workflow_dispatch" ]; then
             # Newest non-draft release only. A scheduled run waits 3 h for the release build and gives up after 48 h.
             MIN_AGE=0
@@ -57,13 +69,21 @@ jobs:
                 | ("Audicle-" + (.tag_name | ltrimstr("v")) + "-arm64.dmg") as $dmg
                 | select([.assets[].name] | index($dmg) | not)
                 | .tag_name')
-            if [[ "$CANDIDATE" =~ $SHAPE ]]; then TAG="$CANDIDATE"; fi
+            if [[ "$CANDIDATE" =~ $SHAPE ]]; then
+              # A release from before the Mac app existed has no packaging scripts to build.
+              if gh api "repos/$GITHUB_REPOSITORY/contents/packaging/macos/build_app.sh?ref=$CANDIDATE" > /dev/null 2>&1; then
+                TAG="$CANDIDATE"
+              else
+                echo "Skipping $CANDIDATE: no packaging/macos/build_app.sh at that tag, or the lookup failed" >&2
+              fi
+            fi
           fi
           if [ -n "$TAG" ] && ! [[ "$TAG" =~ $SHAPE ]]; then
             echo "Refusing tag with an unexpected shape" >&2
             exit 1
           fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "sign=$SIGN" >> "$GITHUB_OUTPUT"
 
       - name: Resolve the tag to its commit
         id: sha
@@ -95,7 +115,7 @@ jobs:
     if: github.event_name != 'schedule' || needs.resolve.outputs.tag != ''
     runs-on: macos-latest
     timeout-minutes: 90
-    # Secrets are used only in steps gated on a release tag outside pull requests.
+    # Secret-using steps repeat one condition from the event and the resolve job, never from env, which earlier steps can write.
     # One build per tag; PRs fall back to the ref.
     concurrency:
       group: macos-app-${{ needs.resolve.outputs.tag || github.ref }}
@@ -153,7 +173,7 @@ jobs:
 
       - name: Check for signing certificate
         id: cert
-        if: needs.resolve.outputs.tag != '' && github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && (needs.resolve.outputs.tag != '' || needs.resolve.outputs.sign == 'true')
         env:
           CERT_P12_BASE64: ${{ secrets.MACOS_CERT_P12_BASE64 }}
         run: |
@@ -163,14 +183,14 @@ jobs:
             echo "present=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Refuse an unsigned release build
-        if: needs.resolve.outputs.tag != '' && github.event_name != 'pull_request' && steps.cert.outputs.present != 'true'
+      - name: Refuse an unsigned signed-build request
+        if: github.event_name != 'pull_request' && (needs.resolve.outputs.tag != '' || needs.resolve.outputs.sign == 'true') && steps.cert.outputs.present != 'true'
         run: |
-          echo "A release DMG must be signed; the signing secrets are missing" >&2
+          echo "A signed build was requested but the signing secrets are missing" >&2
           exit 1
 
       - name: Import signing certificate
-        if: needs.resolve.outputs.tag != '' && github.event_name != 'pull_request' && steps.cert.outputs.present == 'true'
+        if: github.event_name != 'pull_request' && (needs.resolve.outputs.tag != '' || needs.resolve.outputs.sign == 'true') && steps.cert.outputs.present == 'true'
         env:
           CERT_P12_BASE64: ${{ secrets.MACOS_CERT_P12_BASE64 }}
           CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
@@ -193,8 +213,8 @@ jobs:
           echo "SIGN_IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
           echo "AUDICLE_KEYCHAIN=$KEYCHAIN" >> "$GITHUB_ENV"
 
-      - name: Sign and package (release)
-        if: needs.resolve.outputs.tag != '' && github.event_name != 'pull_request'
+      - name: Sign and package (Developer ID)
+        if: github.event_name != 'pull_request' && (needs.resolve.outputs.tag != '' || needs.resolve.outputs.sign == 'true')
         env:
           NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
           NOTARY_ISSUER_ID: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
@@ -207,7 +227,7 @@ jobs:
         run: security delete-keychain "$AUDICLE_KEYCHAIN" || true
 
       - name: Sign and package (ad hoc)
-        if: "!(needs.resolve.outputs.tag != '' && github.event_name != 'pull_request')"
+        if: "!(github.event_name != 'pull_request' && (needs.resolve.outputs.tag != '' || needs.resolve.outputs.sign == 'true'))"
         env:
           SIGN_IDENTITY: "-"
         run: packaging/macos/sign_and_package.sh
@@ -224,6 +244,31 @@ jobs:
       - name: Remove signing keychain (final)
         if: always() && steps.cert.outputs.present == 'true'
         run: security delete-keychain "$AUDICLE_KEYCHAIN" || true
+
+      # sign_and_package.sh already runs codesign --verify --deep --strict on the app and fails on error. It only
+      # warns when the notary credentials are missing, so this step is what fails a rehearsal or release then.
+      - name: Verify the signed and notarized result
+        if: github.event_name != 'pull_request' && (needs.resolve.outputs.tag != '' || needs.resolve.outputs.sign == 'true')
+        run: |
+          set -euo pipefail
+          APP=dist/Audicle.app
+          DMGS=(dist/Audicle-*-arm64.dmg)
+          DMG=${DMGS[0]}
+          INFO=$(codesign -dv --verbose=4 "$APP" 2>&1)
+          grep -E '^(Authority|TeamIdentifier)=' <<<"$INFO"
+          if ! grep -q '^Authority=Developer ID Application' <<<"$INFO"; then
+            echo "$APP is not signed with a Developer ID Application certificate" >&2
+            exit 1
+          fi
+          if ! grep -q '^TeamIdentifier=[A-Z0-9]\{10\}$' <<<"$INFO"; then
+            echo "$APP has no team identifier" >&2
+            exit 1
+          fi
+          if ! xcrun stapler validate "$DMG"; then
+            echo "$DMG has no valid notarization ticket; check the notary secrets" >&2
+            exit 1
+          fi
+          spctl --assess --type open --context context:primary-signature --verbose=4 "$DMG"
 
       - name: Upload DMG
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
