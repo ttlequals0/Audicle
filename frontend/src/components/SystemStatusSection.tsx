@@ -12,8 +12,8 @@ import {
   ttsDetail,
   ttsHealth,
   useSystemStatus,
-  type Health,
   type RowTone,
+  type Rollup,
   type SystemStatus,
 } from "../lib/systemStatus";
 import { DANGER_TONE, WARNING_TONE } from "../lib/tones";
@@ -21,12 +21,14 @@ import CollapsibleSection from "./CollapsibleSection";
 import ExpandChevron from "./ExpandChevron";
 import { SettingsSearchContext } from "./SettingsSearchContext";
 
-const PILL: Record<Health, string> = {
+const PILL: Record<Rollup, string> = {
+  checking: "border-line text-dim",
   healthy: "border-accent/50 bg-accent/10 text-accent",
   warning: WARNING_TONE,
   critical: DANGER_TONE,
 };
-const PILL_LABEL: Record<Health, string> = {
+const PILL_LABEL: Record<Rollup, string> = {
+  checking: "Checking",
   healthy: "Healthy",
   warning: "Warning",
   critical: "Critical",
@@ -56,7 +58,6 @@ function Row({ tone, label, detail }: { tone: RowTone; label: string; detail?: s
 // A health row that opens a detail box; `actions` sit beside the toggle.
 function Disclosure({
   id,
-  label,
   tone,
   name,
   detail,
@@ -64,7 +65,6 @@ function Disclosure({
   children,
 }: {
   id: string;
-  label: string;
   tone: RowTone;
   name: string;
   detail: string;
@@ -77,14 +77,13 @@ function Disclosure({
       type="button"
       onClick={() => setOpen((v) => !v)}
       aria-expanded={open}
-      aria-controls={id}
-      aria-label={label}
+      aria-controls={open ? id : undefined}
       className={`min-w-[7rem] flex-1 text-left ${ROW} ${FOCUS}`}
     >
       <span className={`mt-1.5 w-2 h-2 rounded-full shrink-0 ${DOT[tone]}`} aria-hidden="true" />
       <span className="min-w-0 flex-1">
-        <span className="text-fg">{name}</span>
-        <span className="text-dim"> {detail}</span>
+        <span className="text-fg">{name}</span>{" "}
+        <span className="text-dim">{detail}</span>
       </span>
       <ExpandChevron expanded={open} />
     </button>
@@ -127,6 +126,7 @@ function TtsRow({ tts }: { tts: SystemStatus["tts"] }) {
     setChecking(true);
     setFailed(false);
     try {
+      await qc.cancelQueries({ queryKey: SYSTEM_STATUS_KEY });
       qc.setQueryData(SYSTEM_STATUS_KEY, await fetchSystemStatus(true));
     } catch {
       setFailed(true);
@@ -143,7 +143,6 @@ function TtsRow({ tts }: { tts: SystemStatus["tts"] }) {
     <>
       <Disclosure
         id="system-status-tts-details"
-        label="Speech (TTS) details"
         tone={ttsHealth(tts)}
         name="Speech (TTS)"
         detail={ttsDetail(tts)}
@@ -164,7 +163,7 @@ function TtsRow({ tts }: { tts: SystemStatus["tts"] }) {
           </div>
         )}
       </Disclosure>
-      {!tts.available && tts.detail && <p className="pl-4 text-xs text-mute break-words">{tts.detail}</p>}
+      {(tts.available === false || tts.degraded) && tts.detail && <p className="pl-4 text-xs text-mute break-words">{tts.detail}</p>}
     </>
   );
 }
@@ -177,7 +176,7 @@ function SystemHealthPanel({ status }: { status: SystemStatus }) {
       <button
         type="button"
         aria-expanded={open}
-        aria-controls="system-health-rows"
+        aria-controls={open ? "system-health-rows" : undefined}
         onClick={() => setOpen((v) => !v)}
         className={`w-full flex items-center justify-between gap-2 min-h-11 px-3 py-2 text-left ${FOCUS}`}
       >

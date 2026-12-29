@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -70,6 +70,18 @@ describe("Modal", () => {
     await user.click(screen.getByRole("dialog"));
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     await user.click(screen.getByTestId("modal-backdrop"));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("does not close when a press began in the panel and was released on the backdrop", () => {
+    render(<Harness closeOnBackdrop />);
+    fireEvent.click(screen.getByRole("button", { name: "Open" }));
+    const backdrop = screen.getByTestId("modal-backdrop");
+    fireEvent.mouseDown(screen.getByRole("dialog"));
+    fireEvent.click(backdrop);
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    fireEvent.mouseDown(backdrop);
+    fireEvent.click(backdrop);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 

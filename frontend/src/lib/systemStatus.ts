@@ -29,7 +29,8 @@ export interface SystemStatus {
   tts: {
     backend: "wrapper" | "api";
     configured: boolean;
-    available: boolean;
+    available: boolean | null;
+    degraded: boolean;
     probed: boolean;
     detail: string | null;
     model_loaded: boolean | null;
@@ -69,6 +70,7 @@ export function useSystemStatus() {
 
 export type Health = "healthy" | "warning" | "critical";
 export type RowTone = Health | "neutral";
+export type Rollup = Health | "checking";
 
 const PROVIDER_LABELS: Record<string, string> = {
   "openai-compatible": "OpenAI-compatible",
@@ -92,9 +94,10 @@ export function llmHealth(llm: SystemStatus["llm"]): RowTone {
 }
 
 export function ttsHealth(tts: SystemStatus["tts"]): RowTone {
+  if (tts.available === null) return "neutral";
   if (!tts.available) return "critical";
-  if (tts.last_job?.outcome === "failure") return "warning";
-  return tts.probed ? "healthy" : "neutral";
+  if (tts.degraded || tts.last_job?.outcome === "failure") return "warning";
+  return "healthy";
 }
 
 export function culvertHealth(c: SystemStatus["culvert"]): RowTone {
@@ -109,8 +112,8 @@ function culvertProblem(c: SystemStatus["culvert"]): boolean {
   return (health === "warning" || health === "critical") && c.status?.state !== "reconnecting";
 }
 
-export function rollupHealth(status: SystemStatus): Health {
-  if (!status.tts.available) return "critical";
+export function rollupHealth(status: SystemStatus): Rollup {
+  if (status.tts.available === false) return "critical";
   if (
     llmHealth(status.llm) === "warning" ||
     ttsHealth(status.tts) === "warning" ||
@@ -118,7 +121,7 @@ export function rollupHealth(status: SystemStatus): Health {
   ) {
     return "warning";
   }
-  return "healthy";
+  return status.tts.available === null ? "checking" : "healthy";
 }
 
 export function llmDetail(llm: SystemStatus["llm"], now?: number): string {
@@ -138,7 +141,9 @@ export function llmDetail(llm: SystemStatus["llm"], now?: number): string {
 export function ttsDetail(tts: SystemStatus["tts"], now?: number): string {
   const label = TTS_BACKEND_LABELS[tts.backend];
   const device = tts.device ? ` (${tts.device})` : "";
-  let detail = `${label}${device}, ${tts.available ? "available" : "unavailable"}`;
+  const state = tts.available === null ? "checking" : tts.available ? "available" : "unavailable";
+  let detail = `${label}${device}, ${state}`;
+  if (tts.degraded && tts.detail) detail += `, ${tts.detail}`;
   const job = tts.last_job;
   if (job?.outcome === "success") detail += `; last job succeeded ${formatTimeAgo(job.at, now)}`;
   else if (job) {

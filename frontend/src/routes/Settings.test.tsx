@@ -36,6 +36,7 @@ const systemStatus = {
     backend: "wrapper",
     configured: true,
     available: true,
+    degraded: false,
     probed: true,
     detail: null,
     model_loaded: true,

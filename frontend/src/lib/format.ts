@@ -20,8 +20,10 @@ export function formatEpisodeDuration(secs: number | null): string {
 }
 
 export function formatHoursMinutes(secs: number): string {
-  if (secs < 59.5) return `${Math.max(1, Math.round(secs))}s`;
-  const { h, m } = splitDuration(Math.round(secs / 60) * 60);
+  if (!Number.isFinite(secs)) return "-";
+  const safe = Math.max(0, secs);
+  if (safe < 59.5) return `${safe === 0 ? 0 : Math.max(1, Math.round(safe))}s`;
+  const { h, m } = splitDuration(Math.round(safe / 60) * 60);
   return h > 0 ? `${h}h ${m}m` : `${m}m`;
 }
 
@@ -61,7 +63,7 @@ export function statusTag(status: string): string {
 /** "just now", "3 minutes ago"; an unparseable value is returned unchanged. */
 export function formatTimeAgo(value: string, now: number = Date.now()): string {
   const then = new Date(value).getTime();
-  if (!Number.isFinite(then)) return value;
+  if (!Number.isFinite(then) || !Number.isFinite(now)) return value;
   const secs = Math.max(0, Math.floor((now - then) / 1000));
   if (secs < 45) return "just now";
   const units: [number, string][] = [
@@ -79,8 +81,10 @@ export function formatTimeAgo(value: string, now: number = Date.now()): string {
 }
 
 export function formatUptime(seconds: number): string {
-  const d = Math.floor(seconds / 86400);
-  const h = Math.floor((seconds % 86400) / 3600);
-  const m = Math.floor((seconds % 3600) / 60);
+  if (!Number.isFinite(seconds)) return "-";
+  const safe = Math.max(0, seconds);
+  const d = Math.floor(safe / 86400);
+  const h = Math.floor((safe % 86400) / 3600);
+  const m = Math.floor((safe % 3600) / 60);
   return [d ? `${d}d` : "", h ? `${h}h` : "", `${m}m`].filter(Boolean).join(" ");
 }

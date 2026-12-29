@@ -21,6 +21,7 @@ import {
 import { SECRET_ENCRYPTION_DOCS_URL } from "../lib/docs";
 import { formatDateTime } from "../lib/format";
 import { useSetupState } from "../lib/setup";
+import { SYSTEM_STATUS_KEY } from "../lib/systemStatus";
 import { WARNING_TONE } from "../lib/tones";
 import CulvertDisclosure from "./CulvertDisclosure";
 import { ConfirmModal } from "./Modal";
@@ -39,8 +40,6 @@ const TAG_CLASS: Record<Tone, string> = {
   bad: "tag-failed",
   neutral: "tag-cancelled",
 };
-
-const SYSTEM_STATUS_KEY = ["system-status"] as const;
 
 function elapsed(minutes: number): string {
   const h = Math.floor(minutes / 60);
@@ -182,10 +181,12 @@ export default function CulvertSettings() {
     onError: () => setConfirmOn(false),
   });
   const disable = useMutation({
+    onMutate: () => enable.reset(),
     mutationFn: () => api<Culvert>(CULVERT_PATH, { method: "PUT", body: JSON.stringify({ enabled: false }) }),
     onSuccess: changed,
   });
   const saveUrl = useMutation({
+    onMutate: () => enable.reset(),
     mutationFn: (body: PutBody) => api<Culvert>(CULVERT_PATH, { method: "PUT", body: JSON.stringify(body) }),
     onSuccess: (d) => {
       changed(d);
@@ -204,6 +205,7 @@ export default function CulvertSettings() {
     },
   });
   const reset = useMutation({
+    onMutate: () => enable.reset(),
     mutationFn: () => api<Culvert>(CULVERT_RESET_PATH, { method: "POST" }),
     onSuccess: (d) => {
       changed(d);
@@ -212,6 +214,7 @@ export default function CulvertSettings() {
     onError: () => setConfirmReset(false),
   });
   const rotate = useMutation({
+    onMutate: () => enable.reset(),
     mutationFn: () => api<Culvert>(CULVERT_ROTATE_PATH, { method: "POST" }),
     onSuccess: changed,
   });
@@ -306,6 +309,7 @@ export default function CulvertSettings() {
             value={url}
             onChange={(e) => {
               setUrlSaved(false);
+              enable.reset();
               saveUrl.reset();
               setUrlDraft(e.target.value);
             }}
@@ -322,10 +326,7 @@ export default function CulvertSettings() {
             type="button"
             className="btn-ghost"
             disabled={saveUrl.isPending || !data.crypto_ready || official}
-            onClick={() => {
-              setUrlDraft(null);
-              submitUrl(data.default_server_url);
-            }}
+            onClick={() => submitUrl(data.default_server_url)}
           >
             Reset to default
           </button>
@@ -421,7 +422,10 @@ export default function CulvertSettings() {
           confirmLabel={backToDefault ? "Reset server" : "Change server"}
           busyLabel="Saving..."
           pending={saveUrl.isPending}
-          onCancel={() => setServerChange(null)}
+          onCancel={() => {
+            setServerChange(null);
+            saveUrl.reset();
+          }}
           onConfirm={() => saveUrl.mutate({ server_url: serverChange, confirm: true })}
         >
           <p>

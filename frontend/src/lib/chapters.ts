@@ -4,6 +4,8 @@ export interface PlayerChapter {
 }
 
 const PREV_CHAPTER_RESTART_SECONDS = 3;
+// An MP3 decoder can land a seek slightly before the requested chapter start.
+const CHAPTER_START_TOLERANCE_SECONDS = 0.25;
 
 export function parseChapters(json: unknown): PlayerChapter[] {
   const list = (json as { chapters?: unknown } | null)?.chapters;
@@ -20,10 +22,10 @@ export function parseChapters(json: unknown): PlayerChapter[] {
     .sort((a, b) => a.startTime - b.startTime);
 }
 
-// Last chapter starting at or before the playhead; -1 before the first chapter.
+// Last chapter starting at or before the playhead (within a small tolerance); -1 before the first chapter.
 export function currentChapterIndex(chapters: PlayerChapter[], time: number): number {
   let idx = -1;
-  for (let i = 0; i < chapters.length && chapters[i].startTime <= time; i++) idx = i;
+  for (let i = 0; i < chapters.length && chapters[i].startTime <= time + CHAPTER_START_TOLERANCE_SECONDS; i++) idx = i;
   return idx;
 }
 

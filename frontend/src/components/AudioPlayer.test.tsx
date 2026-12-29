@@ -366,5 +366,70 @@ describe("AudioPlayer", () => {
       expect(screen.queryByText("Could not load chapters.")).toBeNull();
       expect(fetchMock).toHaveBeenCalledTimes(2);
     });
+
+    it("disables chapter rows until the metadata is known", async () => {
+      const user = userEvent.setup();
+      mockChapters();
+      render(<AudioPlayer src="/media/42.mp3" persistenceKey="42:u" chaptersUrl="/media/42.chapters.json" />);
+      await user.click(screen.getByRole("button", { name: "Chapters" }));
+      const rows = await screen.findAllByRole("button", { name: /^\d\./ });
+      rows.forEach((row) => expect(row).toBeDisabled());
+    });
+
+    it("keeps the duration when a seek lands before the metadata", () => {
+      const { container } = render(<AudioPlayer src="/media/42.mp3" persistenceKey="42:u" context="Show" />);
+      const audio = container.querySelector("audio")!;
+      fireEvent.click(screen.getByRole("button", { name: "Forward 15 seconds Show" }));
+      setMetadata(audio, 4000);
+      expect(screen.getByText(/\/1:06:40/)).toBeInTheDocument();
+      expect(screen.getByRole("slider", { name: "Seek Show" })).toHaveAttribute("max", "4000");
+    });
+
+    it("keeps loaded chapters when only the revision or feed key changes, drops them for another episode", async () => {
+      const user = userEvent.setup();
+      const fetchMock = mockChapters();
+      const view = render(
+        <AudioPlayer src="/media/42.mp3" persistenceKey="42:a" chaptersUrl="/media/42.chapters.json?key=one" />
+      );
+      await user.click(screen.getByRole("button", { name: "Chapters" }));
+      await screen.findByRole("list", { name: "Chapters" });
+      view.rerender(
+        <AudioPlayer src="/media/42.mp3" persistenceKey="42:b" chaptersUrl="/media/42.chapters.json?key=two" />
+      );
+      expect(screen.getByRole("button", { name: /1\/3\s*Intro/ })).toBeInTheDocument();
+      view.rerender(
+        <AudioPlayer src="/media/43.mp3" persistenceKey="43:a" chaptersUrl="/media/43.chapters.json?key=two" />
+      );
+      expect(screen.getByRole("button", { name: "Chapters" })).toBeInTheDocument();
+      expect(fetchMock.mock.calls.every(([url]) => String(url).includes("42.chapters"))).toBe(true);
+    });
+
+    it("sets aria-controls only while the list is open", async () => {
+      const user = userEvent.setup();
+      mockChapters();
+      setup();
+      const trigger = screen.getByRole("button", { name: "Chapters" });
+      expect(trigger).not.toHaveAttribute("aria-controls");
+      await user.click(trigger);
+      const list = await screen.findByRole("list", { name: "Chapters" });
+      expect(trigger).toHaveAttribute("aria-controls", list.id);
+    });
+
+    it("Escape closes only the open chapter list; other handlers still see it when closed", async () => {
+      const user = userEvent.setup();
+      mockChapters();
+      setup();
+      const other = vi.fn();
+      window.addEventListener("keydown", other);
+      await user.keyboard("{Escape}");
+      expect(other).toHaveBeenCalledTimes(1);
+      await user.click(screen.getByRole("button", { name: "Chapters" }));
+      await screen.findByRole("list", { name: "Chapters" });
+      other.mockClear();
+      await user.keyboard("{Escape}");
+      expect(screen.queryByRole("list", { name: "Chapters" })).toBeNull();
+      expect(other).not.toHaveBeenCalled();
+      window.removeEventListener("keydown", other);
+    });
   });
 });
