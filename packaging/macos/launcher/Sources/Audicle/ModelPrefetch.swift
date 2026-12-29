@@ -199,7 +199,7 @@ final class ModelPrefetch {
             process = p
             currentStep = step
             stepStarted = Date()
-            LauncherLog.shared.log(.info, "download started: \(step.logName)")
+            LauncherLog.shared.log(.info, "fetching \(step.logName)")
             // Refreshes the status line: the browser step has no progress events of its own.
             onProgress?(nil)
         } catch {
@@ -224,7 +224,7 @@ final class ModelPrefetch {
         if cancelled { currentStep = nil; onProgress?(nil); return }
         let seconds = String(format: "%.1f", Date().timeIntervalSince(stepStarted ?? Date()))
         if ok {
-            LauncherLog.shared.log(.info, "download finished: \(queue.first?.logName ?? "unknown") in \(seconds) s")
+            LauncherLog.shared.log(.info, "\(queue.first?.logName ?? "unknown") ready in \(seconds) s")
             onStepFinish?(queue.removeFirst())
             next()
         } else {

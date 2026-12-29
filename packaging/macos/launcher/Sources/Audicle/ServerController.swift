@@ -257,7 +257,6 @@ final class ServerController {
                     }
                     if name == Self.uiProcess {
                         self.webReadyPID = pid
-                        Self.log.log(.info, "gate open: web serves port \(port)")
                     }
                     self.finishReady(index, gen: gen)
                 }
@@ -268,9 +267,13 @@ final class ServerController {
     // Internal so the tests can drive it.
     func finishReady(_ index: Int, gen: Int) {
         guard gen == generation else { return }
-        if let started = children[specs[index].name]?.started {
+        // A process with no readiness check is ready the moment it starts, so there is nothing to time.
+        if case .httpOK = specs[index].readiness, let started = children[specs[index].name]?.started {
             let seconds = String(format: "%.1f", Date().timeIntervalSince(started))
             Self.log.log(.info, "\(specs[index].name) ready after \(seconds) s")
+        }
+        if specs[index].name == Self.uiProcess, webReadyPID != nil, let port = specs[index].port {
+            Self.log.log(.info, "gate open: web serves port \(port)")
         }
         if specs[index].name == Self.uiProcess {
             if state != .running {
