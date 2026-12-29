@@ -5,7 +5,7 @@ The [project README](../README.md) has the overview, screenshots, and a quick in
 ## Contents
 
 - [How it works](how-it-works.md): the pipeline from URL to episode, covering the extraction cascade, LLM cleanup, chunking, TTS, the quality gates, and the wrapper's memory ladder
-- [Installation](installation.md): requirements, quickstart, CPU-only deployment, and first-run configuration
+- [Installation](installation.md): requirements, quickstart, the Mac app, CPU-only deployment, and first-run configuration
 - [Web interface](web-interface.md): the Home, Feed, and Settings pages, with screenshots
 - [UI design guide](../branding/design-guide.md): colors, typography, components, settings navigation, and review checks for frontend work
 - [Configuration](configuration.md): every settings category, what saves where, runtime versus env-only, and per-card reset

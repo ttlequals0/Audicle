@@ -1,6 +1,6 @@
 # Installation
 
-You need Docker with Compose. The app boots unconfigured, and a fresh install requires no `.env`: Compose pulls the `latest` images. The first visit opens a setup page for the admin password, LLM provider, reference voice, and feed details (see First start).
+You need Docker with Compose, or an Apple Silicon Mac for the [Mac app](#mac-app). The app boots unconfigured, and a fresh install requires no `.env`: Compose pulls the `latest` images. The first visit opens a setup page for the admin password, LLM provider, reference voice, and feed details (see First start).
 
 ```bash
 git clone https://github.com/ttlequals0/Audicle && cd Audicle
@@ -41,6 +41,22 @@ In the Mac app (`AUDICLE_MAC_APP=true`), open mode applies only to the app windo
 You can install the web app on your phone from the browser's home screen menu.
 
 The RSS feed is served at a slug derived from the feed name, so `FEED_TITLE="Articles of Interest"` becomes `/rss/articles_of_interest.xml`. The Feed page shows the exact URL with a copy button. Renaming the feed changes the slug and creates new feed and episode GUIDs, so subscribers resubscribe to the new URL.
+
+## Mac app
+
+On an Apple Silicon Mac with macOS 15 or later, Audicle also runs as an app without Docker. The app is signed with a Developer ID and notarized. It runs the web UI, the worker, the TTS wrapper, and the render service from a single bundle, and the TTS wrapper uses MLX on the Apple GPU.
+
+1. Download `Audicle-<version>-arm64.dmg` from the [latest release](https://github.com/ttlequals0/Audicle/releases/latest).
+2. Open the DMG and drag Audicle into Applications.
+3. Open Audicle. A window displays the setup page. Follow the steps in First start. The app window requires no setup token.
+
+On first launch, the app automatically downloads the speech model and then the 1268-MB browser that the render service uses. The status line displays "Downloading speech model" and then "Downloading browser". If a download fails, choose Download speech model and browser from the Audicle menu to retry. Episodes require the speech model. Without the browser, extraction still works via the other methods.
+
+Data is stored in `~/Library/Application Support/Audicle`, and logs are stored in its `logs` folder.
+
+Allow other devices on my network is enabled by default, so other devices can access the app on port 8000 once you set an admin password. Disable it in the Audicle menu to restrict the app to this Mac.
+
+To build the app from source, see [macOS app packaging](../packaging/macos/README.md).
 
 ## Updating the Mac app
 
@@ -130,7 +146,7 @@ docker build --build-arg WRAPPER_VERSION=$(cat VERSION) -t ttlequals0/audicle-tt
 
 ### Apple Silicon
 
-The app, render, render-egress, and TTS `-cpu` images are published for both linux/amd64 and linux/arm64. Docker Desktop on an M-series Mac pulls the arm64 variants and runs them natively; use the CPU override above. The GPU wrapper image (`ttlequals0/audicle-tts:<version>`) remains amd64-only, so do not use it on a Mac.
+The app, render, render-egress, and TTS `-cpu` images are published for both linux/amd64 and linux/arm64. Docker Desktop on an M-series Mac pulls the arm64 variants and runs them natively; use the CPU override above. The GPU wrapper image (`ttlequals0/audicle-tts:<version>`) remains amd64-only, so do not use it on a Mac. The containers run TTS on the CPU; the [Mac app](#mac-app) uses the Apple GPU.
 
 Give Docker Desktop sufficient memory for the TTS wrapper. It starts trimming memory at `TTS_MEMORY_SOFT_LIMIT_MB` (default 8000) and restarts at `TTS_MEMORY_HARD_LIMIT_MB` (default 14000). The VM must hold at least the soft limit plus the app and render containers. Increase the VM memory in Docker Desktop under Settings > Resources, or reduce both limits in `.env`.
 
