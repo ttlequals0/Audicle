@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import importlib.util
+import io
+import json
 from pathlib import Path
 
 import pytest
@@ -13,95 +15,99 @@ assert _spec and _spec.loader
 ci_scope = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(ci_scope)
 
-ALL_FOUR = {"backend", "render", "tts", "frontend"}
+ALL = set(ci_scope.FLAGS)
 
 
 @pytest.mark.parametrize(
-    ("path", "areas"),
+    ("path", "flags"),
     [
-        (".github/workflows/ci.yml", ALL_FOUR),
-        ("VERSION", {"backend", "render", "tts"}),
-        ("CHANGELOG.md", {"changelog"}),
-        ("frontend/src/App.tsx", {"frontend"}),
-        ("branding/logo.svg", {"frontend"}),
-        ("scripts/sync_design_tokens.mjs", {"frontend"}),
-        ("render/renderer.py", {"render", "backend"}),
-        ("tts-wrapper/engine.py", {"tts", "backend"}),
-        ("backend/app/main.py", {"backend"}),
-        ("scripts/changelog_section.py", {"backend"}),
-        ("pyproject.toml", {"backend"}),
-        ("uv.lock", {"backend"}),
+        (".github/workflows/ci.yml", ALL),
+        ("VERSION", {"backend", "render", "tts", "app_image"}),
+        ("CHANGELOG.md", {"backend"}),
+        ("frontend/src/App.tsx", {"frontend", "app_image"}),
+        ("branding/logo.svg", {"frontend", "app_image"}),
+        ("render/renderer.py", {"lint", "render", "backend"}),
+        ("tts-wrapper/engine.py", {"lint", "tts", "backend"}),
+        ("backend/tests/test_x.py", {"lint", "backend"}),
+        ("backend/app/main.py", {"lint", "backend", "app_image"}),
+        ("scripts/changelog_section.py", {"lint", "backend"}),
+        ("scripts/rotate_master_passphrase.py", {"lint", "backend", "app_image"}),
+        ("pyproject.toml", {"lint", "backend", "app_image"}),
+        ("uv.lock", {"lint", "backend", "app_image"}),
+        ("Dockerfile", {"backend", "app_image"}),
+        ("entrypoint.sh", {"backend", "app_image"}),
+        (".dockerignore", {"backend", "app_image"}),
         ("openapi.yaml", {"backend"}),
-        ("Dockerfile", {"backend"}),
-        ("entrypoint.sh", {"backend"}),
-        (".dockerignore", {"backend"}),
-        (".env.example", {"backend"}),
         ("docker-compose.yml", {"backend"}),
         (".trivyignore.tts", {"backend"}),
-        ("docs/installation.md", {"docs"}),
-        ("README.md", {"docs"}),
-        ("LICENSE", {"docs"}),
-        ("screenshot.png", {"docs"}),
-        ("something/unknown.bin", ALL_FOUR),
-        ("./README.md", {"docs"}),
+        (".env.example", {"backend"}),
+        ("packaging/macos/build_app.sh", {"lint"}),
+        ("ios-shortcut/shortcut.json", {"lint"}),
+        ("packaging/macos/server.env", {"lint", "backend"}),
+        ("docs/installation.md", set()),
+        ("README.md", set()),
+        ("LICENSE", set()),
+        ("screenshot.png", set()),
     ],
 )
-def test_classify_path(path, areas):
-    assert ci_scope.classify_path(path) == areas
+def test_flags_for(path, flags):
+    assert ci_scope.flags_for(path) == flags
 
 
-def test_rule_order_examples():
-    assert ci_scope.classify_path("backend/app/reference/README.md") == {"backend"}
-    assert ci_scope.classify_path("packaging/macos/README.md") == {"docs"}
-    assert ci_scope.classify_path("packaging/macos/build_app.sh") == ALL_FOUR
+def test_union_cases():
+    assert ci_scope.flags_for("backend/app/reference/README.md") == {
+        "lint",
+        "backend",
+        "app_image",
+    }
+    assert ci_scope.flags_for("scripts/sync_design_tokens.mjs") == {
+        "lint",
+        "backend",
+        "frontend",
+        "app_image",
+    }
+    assert ci_scope.flags_for(".github/workflows/ci.yml") == ALL
 
 
 def test_docs_only_runs_nothing():
-    scope = ci_scope.compute_scope(["README.md", "docs/installation.md", "docs/README.md"])
-    assert list(scope) == list(ci_scope.KEYS)
+    scope = ci_scope.compute_scope(["README.md", "docs/installation.md", "docs/screenshots/x.png"])
+    assert list(scope) == list(ci_scope.FLAGS)
     assert not any(scope.values())
+    assert ci_scope.arm64_matrix(scope) == []
 
 
-def test_changelog_alone():
-    scope = ci_scope.compute_scope(["CHANGELOG.md"])
-    assert {k for k, v in scope.items() if v} == {"repo_text"}
+def test_unmatched_path_runs_everything():
+    assert all(ci_scope.compute_scope(["some-new-tool/x.txt"]).values())
 
 
-def test_changelog_with_backend():
-    scope = ci_scope.compute_scope(["CHANGELOG.md", "backend/app/main.py"])
-    assert scope["backend"] is True
-    assert scope["repo_text"] is False
-
-
-def test_render_change_scope():
-    scope = ci_scope.compute_scope(["render/renderer.py"])
-    assert scope == {
-        "lint": True,
-        "backend": True,
-        "repo_text": False,
-        "render": True,
-        "tts": False,
-        "frontend": False,
-        "app_image": True,
-    }
-
-
-@pytest.mark.parametrize("kwargs", [{"paths": []}, {"paths": ["README.md"], "force_all": True}])
-def test_everything_on(kwargs):
-    scope = ci_scope.compute_scope(**kwargs)
+def test_empty_input_runs_everything():
+    scope = ci_scope.compute_scope(["", "  "])
     assert all(scope.values())
-    assert list(scope) == list(ci_scope.KEYS)
+    assert len(ci_scope.arm64_matrix(scope)) == 4
 
 
-def test_split_paths():
-    assert ci_scope.split_paths("a.py\0b dir/c.py\0") == ["a.py", "b dir/c.py", ""]
-    assert ci_scope.split_paths("a.py\nb.py\n") == ["a.py", "b.py"]
+def test_render_arm64_images():
+    scope = ci_scope.compute_scope(["render/renderer.py"])
+    names = [i["name"] for i in ci_scope.arm64_matrix(scope)]
+    assert names == ["render", "render-egress"]
 
 
-def test_main_output(capsys):
-    ci_scope.main(["README.md"])
+def test_backend_test_change():
+    scope = ci_scope.compute_scope(["backend/tests/test_x.py"])
+    assert scope["backend"] is True
+    assert scope["lint"] is True
+    assert scope["app_image"] is False
+    assert ci_scope.arm64_matrix(scope) == []
+
+
+def test_main_output(monkeypatch, capsys):
+    monkeypatch.setattr("sys.stdin", io.StringIO("render/renderer.py\0README.md\0"))
+    ci_scope.main()
     lines = capsys.readouterr().out.splitlines()
-    assert lines == [f"{k}=false" for k in ci_scope.KEYS]
-    ci_scope.main(["--all"])
-    lines = capsys.readouterr().out.splitlines()
-    assert lines == [f"{k}=true" for k in ci_scope.KEYS]
+    assert [ln.split("=", 1)[0] for ln in lines] == ["scope", "arm64_matrix"]
+    scope = json.loads(lines[0].split("=", 1)[1])
+    matrix = json.loads(lines[1].split("=", 1)[1])
+    assert scope["render"] is True
+    assert scope["tts"] is False
+    assert [i["name"] for i in matrix] == ["render", "render-egress"]
+    assert " " not in lines[0]

@@ -14,7 +14,7 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # One source for the toolchain pins; the Dockerfiles carry the same values.
 env:
@@ -27,30 +27,24 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      lint: ${{ steps.scope.outputs.lint }}
-      backend: ${{ steps.scope.outputs.backend }}
-      repo_text: ${{ steps.scope.outputs.repo_text }}
-      render: ${{ steps.scope.outputs.render }}
-      tts: ${{ steps.scope.outputs.tts }}
-      frontend: ${{ steps.scope.outputs.frontend }}
-      app_image: ${{ steps.scope.outputs.app_image }}
+      scope: ${{ steps.scope.outputs.scope }}
+      arm64_matrix: ${{ steps.scope.outputs.arm64_matrix }}
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          fetch-depth: 2
       - id: scope
         env:
           EVENT_NAME: ${{ github.event_name }}
-          BASE_REF: ${{ github.base_ref }}
         run: |
           if [ "$EVENT_NAME" = "pull_request" ] \
-            && git diff --no-renames --name-only -z "origin/${BASE_REF}...HEAD" > changed.txt; then
+            && git diff --no-renames --name-only -z HEAD^1 HEAD > changed.txt; then
             echo "Changed files:"
             tr '\0' '\n' < changed.txt
             python3 scripts/ci_scope.py < changed.txt > scope.txt
           else
             echo "No PR diff available, running everything"
-            python3 scripts/ci_scope.py --all > scope.txt
+            python3 scripts/ci_scope.py < /dev/null > scope.txt
           fi
           echo "Scope:"
           cat scope.txt
@@ -58,7 +52,7 @@ jobs:
 
   lint:
     needs: changes
-    if: needs.changes.outputs.lint == 'true'
+    if: fromJSON(needs.changes.outputs.scope).lint
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -70,7 +64,7 @@ jobs:
 
   test-backend:
     needs: changes
-    if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.repo_text == 'true'
+    if: fromJSON(needs.changes.outputs.scope).backend
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -80,16 +74,12 @@ jobs:
           python-version: ${{ env.PYTHON_VERSION }}
       # The audio/chapters/chime tests shell out to ffmpeg; without it 4 tests
       # fail outright and 28 more skip.
-      - if: needs.changes.outputs.backend == 'true'
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
-      - if: needs.changes.outputs.backend == 'true'
-        run: uv run --locked pytest
-      - if: needs.changes.outputs.backend != 'true'
-        run: uv run --locked pytest backend/tests/test_changelog_section.py
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - run: uv run --locked pytest
 
   test-render:
     needs: changes
-    if: needs.changes.outputs.render == 'true'
+    if: fromJSON(needs.changes.outputs.scope).render
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -102,7 +92,7 @@ jobs:
 
   test-tts-wrapper:
     needs: changes
-    if: needs.changes.outputs.tts == 'true'
+    if: fromJSON(needs.changes.outputs.scope).tts
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -119,7 +109,7 @@ jobs:
 
   test-frontend:
     needs: changes
-    if: needs.changes.outputs.frontend == 'true'
+    if: fromJSON(needs.changes.outputs.scope).frontend
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -137,7 +127,7 @@ jobs:
 
   docker-build:
     needs: changes
-    if: needs.changes.outputs.app_image == 'true'
+    if: fromJSON(needs.changes.outputs.scope).app_image
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -152,7 +142,7 @@ jobs:
 
   docker-build-render-egress:
     needs: changes
-    if: needs.changes.outputs.render == 'true'
+    if: fromJSON(needs.changes.outputs.scope).render
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -169,45 +159,22 @@ jobs:
   # only proves the images build for linux/arm64 (Apple Silicon, ARM servers).
   docker-build-arm64:
     needs: changes
+    if: needs.changes.outputs.arm64_matrix != '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: app
-            scope: app_image
-            context: .
-            file: Dockerfile
-          - name: render
-            scope: render
-            context: render
-            file: render/Dockerfile
-          - name: tts-cpu
-            scope: tts
-            context: tts-wrapper
-            file: tts-wrapper/Dockerfile.cpu
-            # Only the wrapper reads WRAPPER_VERSION; passing it to the others
-            # would just log an unused-build-arg warning.
-            wrapper_version: true
-          - name: render-egress
-            scope: render
-            context: render/egress-proxy
-            file: render/egress-proxy/Dockerfile
+        include: ${{ fromJSON(needs.changes.outputs.arm64_matrix) }}
     steps:
-      - if: needs.changes.outputs[matrix.scope] == 'true'
-        uses: actions/checkout@v4
-      - if: needs.changes.outputs[matrix.scope] == 'true'
-        id: version
+      - uses: actions/checkout@v4
+      - id: version
         run: echo "value=$(tr -d '[:space:]' < VERSION)" >> "$GITHUB_OUTPUT"
-      - if: needs.changes.outputs[matrix.scope] == 'true'
-        uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-qemu-action@v4
         with:
           platforms: arm64
-      - if: needs.changes.outputs[matrix.scope] == 'true'
-        uses: docker/setup-buildx-action@v4
-      - if: needs.changes.outputs[matrix.scope] == 'true'
-        uses: docker/build-push-action@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
         with:
           context: ${{ matrix.context }}
           file: ${{ matrix.file }}
@@ -215,6 +182,8 @@ jobs:
           # Authenticates the render image's browser fetch; ignored by the other images.
           secrets: |
             github_token=${{ github.token }}
+          # Only the wrapper reads WRAPPER_VERSION; passing it to the others
+          # would just log an unused-build-arg warning.
           build-args: ${{ matrix.wrapper_version && format('WRAPPER_VERSION={0}', steps.version.outputs.value) || '' }}
           tags: audicle-${{ matrix.name }}-arm64-ci
           push: false
@@ -225,7 +194,7 @@ jobs:
   # (0.58.1: tinyproxy could not reopen /dev/stderr) fails CI, not the deploy.
   render-egress-integration:
     needs: changes
-    if: needs.changes.outputs.render == 'true'
+    if: fromJSON(needs.changes.outputs.scope).render
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -250,16 +219,5 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Require every job to pass or be skipped
-        env:
-          NEEDS: ${{ toJSON(needs) }}
-        run: |
-          python3 - <<'PY'
-          import json, os, sys
-          needs = json.loads(os.environ["NEEDS"])
-          bad = {k: v["result"] for k, v in needs.items() if v["result"] in ("failure", "cancelled")}
-          for k, v in needs.items():
-              print(k, v["result"])
-          if bad:
-              sys.exit("Failed jobs: " + ", ".join(f"{k}={v}" for k, v in bad.items()))
-          PY
+      - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1
