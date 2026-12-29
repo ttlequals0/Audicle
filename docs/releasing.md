@@ -92,6 +92,8 @@ The daily update check reads this project's GitHub releases, so a published rele
 - The tag must be three integers with an optional leading `v` (for example, `v1.2.3`). Any other tag is never announced.
 - The Mac app announces a release only once an asset named exactly `Audicle-<version>-arm64.dmg` is attached to it.
 
+After a release is published, `.github/workflows/macos-app.yml` builds the Mac app and attaches the DMG to that release. A schedule retries a release that still has no DMG.
+
 ## Rolling back
 
 Previous version tags stay on Docker Hub. Point the stack's `BUILD_VERSION` back at the last good version; the [runbook](DEPLOYMENT.md#rolling-back) covers it.
