@@ -484,11 +484,11 @@ class Settings(BaseSettings):
     # Geometry uses seconds; runtime writes reject inconsistencies, generation clamps them.
     # Episodes under the duration floor get none (navigation noise).
     CHAPTERS_ENABLED: bool = True
-    CHAPTERS_MIN_DURATION_SECS: int = 600
-    CHAPTERS_TARGET_SECONDS: int = 600
+    CHAPTERS_MIN_DURATION_SECS: int = 180
+    CHAPTERS_TARGET_SECONDS: int = 120
     CHAPTERS_WINDOW_SECONDS: int = 2700
     CHAPTERS_MAX_BOUNDARIES: int = 40
-    CHAPTERS_MIN_CHAPTER_SECONDS: int = 180
+    CHAPTERS_MIN_CHAPTER_SECONDS: int = 60
 
     # Read "{title}. By {author}." at the top of each episode (3a). The line is
     # prepended to the cleaned text before chunking so it flows through

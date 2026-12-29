@@ -314,7 +314,7 @@ describe("Feed page with one feed", () => {
 
     it("shows the server reason for a chapters 422", async () => {
       const reason =
-        "This episode is 4:02 long. Chapters are generated for episodes of at least 10:00 (CHAPTERS_MIN_DURATION_SECS).";
+        "This episode is 1:40 long. Chapters are generated for episodes of at least 3:00 (CHAPTERS_MIN_DURATION_SECS).";
       failWith(
         "/chapters",
         new ApiError(422, { error: reason, status: 422, details: { code: "episode_too_short" } })

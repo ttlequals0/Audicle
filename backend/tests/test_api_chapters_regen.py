@@ -319,7 +319,7 @@ def _put_audio(env: Path) -> None:
 
 
 def test_regenerate_422_episode_too_short(env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    _seed(env, duration=242)
+    _seed(env, duration=100)
     _put_audio(env)
     _forbid_work(monkeypatch)
     with _client(env) as client:
@@ -327,14 +327,36 @@ def test_regenerate_422_episode_too_short(env: Path, monkeypatch: pytest.MonkeyP
     assert response.status_code == 422
     body = response.json()
     assert body["error"] == (
-        "This episode is 4:02 long. Chapters are generated for episodes of at least 10:00 "
+        "This episode is 1:40 long. Chapters are generated for episodes of at least 3:00 "
         "(CHAPTERS_MIN_DURATION_SECS)."
     )
     assert body["details"] == {
         "code": "episode_too_short",
-        "duration_secs": 242,
-        "min_duration_secs": 600,
+        "duration_secs": 100,
+        "min_duration_secs": 180,
     }
+
+
+def test_regenerate_gives_a_4_minute_episode_chapters(
+    env: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    vtt = transcript.build_vtt(
+        [transcript.TranscriptChunk(text=f"Part {i}.", duration_secs=16.0) for i in range(15)],
+        silence_ms=0,
+    )
+    _seed(env, duration=240, vtt=vtt)
+
+    async def llm_reply(_system, user, _settings, **_kwargs):
+        assert "up to 2 topic changes" in user
+        return "00:00 Opening\n01:20 Middle\n02:40 Closing"
+
+    monkeypatch.setattr(pipeline, "_llm_with_retry", llm_reply)
+    with _client(env) as client:
+        response = client.post("/api/v1/episodes/ep1/chapters")
+        assert response.status_code == 200, response.text
+        assert response.json()["chapter_count"] == 3
+        doc = json.loads(client.get("/media/ep1.chapters.json").content)
+    assert [c["startTime"] for c in doc["chapters"]] == [0, 80, 160]
 
 
 def test_regenerate_too_short_message_uses_hours(env: Path, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -256,10 +256,10 @@ describe("SettingsRoute saves", () => {
   it("saves and resets chapter density controls in the existing settings form", async () => {
     const user = userEvent.setup();
     const chapterDefaults = {
-      CHAPTERS_TARGET_SECONDS: 600,
+      CHAPTERS_TARGET_SECONDS: 120,
       CHAPTERS_WINDOW_SECONDS: 2700,
       CHAPTERS_MAX_BOUNDARIES: 40,
-      CHAPTERS_MIN_CHAPTER_SECONDS: 180,
+      CHAPTERS_MIN_CHAPTER_SECONDS: 60,
     };
     const chapterSettings = {
       ...settings,
@@ -284,10 +284,10 @@ describe("SettingsRoute saves", () => {
     const sectionButton = await screen.findByRole("button", { name: /^Chapters/ });
     await user.click(sectionButton);
     const target = await screen.findByLabelText("Target chapter length (seconds)");
-    expect(target).toHaveValue("600");
+    expect(target).toHaveValue("120");
     expect(screen.getByLabelText("Analysis window (seconds)")).toHaveValue("2700");
     expect(screen.getByLabelText("Maximum topic changes")).toHaveValue("40");
-    expect(screen.getByLabelText("Minimum chapter length (seconds)")).toHaveValue("180");
+    expect(screen.getByLabelText("Minimum chapter length (seconds)")).toHaveValue("60");
     fireEvent.change(target, { target: { value: "300" } });
     await user.click(screen.getByRole("button", { name: "Save settings" }));
     await waitFor(() => expect(apiMock).toHaveBeenCalledWith("/api/v1/settings", {
@@ -297,7 +297,7 @@ describe("SettingsRoute saves", () => {
     const reset = within(sectionButton.closest("section")!).getByRole("button", { name: /reset to defaults/i });
     await waitFor(() => expect(reset).toBeEnabled());
     await user.click(reset);
-    expect(target).toHaveValue("600");
+    expect(target).toHaveValue("120");
     await user.click(screen.getByRole("button", { name: "Save settings" }));
     await waitFor(() => expect(apiMock).toHaveBeenCalledWith("/api/v1/settings", {
       method: "PUT", body: JSON.stringify({ CHAPTERS_TARGET_SECONDS: null }),
