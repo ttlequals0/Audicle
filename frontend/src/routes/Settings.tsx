@@ -5,7 +5,6 @@ import {
   api,
   ApiError,
   postForm,
-  SettingsPayload,
   SidecarSettingsPayload,
 } from "../lib/api";
 import { useAuth } from "../lib/auth";
@@ -25,6 +24,7 @@ import ModelField from "../components/ModelField";
 import SecuritySection from "../components/SecuritySection";
 import Toggle from "../components/Toggle";
 import SystemStatusSection from "../components/SystemStatusSection";
+import { useSettings } from "../lib/settings";
 import VoicesWidget from "../components/VoicesWidget";
 import { useConfirm } from "../components/useConfirm";
 
@@ -669,10 +669,7 @@ export default function SettingsRoute() {
   // Shared app-wide auth status so a password change here also updates the
   // header (a separate query would leave the header's useAuth() stale).
   const { status: authStatus, loading: authLoading, refresh: refreshAuth } = useAuth();
-  const settingsQ = useQuery({
-    queryKey: ["settings"],
-    queryFn: () => api<SettingsPayload>("/api/v1/settings"),
-  });
+  const settingsQ = useSettings();
   const promptQ = useQuery({
     queryKey: ["prompt"],
     queryFn: () => api<PromptBody>("/api/v1/prompt"),
@@ -1952,10 +1949,7 @@ function ChimeWidget() {
   });
   // Reuses the shared ["settings"] query (deduped by React Query) so the CHIME_ENABLED
   // toggle reflects the same effective value as the generic settings form.
-  const settingsQ = useQuery({
-    queryKey: ["settings"],
-    queryFn: () => api<SettingsPayload>("/api/v1/settings"),
-  });
+  const settingsQ = useSettings();
   const [msg, setMsg] = useState<string | null>(null);
   const [bust, setBust] = useState(0);
   const { ask, dialog } = useConfirm();

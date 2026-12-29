@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { keepPreviousData, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { api, apiList, Episode, MoveEpisodeResponse, SettingsPayload } from "../lib/api";
-import { errorMessage, EPISODES_KEY, SETTINGS_KEY, useFeeds, useInvalidateFeedData } from "../lib/feeds";
+import { api, apiList, Episode, MoveEpisodeResponse } from "../lib/api";
+import { errorMessage, EPISODES_KEY, useFeeds, useInvalidateFeedData } from "../lib/feeds";
+import { useSettings } from "../lib/settings";
 import { useCopy } from "../lib/useCopy";
 import { fileExt, formatBytes, formatDateTime, formatEpisodeDuration } from "../lib/format";
 import ActionMenu from "../components/ActionMenu";
@@ -48,10 +49,7 @@ export default function Feed() {
   // The subscribe URL is slug-derived from FEED_TITLE and built server-side
   // (against the configured BASE_URL, the public feed host), so the client
   // never reimplements slugify and always shows the real feed URL.
-  const settingsQ = useQuery({
-    queryKey: SETTINGS_KEY,
-    queryFn: () => api<SettingsPayload>("/api/v1/settings"),
-  });
+  const settingsQ = useSettings();
   const feedUrl = settingsQ.data?.feed_url ?? "";
   const feedsQ = useFeeds();
   const feeds = feedsQ.data ?? [];

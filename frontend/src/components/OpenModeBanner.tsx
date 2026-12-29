@@ -1,6 +1,5 @@
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { api, SettingsPayload } from "../lib/api";
+import { useSettings } from "../lib/settings";
 import { useAuth } from "../lib/auth";
 import { useHealthLive } from "../lib/useHealthLive";
 import { DANGER_TONE, WARNING_TONE } from "../lib/tones";
@@ -27,10 +26,7 @@ function isLocal(baseUrl: string | undefined): boolean {
 export default function OpenModeBanner({ pageWidth = "max-w-2xl" }: { pageWidth?: string }) {
   const { status } = useAuth();
   const health = useHealthLive();
-  const settings = useQuery({
-    queryKey: ["settings"],
-    queryFn: () => api<SettingsPayload>("/api/v1/settings"),
-  });
+  const settings = useSettings();
   const [dismissed, setDismissed] = useState(false);
 
   if (dismissed || !status || status.password_set) return null;

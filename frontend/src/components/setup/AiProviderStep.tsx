@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, SettingsPayload } from "../../lib/api";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { api } from "../../lib/api";
 import { PASSWORD_MANAGER_IGNORE, PROVIDER_FIELDS, PROVIDER_OPTIONS, SECRET_INPUT_TYPE } from "../../lib/llmProviders";
+import { useSettings } from "../../lib/settings";
 import { SETUP_STATE_KEY, useSetupState } from "../../lib/setup";
 import ModelField from "../ModelField";
 import StatusMessage, { useStatusMessage } from "../StatusMessage";
@@ -11,11 +12,7 @@ const fieldEnding = (provider: string, suffix: string) =>
 
 export default function AiProviderStep() {
   const qc = useQueryClient();
-  const settingsQ = useQuery({
-    queryKey: ["settings"],
-    queryFn: () => api<SettingsPayload>("/api/v1/settings"),
-    staleTime: 60_000,
-  });
+  const settingsQ = useSettings();
   const saved = settingsQ.data?.values as Record<string, string> | undefined;
   const [edits, setEdits] = useState<Record<string, string>>({});
   const status = useStatusMessage();

@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState, DragEvent, FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, ApiError, Book, JobRow, JobStatus, postForm, SettingsPayload } from "../lib/api";
+import { api, ApiError, Book, JobRow, JobStatus, postForm } from "../lib/api";
 import { fileExt, formatBytes, formatDateTime, statusTag } from "../lib/format";
 import { usePersistentOpen } from "../components/CollapsibleSection";
 import ActionMenu from "../components/ActionMenu";
 import BooksSection from "../components/BooksSection";
 import SectionToggle from "../components/SectionToggle";
 import { pollIntervalMs } from "../lib/polling";
+import { useSettings } from "../lib/settings";
 import { useVoiceSlots } from "../lib/voices";
 import { feedConflict, matchRule, urlHost, useFeedRules, useFeeds } from "../lib/feeds";
 
@@ -67,11 +68,7 @@ export default function Home() {
 
   // Effective upload cap (MB) from the operator-tunable UPLOAD_MAX_MB setting, so
   // the client-side guard and the dropzone copy track what the server enforces.
-  const settingsQ = useQuery({
-    queryKey: ["settings"],
-    queryFn: () => api<SettingsPayload>("/api/v1/settings"),
-    staleTime: 60_000,
-  });
+  const settingsQ = useSettings();
   const jobsQ = useQuery({
     queryKey: ["jobs"],
     queryFn: () => api<JobRow[]>("/api/v1/jobs?per_page=50"),
