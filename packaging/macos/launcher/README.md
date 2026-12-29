@@ -77,7 +77,7 @@ The app works without the render process: it falls back to its extraction cascad
   - No free port exists for it at a start.
   - Its exit is the third stack restart within 60 s. The count then restarts for the other processes.
 - The new start has no render process: the plan has three processes, and the environment of web and worker has no `RENDER_URL` and no `RENDER_SERVICE_SECRET`. The relaunch reads the network setting like any other start. A newer stop or restart cancels it.
-- The flag lasts until the user starts or restarts the server. A restart from the menu resets it and both restart counters, so the next start tries the render process and earlier crashes do not count against it. A restart after the network setting changes follows the same path.
+- The flag lasts until the user starts or restarts the server. A restart from the menu resets it and both restart counters, so the next start retries the render process and earlier crashes do not count against it. A restart after the network setting changes follows the same path.
 - A fallback after the web process is already running restarts the web process and the worker, which interrupts a running job.
 - The other processes are unchanged: the same readiness gates, the same give-up rules, and the same alerts.
 
