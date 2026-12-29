@@ -4,11 +4,11 @@ A small internal service that fetches the full article body for pages gated
 behind an "EXPAND TO CONTINUE READING" click (inc.com and similar, which run
 DataDome). FlareSolverr clears the JS challenge but runs a headless browser that
 cannot click, so it returns only the visible front half. This sidecar loads the
-page in a headful Camoufox (anti-fingerprint Firefox) under xvfb and clicks the
+page in a headful Camoucat (anti-fingerprint Firefox) under xvfb and clicks the
 expander until the body stops growing. It then returns the final HTML. The backend
 turns that HTML into article markdown with the same trafilatura path it uses for
 FlareSolverr. It retains the markdown only when it is longer than what the cascade already
-had.
+had. Audicle's own names (`CAMOUFOX_BROWSER`, `camoufox_renderer.py`, the monitor workflow) keep the old spelling while the package is Camoucat.
 
 ## API
 
@@ -66,7 +66,7 @@ compose service also requires `shm_size: "1gb"`; headful Firefox crashes with th
 
 - `renderer.py`: the result shape and the browser-agnostic helpers (expand-control
   matcher, CAPTCHA detector, public-host guard). Pure and unit tested.
-- `camoufox_renderer.py`: the real Camoufox driver. Imported lazily so the app and
+- `camoufox_renderer.py`: the real Camoucat driver. Imported lazily so the app and
   its tests run without a browser installed.
 - `main.py`: the FastAPI app factory.
 - `log_config.py`: logging setup.
@@ -92,7 +92,7 @@ The egress proxy has its own image:
 docker build -t audicle-render-egress:dev render/egress-proxy/
 ```
 
-The image includes the Camoufox browser at build time (`camoufox fetch`). If that
+The image includes the Camoucat browser at build time (`camoucat fetch`). If that
 step exceeds the GitHub API rate limit, pass a token as an optional BuildKit secret:
 `GITHUB_TOKEN=<token> docker build --secret id=github_token,env=GITHUB_TOKEN ... render/`.
 The token is mounted for that step only and is not stored in the image. DataDome is

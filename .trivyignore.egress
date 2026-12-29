@@ -48,3 +48,27 @@ CVE-2026-119379
 # Accepted by the operator on 2026-11-22; the 0.62.1 images carry the same
 # finding. Remove when trixie ships the fix.
 CVE-2026-124709
+
+# Owner: Audicle maintainers. Recheck: 2027-01-05. Added 1.0.0. Accepted 2026-12-29.
+# No fixed package available as of 2026-12-29. Remove each entry when a fixed
+# package is published.
+# dpkg (HIGH x1): CVE-2026-91094 is a flaw in dpkg's handling of quilt-format
+# source packages. The images run dpkg only while the image is built and never
+# unpack source packages at runtime.
+CVE-2026-91094
+
+# glibc, libc6 and libc-bin (HIGH x1): CVE-2026-146838 is a buffer overflow in
+# the character conversion routines. Debian has no fixed package; the installed
+# 2.41-12+deb13u6 is the newest available. Exposure depends on converting
+# attacker-supplied text between character sets through glibc. Accepted because
+# no fix exists and the deployed 0.64.6 images contain the same package.
+CVE-2026-146838
+
+# libsqlite3-0 (HIGH x3): CVE-2026-119586 is in the .recover command of the
+# sqlite3 command-line shell; the images install only the library.
+# CVE-2026-154739 and CVE-2026-154740 are heap overflows in FTS5. Audicle
+# creates no FTS5 tables and runs no SQL taken from outside input; the proxy
+# opens no SQLite database.
+CVE-2026-119586
+CVE-2026-154739
+CVE-2026-154740

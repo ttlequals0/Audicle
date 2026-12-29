@@ -184,7 +184,7 @@ run_py "$RES/render" - <<'PY'
 import importlib
 import os
 
-for name in ("main", "listen", "camoufox_renderer", "camoufox", "camoufox.pkgman", "playwright", "playwright.async_api"):
+for name in ("main", "listen", "camoufox_renderer", "camoucat", "camoucat.pkgman", "camoucat.async_api", "playwright", "playwright.async_api"):
     importlib.import_module(name)
 
 import playwright  # noqa: E402
@@ -193,6 +193,15 @@ node = os.path.join(os.path.dirname(playwright.__file__), "driver", "node")
 assert os.access(node, os.X_OK), f"playwright driver {node} is missing or not executable"
 print("render imports ok")
 PY
+# fpgen's fingerprint model lives in site-packages. Install it now, before signing: the first-run browser download
+# (render/fetch_browser.py) refuses to run without it, and nothing may be written into the signed bundle after this.
+note "fpgen model"
+run_py "$RES/render" fetch_browser.py --model-only || die "the fpgen model could not be installed"
+FPGEN_DATA=$PYLIB/site-packages/fpgen/data
+for f in fingerprint-network.json.zst values.dat.zst values.json.zst .pinned-model; do
+  [ -s "$FPGEN_DATA/$f" ] || die "fpgen model file $f is missing from $FPGEN_DATA"
+done
+du -sk "$FPGEN_DATA" | awk '{print "fpgen model: " $1 " KiB"}'
 find "$RES/python" "$RES/app" "$RES/tts-wrapper" "$RES/render" -type d -name __pycache__ -prune -exec rm -rf {} +
 
 note "bytecode"

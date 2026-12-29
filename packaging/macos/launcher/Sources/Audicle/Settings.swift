@@ -74,7 +74,7 @@ struct AppPaths: Equatable {
     var cache: URL { root.appendingPathComponent("cache", isDirectory: true) }
     var numbaCache: URL { cache.appendingPathComponent("numba", isDirectory: true) }
     var matplotlibCache: URL { cache.appendingPathComponent("matplotlib", isDirectory: true) }
-    // XDG_CACHE_HOME for the render service and the browser download; Camoufox uses <this>/camoufox.
+    // XDG_CACHE_HOME for the render service and the browser download; Camoucat uses <this>/camoucat.
     var browserCache: URL { cache.appendingPathComponent("browser", isDirectory: true) }
     // XDG_CACHE_HOME for the browser download only: it is fetched and verified here, then moved into browserCache.
     var browserStaging: URL { cache.appendingPathComponent("browser-staging", isDirectory: true) }
